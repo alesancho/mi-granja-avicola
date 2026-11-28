@@ -46,6 +46,7 @@ interface SyncViewProps {
   onDataChanged: () => Promise<void>;
   onOpenBodega?: () => void;
   onOpenConcentrado?: () => void;
+  onOpenDinero?: () => void;
 }
 
 function summarizeRecord(rec: Record<string, unknown>): { label: string; value: string }[] {
@@ -74,6 +75,7 @@ export const SyncView: React.FC<SyncViewProps> = ({
   onDataChanged,
   onOpenBodega,
   onOpenConcentrado,
+  onOpenDinero,
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
   const [tab, setTab] = useState<'sincronizar' | 'conflictos'>(initialSection);
@@ -731,6 +733,52 @@ export const SyncView: React.FC<SyncViewProps> = ({
                           className={FARM_UI.btnPrimary}
                         >
                           Revisar en Bodega de concentrado
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await db.conflictos.update(c.id, {
+                            resueltoEn: new Date().toISOString(),
+                          });
+                          await onDataChanged();
+                        }}
+                        className={FARM_UI.btnSecondary}
+                      >
+                        Marcar alerta como revisada
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
+              const isFacturacionAlert =
+                c.id.startsWith('factura-duplicada::') ||
+                c.id.startsWith('recibo-duplicado::') ||
+                c.id.startsWith('abono-excedido::');
+              if (isFacturacionAlert) {
+                const detalle = String(c.localRecord.detalle ?? c.etiqueta);
+                return (
+                  <div
+                    key={c.id}
+                    className="rounded-[20px] border-2 border-[#D99110] bg-[#FEF4DA] p-5 text-[#6B4200] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FCE09A]"
+                  >
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="h-5 w-5 shrink-0 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                      <h3 className="font-display text-base font-extrabold">{c.etiqueta}</h3>
+                    </div>
+                    <p className="mt-2 text-sm font-semibold">{detalle}</p>
+                    <p className="mt-1 text-xs opacity-90">
+                      Por seguridad contable no se cambió ningún número en silencio. Revisa las facturas o abonos en Dinero para anular o ajustar el que corresponda.
+                    </p>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {onOpenDinero && (
+                        <button
+                          type="button"
+                          onClick={onOpenDinero}
+                          className={FARM_UI.btnPrimary}
+                        >
+                          Revisar en Dinero / Ventas
                         </button>
                       )}
                       <button

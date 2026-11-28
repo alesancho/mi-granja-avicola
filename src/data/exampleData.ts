@@ -521,14 +521,17 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
       const pagadoInicial = esCredito ? Math.round(subtotalVentaCOP * 0.4) : subtotalVentaCOP;
       const ventaId = generateUUID();
 
+      const numSeqFactura = String(ventasHuevo.length + 1).padStart(2, '0');
       ventasHuevo.push({
         ...meta(autorAdmin),
         id: ventaId,
         loteId,
         fecha,
+        horaCreacion: '09:30',
         clienteId: cli.id,
         clienteNombre: cli.nombre,
-        numeroFactura: `FV-${1040 + ventasHuevo.length}`,
+        numeroFactura: numSeqFactura,
+        serieDispositivo: '',
         items,
         totalHuevos,
         subtotalVentaCOP,
@@ -536,6 +539,9 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
         totalCobrarCOP: subtotalVentaCOP,
         formaPago: esCredito ? 'credito' : dia % 2 === 0 ? 'transferencia' : 'efectivo',
         valorPagadoInicialCOP: pagadoInicial,
+        fechaLimitePago: esCredito ? addDaysISO(fecha, 15) : null,
+        fechaCancelacion: esCredito ? null : fecha,
+        estado: esCredito ? 'pendiente' : 'pagada_cerrada',
         notas: esCredito ? 'Pago parcial a 15 días' : 'Pagado al entregar',
       });
 
@@ -545,6 +551,8 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
           ventaId,
           clienteId: cli.id,
           loteId,
+          numeroRecibo: String(cobrosAbono.length + 1).padStart(2, '0'),
+          serieDispositivo: '',
           fecha: addDaysISO(fecha, 4),
           montoCOP: 150000,
           formaPago: 'transferencia',

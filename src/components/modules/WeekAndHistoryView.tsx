@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, ShoppingBag, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText, ShoppingBag, Trash2 } from 'lucide-react';
 import {
   EggWeightConfig,
   Lote,
@@ -50,7 +50,7 @@ interface WeekAndHistoryViewProps {
   onDeleteLevante: (id: string) => void;
   onDeleteProduccion: (id: string) => void;
   onDeleteSalida: (id: string) => void;
-  onDeleteVentaHuevo: (id: string) => void;
+  onOpenFactura?: (ventaId: string) => void;
   onDeleteOtraSalida: (id: string) => void;
   onUpdateEggWeights: (weights: EggWeightConfig) => void;
   onGoToRegister: () => void;
@@ -78,7 +78,7 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
   onDeleteLevante,
   onDeleteProduccion,
   onDeleteSalida,
-  onDeleteVentaHuevo,
+  onOpenFactura,
   onDeleteOtraSalida,
   onGoToRegister,
   onOpenNuevaVenta,
@@ -92,7 +92,7 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
   const [page, setPage] = useState(0);
   const [searchDate, setSearchDate] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState<{
-    type: 'levante' | 'produccion' | 'salida' | 'venta' | 'otra_salida';
+    type: 'levante' | 'produccion' | 'salida' | 'otra_salida';
     id: string;
     label: string;
   } | null>(null);
@@ -615,59 +615,63 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
                       <th className="px-3 py-3 font-bold">Calidades</th>
                       <th className="px-3 py-3 text-right font-bold">Huevos</th>
                       {isAdmin && <th className="px-3 py-3 text-right font-bold">Total COP</th>}
-                      {isAdmin && <th className="px-3 py-3 text-right font-bold">Borrar</th>}
+                      {isAdmin && <th className="px-3 py-3 text-right font-bold">Factura</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
-                    {ventasLote.map((v) => (
-                      <tr key={v.id}>
-                        <td className="px-3 py-3 tabular-nums-mono whitespace-nowrap">
-                          {formatDateCO(v.fecha)}
-                        </td>
-                        <td className="px-3 py-3">
-                          <span className="font-semibold">{v.clienteNombre}</span>
-                          {v.numeroFactura ? ` · ${v.numeroFactura}` : ''}
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {v.items.map((it, idx) => (
-                              <span key={`${v.id}-${it.calidad}-${idx}`} className="inline-flex items-center gap-1">
-                                <QualityEggChip calidad={it.calidad} compact />
-                                <span className={`font-semibold tabular-nums-mono ${FARM_UI.mutedText}`}>
-                                  ({formatInteger(it.cantidadHuevos)})
-                                </span>
+                    {ventasLote.map((v) => {
+                      const anulada = v.estado === 'anulada';
+                      return (
+                        <tr key={v.id} className={anulada ? 'bg-[#FCE8E6]/35 opacity-80 dark:bg-[#49201C]/25' : ''}>
+                          <td className="px-3 py-3 tabular-nums-mono whitespace-nowrap">
+                            {formatDateCO(v.fecha)}
+                          </td>
+                          <td className="px-3 py-3">
+                            <span className="font-semibold">{v.clienteNombre}</span>
+                            {v.numeroFactura ? ` · N° ${v.numeroFactura}` : ''}
+                            {anulada && (
+                              <span className="ml-1.5 rounded-full bg-[#FCE8E6] px-2 py-0.5 text-[10px] font-extrabold text-[#C8372D] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+                                ANULADA
                               </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3 text-right font-bold tabular-nums-mono">
-                          {formatInteger(v.totalHuevos)}
-                        </td>
-                        {isAdmin && (
+                            )}
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {v.items.map((it, idx) => (
+                                <span key={`${v.id}-${it.calidad}-${idx}`} className="inline-flex items-center gap-1">
+                                  <QualityEggChip calidad={it.calidad} compact />
+                                  <span className={`font-semibold tabular-nums-mono ${FARM_UI.mutedText}`}>
+                                    ({formatInteger(it.cantidadHuevos)})
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                          </td>
                           <td className="px-3 py-3 text-right font-bold tabular-nums-mono">
-                            {formatCOP(v.totalCobrarCOP)}
+                            {anulada ? 0 : formatInteger(v.totalHuevos)}
                           </td>
-                        )}
-                        {isAdmin && (
-                          <td className="px-3 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteConfirm({
-                                  type: 'venta',
-                                  id: v.id,
-                                  label: `venta de ${v.clienteNombre} (${formatDateCO(v.fecha)})`,
-                                })
-                              }
-                              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358] dark:hover:bg-[#4A221F]"
-                              aria-label="Eliminar venta"
-                            >
-                              <Trash2 className="h-4 w-4" strokeWidth={2.25} />
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
+                          {isAdmin && (
+                            <td className="px-3 py-3 text-right font-bold tabular-nums-mono">
+                              {anulada ? formatCOP(0) : formatCOP(v.totalCobrarCOP)}
+                            </td>
+                          )}
+                          {isAdmin && (
+                            <td className="px-3 py-3 text-right">
+                              {onOpenFactura && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenFactura(v.id)}
+                                  className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#DCC3A1] px-3 text-[11px] font-bold text-[#3B2314] hover:bg-[#FFF8EC] dark:border-[#5C402D] dark:text-[#FFF4E2] dark:hover:bg-[#2C1D14]"
+                                >
+                                  <FileText className="h-3.5 w-3.5" strokeWidth={2.25} />
+                                  Ver
+                                </button>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -762,7 +766,6 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
           if (deleteConfirm.type === 'levante') onDeleteLevante(deleteConfirm.id);
           if (deleteConfirm.type === 'produccion') onDeleteProduccion(deleteConfirm.id);
           if (deleteConfirm.type === 'salida') onDeleteSalida(deleteConfirm.id);
-          if (deleteConfirm.type === 'venta') onDeleteVentaHuevo(deleteConfirm.id);
           if (deleteConfirm.type === 'otra_salida') onDeleteOtraSalida(deleteConfirm.id);
           setDeleteConfirm(null);
         }}

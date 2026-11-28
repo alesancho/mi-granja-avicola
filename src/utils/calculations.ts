@@ -14,14 +14,18 @@ import {
   CostosParametros,
   DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_COSTOS_PARAMETROS,
+  DEFAULT_FACTURACION_CONFIG,
   DEFAULT_INVENTARIO_CONFIG,
   EggWeightConfig,
+  EstadoFacturaVenta,
+  FacturacionConfig,
   FASE_CONCENTRADO_LABELS,
   FrecuenciaGastoRecurrente,
   GastoGeneral,
   GastoRecurrente,
   GuiaGeneticaCustom,
   InventarioConfig,
+  LinkedDevice,
   Lote,
   ManejoSanitario,
   MetodoProyeccionManana,
@@ -1128,7 +1132,7 @@ export function computeLoteAnalytics(
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
   const ventasHuevoLote = [...ventasHuevoRecords]
-    .filter((v) => !v.eliminadoEn && v.loteId === lote.id)
+    .filter((v) => !v.eliminadoEn && v.estado !== 'anulada' && v.loteId === lote.id)
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
   const otrasSalidasLote = [...otrasSalidasRecords]
@@ -1779,7 +1783,7 @@ export function computeSaldoHuevosPorCalidad(
   }
 
   for (const v of ventasHuevo) {
-    if (v.eliminadoEn || v.loteId !== loteId) continue;
+    if (v.eliminadoEn || v.estado === 'anulada' || v.loteId !== loteId) continue;
     for (const it of v.items) {
       vendMap.set(it.calidad, (vendMap.get(it.calidad) ?? 0) + it.cantidadHuevos);
     }
@@ -1814,23 +1818,41 @@ export function computeSaldoHuevosPorCalidad(
   });
 }
 
+export type SemaforoAntiguedadCartera = 'verde' | 'amarillo' | 'rojo' | 'pagada' | 'anulada';
+
 export interface VentaHuevoCalculada {
   raw: VentaHuevo;
   abonos: CobroAbono[];
   totalPagadoCOP: number;
+  totalPagadoBrutoCOP: number;
   saldoPorCobrarCOP: number;
   pagada: boolean;
+  anulada: boolean;
+  estadoFactura: EstadoFacturaVenta;
+  bloqueadaEdicion: boolean;
+  sobrepagada: boolean;
+  excedenteCOP: number;
   ultimaFechaPago: string | null;
+  fechaLimitePago: string | null;
+  fechaCancelacion: string | null;
   diasSinPago: number;
+  vencidaPorFechaLimite: boolean;
+  semaforoAntiguedad: SemaforoAntiguedadCartera;
   alertaMora: boolean;
+}
+
+export interface ComputeVentasEstadoOptions {
+  includeAnuladas?: boolean;
 }
 
 export function computeVentasEstado(
   ventas: VentaHuevo[],
   abonos: CobroAbono[],
   fechaReferencia = todayISO(),
-  diasAlertaCobro = 15
+  diasAlertaCobro = 15,
+  options: ComputeVentasEstadoOptions = {}
 ): VentaHuevoCalculada[] {
+  const { includeAnuladas = false } = options;
   const abonosByVenta = new Map<string, CobroAbono[]>();
   for (const a of abonos) {
     if (a.eliminadoEn) continue;
@@ -1840,35 +1862,80 @@ export function computeVentasEstado(
   }
 
   return ventas
-    .filter((v) => !v.eliminadoEn)
+    .filter((v) => !v.eliminadoEn && (includeAnuladas || v.estado !== 'anulada'))
     .map((v) => {
-      const list = (abonosByVenta.get(v.id) ?? []).sort((a, b) => a.fecha.localeCompare(b.fecha));
+      const anulada = v.estado === 'anulada';
+      const list = (abonosByVenta.get(v.id) ?? []).sort(
+        (a, b) => a.fecha.localeCompare(b.fecha) || a.creadoEn.localeCompare(b.creadoEn)
+      );
       const sumaAbonos = list.reduce((acc, a) => acc + a.montoCOP, 0);
-      const totalPagadoCOP = Math.min(v.totalCobrarCOP, v.valorPagadoInicialCOP + sumaAbonos);
-      const saldoPorCobrarCOP = Math.max(0, v.totalCobrarCOP - totalPagadoCOP);
-      const pagada = saldoPorCobrarCOP === 0;
+      const totalPagadoBrutoCOP = v.valorPagadoInicialCOP + sumaAbonos;
+      const excedenteCOP = anulada ? 0 : Math.max(0, totalPagadoBrutoCOP - v.totalCobrarCOP);
+      const sobrepagada = excedenteCOP > 0;
+      const totalPagadoCOP = anulada ? 0 : Math.min(v.totalCobrarCOP, totalPagadoBrutoCOP);
+      const saldoPorCobrarCOP = anulada ? 0 : Math.max(0, v.totalCobrarCOP - totalPagadoCOP);
+      const pagada = !anulada && saldoPorCobrarCOP === 0;
+      const estadoFactura: EstadoFacturaVenta = anulada
+        ? 'anulada'
+        : pagada
+        ? 'pagada_cerrada'
+        : 'pendiente';
+      const bloqueadaEdicion = anulada || (pagada && !v.reabiertaEn);
+
       const ultimaFechaPago =
         list.length > 0
           ? list[list.length - 1].fecha
           : v.valorPagadoInicialCOP > 0
           ? v.fecha
           : null;
+      const fechaCancelacion = pagada
+        ? v.fechaCancelacion || ultimaFechaPago || v.fecha
+        : null;
+      const fechaLimitePago = v.fechaLimitePago ?? null;
       const fechaBaseMora = ultimaFechaPago ?? v.fecha;
-      const diasSinPago = pagada ? 0 : Math.max(0, diffDaysISO(fechaBaseMora, fechaReferencia));
-      const alertaMora = !pagada && diasSinPago > diasAlertaCobro;
+      const diasSinPago =
+        pagada || anulada ? 0 : Math.max(0, diffDaysISO(fechaBaseMora, fechaReferencia));
+      const vencidaPorFechaLimite =
+        !pagada && !anulada && Boolean(fechaLimitePago && fechaReferencia > fechaLimitePago);
+      const alertaMora =
+        !pagada && !anulada && (vencidaPorFechaLimite || diasSinPago > diasAlertaCobro);
+
+      let semaforoAntiguedad: SemaforoAntiguedadCartera = 'verde';
+      if (anulada) {
+        semaforoAntiguedad = 'anulada';
+      } else if (pagada) {
+        semaforoAntiguedad = 'pagada';
+      } else if (alertaMora) {
+        semaforoAntiguedad = 'rojo';
+      } else if (
+        diasSinPago >= Math.max(1, Math.floor(diasAlertaCobro * 0.5)) ||
+        (fechaLimitePago && diffDaysISO(fechaReferencia, fechaLimitePago) <= 3)
+      ) {
+        semaforoAntiguedad = 'amarillo';
+      }
 
       return {
         raw: v,
         abonos: list,
         totalPagadoCOP,
+        totalPagadoBrutoCOP,
         saldoPorCobrarCOP,
         pagada,
+        anulada,
+        estadoFactura,
+        bloqueadaEdicion,
+        sobrepagada,
+        excedenteCOP,
         ultimaFechaPago,
+        fechaLimitePago,
+        fechaCancelacion,
         diasSinPago,
+        vencidaPorFechaLimite,
+        semaforoAntiguedad,
         alertaMora,
       };
     })
-    .sort((a, b) => b.raw.fecha.localeCompare(a.raw.fecha));
+    .sort((a, b) => b.raw.fecha.localeCompare(a.raw.fecha) || b.raw.creadoEn.localeCompare(a.raw.creadoEn));
 }
 
 export interface CarteraClienteResumen {
@@ -1882,7 +1949,9 @@ export interface CarteraClienteResumen {
   desdeFecha: string | null;
   maxDiasSinPago: number;
   alertaMora: boolean;
+  semaforoAntiguedad: SemaforoAntiguedadCartera;
   ventasPendientes: VentaHuevoCalculada[];
+  abonosRecientes: CobroAbono[];
 }
 
 export function computeCarteraPorCliente(
@@ -1893,6 +1962,7 @@ export function computeCarteraPorCliente(
   const grouped = new Map<string, VentaHuevoCalculada[]>();
 
   for (const vc of ventasCalc) {
+    if (vc.anulada) continue;
     const key = vc.raw.clienteId || vc.raw.clienteNombre || 'sin-cliente';
     const list = grouped.get(key) ?? [];
     list.push(vc);
@@ -1909,11 +1979,22 @@ export function computeCarteraPorCliente(
     const saldoPorCobrarCOP = list.reduce((acc, v) => acc + v.saldoPorCobrarCOP, 0);
     const cantidadHuevos = list.reduce((acc, v) => acc + v.raw.totalHuevos, 0);
     const pendientes = list
-      .filter((v) => !v.pagada)
+      .filter((v) => !v.pagada && !v.anulada)
       .sort((a, b) => a.raw.fecha.localeCompare(b.raw.fecha));
     const desdeFecha = pendientes.length > 0 ? pendientes[0].raw.fecha : null;
     const maxDiasSinPago = pendientes.reduce((m, v) => Math.max(m, v.diasSinPago), 0);
     const alertaMora = pendientes.some((v) => v.alertaMora);
+    const semaforoAntiguedad: SemaforoAntiguedadCartera =
+      pendientes.length === 0
+        ? 'pagada'
+        : pendientes.some((v) => v.semaforoAntiguedad === 'rojo')
+        ? 'rojo'
+        : pendientes.some((v) => v.semaforoAntiguedad === 'amarillo')
+        ? 'amarillo'
+        : 'verde';
+    const abonosRecientes = list
+      .flatMap((v) => v.abonos)
+      .sort((a, b) => b.fecha.localeCompare(a.fecha));
 
     out.push({
       clienteId: key,
@@ -1926,7 +2007,9 @@ export function computeCarteraPorCliente(
       desdeFecha,
       maxDiasSinPago,
       alertaMora,
+      semaforoAntiguedad,
       ventasPendientes: pendientes,
+      abonosRecientes,
     });
   }
 
@@ -1966,12 +2049,24 @@ export function computeResumenDinero(
   clientes: ClienteHuevo[],
   produccionDias: ProduccionDiaCalculado[],
   costosProduccion: CostoProduccionCalculado[],
-  costoPromedioPorHuevoOverride?: number | null
+  costoPromedioPorHuevoOverride?: number | null,
+  abonosEnPeriodo?: CobroAbono[],
+  ventasAnuladasIds?: Set<string>
 ): ResumenDineroResult {
-  const totalVendidoCOP = ventasCalc.reduce((acc, v) => acc + v.raw.totalCobrarCOP, 0);
-  const dineroRecibidoCOP = ventasCalc.reduce((acc, v) => acc + v.totalPagadoCOP, 0);
-  const dineroPorCobrarCOP = ventasCalc.reduce((acc, v) => acc + v.saldoPorCobrarCOP, 0);
-  const totalHuevosVendidos = ventasCalc.reduce((acc, v) => acc + v.raw.totalHuevos, 0);
+  const ventasValidas = ventasCalc.filter((v) => !v.anulada);
+  const totalVendidoCOP = ventasValidas.reduce((acc, v) => acc + v.raw.totalCobrarCOP, 0);
+  const dineroRecibidoCOP =
+    abonosEnPeriodo !== undefined
+      ? ventasValidas.reduce(
+          (acc, v) => acc + Math.min(v.raw.totalCobrarCOP, v.raw.valorPagadoInicialCOP),
+          0
+        ) +
+        abonosEnPeriodo
+          .filter((a) => !a.eliminadoEn && !(ventasAnuladasIds && ventasAnuladasIds.has(a.ventaId)))
+          .reduce((acc, a) => acc + a.montoCOP, 0)
+      : ventasValidas.reduce((acc, v) => acc + v.totalPagadoCOP, 0);
+  const dineroPorCobrarCOP = ventasValidas.reduce((acc, v) => acc + v.saldoPorCobrarCOP, 0);
+  const totalHuevosVendidos = ventasValidas.reduce((acc, v) => acc + v.raw.totalHuevos, 0);
 
   const totalCostos = costosProduccion.reduce((acc, c) => acc + c.costoTotalSemanaCOP, 0);
   const totalHuevosCosteados = costosProduccion.reduce((acc, c) => acc + c.huevosSemana, 0);
@@ -1983,7 +2078,7 @@ export function computeResumenDinero(
       : null;
 
   const calMap = new Map<TipoSalidaHuevo, { huevos: number; dinero: number }>();
-  for (const vc of ventasCalc) {
+  for (const vc of ventasValidas) {
     const ratioDescuento =
       vc.raw.subtotalVentaCOP > 0 ? vc.raw.totalCobrarCOP / vc.raw.subtotalVentaCOP : 1;
     for (const it of vc.raw.items) {
@@ -2127,7 +2222,7 @@ export function computeBodegaEstado(
   const activeClas = clasificaciones.filter(
     (c) => !c.eliminadoEn && (!filterByLoteExists || activeLoteIds.has(c.loteId))
   );
-  const activeVentas = ventasHuevo.filter((v) => !v.eliminadoEn);
+  const activeVentas = ventasHuevo.filter((v) => !v.eliminadoEn && v.estado !== 'anulada');
   const activeOtras = otrasSalidas.filter((o) => !o.eliminadoEn);
   const activeAjustes = ajustesBodega.filter((a) => !a.eliminadoEn);
   const activeLegacy = legacySalidas.filter((s) => !s.eliminadoEn);
@@ -2949,7 +3044,7 @@ export function verifyBodegaMigrationParity(
 
   // Sumar también ventas u otras salidas que ya estén marcadas como 'GRANJA' o sin lote específico
   for (const v of ventasHuevo) {
-    if (v.eliminadoEn) continue;
+    if (v.eliminadoEn || v.estado === 'anulada') continue;
     if (!v.loteId || v.loteId === 'GRANJA' || (activeLotes.length > 0 && !activeLoteIds.has(v.loteId))) {
       preTotalHuevos -= v.totalHuevos;
     }
@@ -4111,7 +4206,7 @@ export function computeGastosGeneralesEstado(params: {
   const totalGastosCOP = filtrados.reduce((a, g) => a + g.valorCOP, 0);
 
   const ventasPeriodo = ventasHuevo.filter((v) => {
-    if (v.eliminadoEn) return false;
+    if (v.eliminadoEn || v.estado === 'anulada') return false;
     if (desdeFecha && v.fecha < desdeFecha) return false;
     if (hastaFecha && v.fecha > hastaFecha) return false;
     return true;
@@ -4164,6 +4259,264 @@ export function computeGastosGeneralesEstado(params: {
     totalSemanaActualCOP,
   };
 }
+
+// =====================================================================
+// FACTURACIÓN CONSECUTIVA, SERIES POR TELÉFONO, ABONOS Y CONFLICTO SYNC
+// =====================================================================
+
+export function formatConsecutiveCode(
+  seqNum: number,
+  config: Partial<FacturacionConfig> = {},
+  serieLetra = ''
+): string {
+  const digits = Math.max(1, Math.min(8, Math.round(config.digitosMinimos ?? 2)));
+  const prefijo = (config.prefijo ?? '').trim();
+  const safeNum = Math.max(1, Math.round(seqNum));
+  const padded = String(safeNum).padStart(digits, '0');
+  const serie = serieLetra.trim().toUpperCase();
+  if (serie) {
+    return `${prefijo}${serie}-${padded}`;
+  }
+  return `${prefijo}${padded}`;
+}
+
+export function extractConsecutiveSequence(code: string | undefined | null): number | null {
+  if (!code) return null;
+  const trimmed = code.trim();
+  const match = trimmed.match(/(\d+)$/);
+  if (!match) return null;
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function inferSeriesFromCode(code: string | undefined | null, prefijo = ''): string {
+  if (!code) return '';
+  let raw = code.trim();
+  const pref = prefijo.trim();
+  if (pref && raw.toUpperCase().startsWith(pref.toUpperCase())) {
+    raw = raw.slice(pref.length);
+  }
+  const match = raw.match(/^([A-Z])-\d+$/i);
+  return match ? match[1].toUpperCase() : '';
+}
+
+export function resolveDeviceSeriesLetter(params: {
+  dispositivoId: string;
+  config?: Partial<FacturacionConfig>;
+  isAdminUser: boolean;
+  linkedDevices?: LinkedDevice[];
+  ventas?: VentaHuevo[];
+}): string {
+  const { dispositivoId, config = {}, isAdminUser, linkedDevices = [], ventas = [] } = params;
+  if (!dispositivoId) return '';
+  if (config.adminDispositivoId) {
+    if (dispositivoId === config.adminDispositivoId) return '';
+  } else if (isAdminUser) {
+    return '';
+  }
+
+  const mapped = config.seriesPorDispositivo?.[dispositivoId];
+  if (mapped && /^[A-Z]$/i.test(mapped)) return mapped.toUpperCase();
+
+  // Revisar si este teléfono ya emitió facturas o abonos con alguna letra de serie
+  const existingFromDevice = ventas.find(
+    (v) => !v.eliminadoEn && v.dispositivoId === dispositivoId && typeof v.serieDispositivo === 'string'
+  );
+  if (existingFromDevice && existingFromDevice.serieDispositivo !== undefined) {
+    return existingFromDevice.serieDispositivo;
+  }
+
+  // Asignar siguiente letra disponible ('A'..'Z') de forma determinística
+  const usedLetters = new Set<string>(
+    Object.values(config.seriesPorDispositivo ?? {}).map((s) => s.toUpperCase())
+  );
+  for (const v of ventas) {
+    if (!v.eliminadoEn && v.serieDispositivo) {
+      usedLetters.add(v.serieDispositivo.toUpperCase());
+    }
+  }
+  const peerIds = Array.from(
+    new Set([
+      ...linkedDevices.map((d) => d.id),
+      ...ventas.filter((v) => !v.eliminadoEn).map((v) => v.dispositivoId),
+      dispositivoId,
+    ])
+  )
+    .filter((id) => id && id !== config.adminDispositivoId)
+    .sort();
+
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let idx = 0;
+  for (const pid of peerIds) {
+    if (config.seriesPorDispositivo?.[pid]) continue;
+    while (idx < alphabet.length && usedLetters.has(alphabet[idx])) idx += 1;
+    const assigned = idx < alphabet.length ? alphabet[idx] : 'Z';
+    usedLetters.add(assigned);
+    if (pid === dispositivoId) return assigned;
+  }
+  return 'A';
+}
+
+export function getMaxIssuedFacturaNumber(
+  ventas: VentaHuevo[],
+  config: Partial<FacturacionConfig> = {},
+  serieLetraFilter?: string
+): number {
+  let maxNum = 0;
+  for (const v of ventas) {
+    if (v.eliminadoEn) continue; // Sí incluye anuladas: nunca se reutilizan números
+    const serie =
+      v.serieDispositivo !== undefined
+        ? v.serieDispositivo
+        : inferSeriesFromCode(v.numeroFactura, config.prefijo);
+    if (serieLetraFilter !== undefined && serie !== serieLetraFilter) continue;
+    const seq = extractConsecutiveSequence(v.numeroFactura);
+    if (seq !== null && seq > maxNum) maxNum = seq;
+  }
+  return maxNum;
+}
+
+export function getNextFacturaNumber(
+  ventas: VentaHuevo[],
+  config: Partial<FacturacionConfig> = {},
+  serieLetra = ''
+): { numeroFactura: string; secuencia: number; serieDispositivo: string } {
+  const serieClean = serieLetra.trim().toUpperCase();
+  const maxIssued = getMaxIssuedFacturaNumber(ventas, config, serieClean);
+  const startBase = serieClean
+    ? 1
+    : Math.max(1, Math.round(config.numeroInicial ?? DEFAULT_FACTURACION_CONFIG.numeroInicial));
+  const nextSeq = Math.max(startBase, maxIssued + 1);
+  return {
+    numeroFactura: formatConsecutiveCode(nextSeq, config, serieClean),
+    secuencia: nextSeq,
+    serieDispositivo: serieClean,
+  };
+}
+
+export function getNextReciboNumber(
+  abonos: CobroAbono[],
+  config: Partial<FacturacionConfig> = {},
+  serieLetra = ''
+): { numeroRecibo: string; secuencia: number; serieDispositivo: string } {
+  const serieClean = serieLetra.trim().toUpperCase();
+  let maxNum = 0;
+  for (const a of abonos) {
+    if (a.eliminadoEn) continue;
+    const serie =
+      a.serieDispositivo !== undefined
+        ? a.serieDispositivo
+        : inferSeriesFromCode(a.numeroRecibo, config.prefijo);
+    if (serie !== serieClean) continue;
+    const seq = extractConsecutiveSequence(a.numeroRecibo);
+    if (seq !== null && seq > maxNum) maxNum = seq;
+  }
+  const nextSeq = maxNum + 1;
+  return {
+    numeroRecibo: formatConsecutiveCode(nextSeq, { ...config, prefijo: '' }, serieClean),
+    secuencia: nextSeq,
+    serieDispositivo: serieClean,
+  };
+}
+
+export function canUpdateNumeroInicialFacturacion(
+  nuevoNumeroInicial: number,
+  ventas: VentaHuevo[],
+  config: Partial<FacturacionConfig> = {}
+): { ok: boolean; maxEmitido: number; error?: string } {
+  const maxEmitido = getMaxIssuedFacturaNumber(ventas, config, '');
+  if (!Number.isFinite(nuevoNumeroInicial) || nuevoNumeroInicial < 1) {
+    return {
+      ok: false,
+      maxEmitido,
+      error: 'El número inicial debe ser mayor o igual a 1.',
+    };
+  }
+  if (maxEmitido > 0 && Math.round(nuevoNumeroInicial) < maxEmitido) {
+    return {
+      ok: false,
+      maxEmitido,
+      error: `Ya existen facturas emitidas hasta el N° ${maxEmitido}. El número inicial no puede ser menor.`,
+    };
+  }
+  return { ok: true, maxEmitido };
+}
+
+export function validateNuevoAbono(
+  saldoPendienteCOP: number,
+  montoCOP: number
+): { ok: boolean; error?: string } {
+  if (!Number.isFinite(montoCOP) || montoCOP <= 0) {
+    return { ok: false, error: 'El abono debe ser mayor a $0.' };
+  }
+  if (montoCOP > saldoPendienteCOP) {
+    return {
+      ok: false,
+      error: `El abono (${formatCOP(montoCOP)}) no puede superar el saldo pendiente (${formatCOP(
+        saldoPendienteCOP
+      )}).`,
+    };
+  }
+  return { ok: true };
+}
+
+export interface FacturacionSyncConflictReport {
+  facturasDuplicadas: Array<{
+    numeroFactura: string;
+    ventas: VentaHuevo[];
+  }>;
+  recibosDuplicados: Array<{
+    numeroRecibo: string;
+    abonos: CobroAbono[];
+  }>;
+  facturasSobrepagadas: Array<{
+    ventaCalc: VentaHuevoCalculada;
+    excedenteCOP: number;
+  }>;
+}
+
+export function detectFacturacionConflicts(
+  ventas: VentaHuevo[],
+  abonos: CobroAbono[]
+): FacturacionSyncConflictReport {
+  const byFactura = new Map<string, VentaHuevo[]>();
+  for (const v of ventas) {
+    if (v.eliminadoEn) continue;
+    const key = (v.numeroFactura ?? '').trim().toUpperCase();
+    if (!key) continue;
+    const arr = byFactura.get(key) ?? [];
+    arr.push(v);
+    byFactura.set(key, arr);
+  }
+  const facturasDuplicadas = Array.from(byFactura.entries())
+    .filter(([, list]) => list.length > 1)
+    .map(([numeroFactura, list]) => ({ numeroFactura, ventas: list }));
+
+  const byRecibo = new Map<string, CobroAbono[]>();
+  for (const a of abonos) {
+    if (a.eliminadoEn) continue;
+    const key = (a.numeroRecibo ?? '').trim().toUpperCase();
+    if (!key) continue;
+    const arr = byRecibo.get(key) ?? [];
+    arr.push(a);
+    byRecibo.set(key, arr);
+  }
+  const recibosDuplicados = Array.from(byRecibo.entries())
+    .filter(([, list]) => list.length > 1)
+    .map(([numeroRecibo, list]) => ({ numeroRecibo, abonos: list }));
+
+  const calc = computeVentasEstado(ventas, abonos);
+  const facturasSobrepagadas = calc
+    .filter((vc) => vc.sobrepagada)
+    .map((vc) => ({ ventaCalc: vc, excedenteCOP: vc.excedenteCOP }));
+
+  return {
+    facturasDuplicadas,
+    recibosDuplicados,
+    facturasSobrepagadas,
+  };
+}
+
 
 
 

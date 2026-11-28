@@ -416,12 +416,16 @@ export interface VentaLoteAsignacion {
   cantidadHuevos: number;
 }
 
+export type EstadoFacturaVenta = 'pagada_cerrada' | 'pendiente' | 'anulada';
+
 export interface VentaHuevo extends SyncMeta {
   loteId?: string; // Opcional o 'GRANJA' en bodega única; PEPS asigna lotes debajo
   fecha: string; // YYYY-MM-DD
+  horaCreacion?: string; // HH:mm para comprobante PNG
   clienteId: string;
   clienteNombre: string;
   numeroFactura: string;
+  serieDispositivo?: string; // '' para serie principal (admin), 'A', 'B'... para teléfonos secundarios
   items: VentaHuevoDetalle[];
   totalHuevos: number;
   subtotalVentaCOP: number;
@@ -429,6 +433,15 @@ export interface VentaHuevo extends SyncMeta {
   totalCobrarCOP: number;
   formaPago: FormaPagoVenta;
   valorPagadoInicialCOP: number;
+  fechaLimitePago?: string | null; // YYYY-MM-DD opcional para ventas a crédito
+  fechaCancelacion?: string | null; // YYYY-MM-DD fecha en que saldo llegó a 0
+  estado?: EstadoFacturaVenta; // 'pagada_cerrada' | 'pendiente' | 'anulada'
+  motivoAnulacion?: string | null;
+  anuladaEn?: string | null;
+  anuladaPor?: string | null;
+  reabiertaEn?: string | null;
+  reabiertaPor?: string | null;
+  motivoReapertura?: string | null;
   notas: string;
   asignacionesLote?: VentaLoteAsignacion[];
 }
@@ -437,6 +450,8 @@ export interface CobroAbono extends SyncMeta {
   ventaId: string;
   clienteId: string;
   loteId?: string;
+  numeroRecibo?: string;
+  serieDispositivo?: string;
   fecha: string; // YYYY-MM-DD
   montoCOP: number;
   formaPago: Exclude<FormaPagoVenta, 'credito'>;
@@ -804,6 +819,30 @@ export type TamanoLetra = 'normal' | 'grande' | 'extragrande';
 export type MetodoCosteoHuevo = 'peps_lote' | 'promedio_granja';
 export type MetodoProyeccionManana = 'guia' | 'promedio_7_dias';
 
+export interface FacturacionConfig {
+  prefijo: string; // Ej: "F-" (opcional)
+  numeroInicial: number; // Por defecto 1
+  digitosMinimos: number; // Por defecto 2 (01, 02, ...)
+  piePagina: string; // Por defecto "Comprobante interno de venta. No es factura electrónica."
+  nitCedula: string; // Opcional
+  telefonoGranja: string; // Opcional
+  mensajeAgradecimiento: string;
+  adminDispositivoId: string; // Teléfono que usa la serie principal sin letra
+  seriesPorDispositivo: Record<string, string>; // dispositivoId -> 'A', 'B', etc.
+}
+
+export const DEFAULT_FACTURACION_CONFIG: FacturacionConfig = {
+  prefijo: '',
+  numeroInicial: 1,
+  digitosMinimos: 2,
+  piePagina: 'Comprobante interno de venta. No es factura electrónica.',
+  nitCedula: '',
+  telefonoGranja: '',
+  mensajeAgradecimiento: '¡Gracias por su compra y confianza!',
+  adminDispositivoId: '',
+  seriesPorDispositivo: {},
+};
+
 export interface AppSettings {
   granjaId: string;
   granjaNombre: string;
@@ -824,6 +863,7 @@ export interface AppSettings {
   modoVistaBodega: ModoVistaBodega;
   inventarioConfig: InventarioConfig;
   costosParametros: CostosParametros;
+  facturacionConfig?: FacturacionConfig;
   migradoConcentradoV1?: boolean;
   categoriasGastoConfig?: CategoriaGastoConfig[];
   sugerenciasGastoOtro?: string[];

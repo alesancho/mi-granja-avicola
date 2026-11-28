@@ -11,8 +11,13 @@ import {
   SyncPackagePayload,
   SyncTableName,
 } from '../types/farm';
-import { computeBodegaEstado, computeConcentradoEstado, mergeSyncCollection } from '../utils/calculations';
-import { formatNumber, formatPanalesYHuevos, todayISO } from '../utils/formatters';
+import {
+  computeBodegaEstado,
+  computeConcentradoEstado,
+  detectFacturacionConflicts,
+  mergeSyncCollection,
+} from '../utils/calculations';
+import { formatCOP, formatNumber, formatPanalesYHuevos, todayISO } from '../utils/formatters';
 import { nextHlc } from '../utils/hlc';
 
 export const SYNC_TABLES: SyncTableName[] = [
@@ -354,16 +359,139 @@ export async function applySyncPayload(
     });
   }
 
-  // Resolver alertas previas de saldo negativo que ya volvieron a >= 0
+  // Verificar números de factura/recibo repetidos y abonos que exceden el total tras sincronizar
+  const abonosAll = await db.cobrosAbono.toArray();
+  const billingReport = detectFacturacionConflicts(ventasAll, abonosAll);
+  const billingIds = new Set<string>();
+
+  for (const dup of billingReport.facturasDuplicadas) {
+    const cid = `factura-duplicada::${dup.numeroFactura}`;
+    billingIds.add(cid);
+    const resumenLista = dup.ventas
+      .map((v) => `${v.clienteNombre} (${v.fecha} · ${formatCOP(v.totalCobrarCOP)} · ${v.autor})`)
+      .join(' vs ');
+    negConflicts.push({
+      id: cid,
+      tabla: 'ventasHuevo',
+      registroId: dup.ventas[0]?.id ?? cid,
+      etiqueta: `Número de factura repetido tras sincronizar · N° ${dup.numeroFactura}`,
+      detectadoEn: nowIso,
+      resueltoEn: null,
+      localRecord: {
+        id: cid,
+        granjaId: settings.granjaId,
+        dispositivoId: settings.dispositivoId,
+        creadoEn: nowIso,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        eliminadoEn: null,
+        autor: payload.emisorNombre || 'Sincronización',
+        numeroFactura: dup.numeroFactura,
+        cantidadDuplicadas: dup.ventas.length,
+        detalle: `Se encontraron ${dup.ventas.length} facturas con el mismo número ${dup.numeroFactura}: ${resumenLista}. Ningún número fue cambiado automáticamente.`,
+      },
+      remoteRecord: {
+        id: cid,
+        granjaId: settings.granjaId,
+        dispositivoId: payload.emisorDispositivoId,
+        creadoEn: nowIso,
+        actualizadoEn: payload.maxHlc || nextHlc(settings.dispositivoId),
+        eliminadoEn: null,
+        autor: payload.emisorNombre || 'Otro teléfono',
+        accionSugerida:
+          'Revisa las facturas duplicadas en Dinero → Ventas o configura una serie por teléfono en Ajustes.',
+      },
+    });
+  }
+
+  for (const dup of billingReport.recibosDuplicados) {
+    const cid = `recibo-duplicado::${dup.numeroRecibo}`;
+    billingIds.add(cid);
+    const resumenLista = dup.abonos
+      .map((a) => `${a.fecha} · ${formatCOP(a.montoCOP)} (${a.autor})`)
+      .join(' vs ');
+    negConflicts.push({
+      id: cid,
+      tabla: 'cobrosAbono',
+      registroId: dup.abonos[0]?.id ?? cid,
+      etiqueta: `Número de recibo de abono repetido · Recibo N° ${dup.numeroRecibo}`,
+      detectadoEn: nowIso,
+      resueltoEn: null,
+      localRecord: {
+        id: cid,
+        granjaId: settings.granjaId,
+        dispositivoId: settings.dispositivoId,
+        creadoEn: nowIso,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        eliminadoEn: null,
+        autor: payload.emisorNombre || 'Sincronización',
+        numeroRecibo: dup.numeroRecibo,
+        detalle: `Dos recibos comparten el número ${dup.numeroRecibo}: ${resumenLista}.`,
+      },
+      remoteRecord: {
+        id: cid,
+        granjaId: settings.granjaId,
+        dispositivoId: payload.emisorDispositivoId,
+        creadoEn: nowIso,
+        actualizadoEn: payload.maxHlc || nextHlc(settings.dispositivoId),
+        eliminadoEn: null,
+        autor: payload.emisorNombre || 'Otro teléfono',
+        accionSugerida: 'Revisa los recibos en Dinero → Cobros sin borrar abonos válidos.',
+      },
+    });
+  }
+
+  for (const ov of billingReport.facturasSobrepagadas) {
+    const cid = `abono-excedido::${ov.ventaCalc.raw.id}`;
+    billingIds.add(cid);
+    negConflicts.push({
+      id: cid,
+      tabla: 'cobrosAbono',
+      registroId: ov.ventaCalc.raw.id,
+      etiqueta: `Abonos superan el total · Factura N° ${ov.ventaCalc.raw.numeroFactura}`,
+      detectadoEn: nowIso,
+      resueltoEn: null,
+      localRecord: {
+        id: cid,
+        granjaId: settings.granjaId,
+        dispositivoId: settings.dispositivoId,
+        creadoEn: nowIso,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        eliminadoEn: null,
+        autor: payload.emisorNombre || 'Sincronización',
+        factura: ov.ventaCalc.raw.numeroFactura,
+        cliente: ov.ventaCalc.raw.clienteNombre,
+        totalFactura: formatCOP(ov.ventaCalc.raw.totalCobrarCOP),
+        totalPagadoBruto: formatCOP(ov.ventaCalc.totalPagadoBrutoCOP),
+        excedente: formatCOP(ov.excedenteCOP),
+      },
+      remoteRecord: {
+        id: cid,
+        granjaId: settings.granjaId,
+        dispositivoId: payload.emisorDispositivoId,
+        creadoEn: nowIso,
+        actualizadoEn: payload.maxHlc || nextHlc(settings.dispositivoId),
+        eliminadoEn: null,
+        autor: payload.emisorNombre || 'Otro teléfono',
+        accionSugerida:
+          'Abre la factura en Dinero → Cobros / Ventas, reábrela si está cerrada y anula/corrige el abono repetido.',
+      },
+    });
+  }
+
+  // Resolver alertas previas de saldo negativo o facturación que ya fueron corregidas
   const existingAlerts = await db.conflictos
     .filter(
       (c) =>
-        (c.id.startsWith('bodega-negativo::') || c.id.startsWith('concentrado-negativo::')) &&
+        (c.id.startsWith('bodega-negativo::') ||
+          c.id.startsWith('concentrado-negativo::') ||
+          c.id.startsWith('factura-duplicada::') ||
+          c.id.startsWith('recibo-duplicado::') ||
+          c.id.startsWith('abono-excedido::')) &&
         !c.resueltoEn
     )
     .toArray();
   for (const prevAlert of existingAlerts) {
-    if (!negIds.has(prevAlert.id) && !negConcIds.has(prevAlert.id)) {
+    if (!negIds.has(prevAlert.id) && !negConcIds.has(prevAlert.id) && !billingIds.has(prevAlert.id)) {
       await db.conflictos.update(prevAlert.id, { resueltoEn: nowIso });
     }
   }

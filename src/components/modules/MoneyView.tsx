@@ -22,12 +22,14 @@ import {
   VentaSemanal,
 } from '../../types/farm';
 import {
+  CarteraClienteResumen,
   CostoLevanteCalculado,
   CostoProduccionCalculado,
   getCalidadLabel,
   ProduccionDiaCalculado,
   RUBROS_PRODUCCION_KEYS,
   RUBROS_PRODUCCION_LABELS,
+  VentaHuevoCalculada,
   VentaSemanaResumen,
 } from '../../utils/calculations';
 import { formatCOP, formatDateCO, formatInteger, formatNumber, formatPercent } from '../../utils/formatters';
@@ -65,6 +67,8 @@ interface MoneyViewProps {
   metodoCosteoHuevo?: MetodoCosteoHuevo;
   farmWeightedAvgCostCOP?: number | null;
   asignacionesPorVentaId?: Record<string, VentaLoteAsignacion[]>;
+  nextReciboPreview?: string;
+  serieDispositivo?: string;
   gastosGenerales: GastoGeneral[];
   gastosRecurrentes: GastoRecurrente[];
   categoriasGastoConfig: CategoriaGastoConfig[];
@@ -85,9 +89,13 @@ interface MoneyViewProps {
   onSavePreciosBulk: (recs: PrecioCalidadHuevo[]) => Promise<void>;
   onSaveCliente: (cli: ClienteHuevo) => Promise<void>;
   onDeletePrecioCalidad: (id: string) => Promise<void>;
-  onSaveAbono: (abono: CobroAbono) => Promise<void>;
+  onSaveAbono: (abono: CobroAbono, ventaCalc?: VentaHuevoCalculada) => Promise<void>;
   onDeleteAbono: (id: string) => Promise<void>;
-  onDeleteVentaHuevo: (id: string) => void;
+  onOpenFactura: (ventaId: string) => void;
+  onShareFacturaPng: (vc: VentaHuevoCalculada) => void;
+  onShareAbonoPng: (vc: VentaHuevoCalculada, abono: CobroAbono) => void;
+  onShareEstadoCuenta: (cli: CarteraClienteResumen) => void;
+  onReabrirFactura: (ventaId: string, motivo: string) => Promise<void>;
   onOpenNuevoGasto: (editing?: GastoGeneral | null, fromRecurrente?: GastoRecurrente | null) => void;
   onDeleteGasto: (id: string) => void;
   onAprobarGasto: (gasto: GastoGeneral) => Promise<void>;
@@ -125,6 +133,8 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   metodoCosteoHuevo = 'peps_lote',
   farmWeightedAvgCostCOP = null,
   asignacionesPorVentaId,
+  nextReciboPreview = '01',
+  serieDispositivo = '',
   gastosGenerales,
   gastosRecurrentes,
   categoriasGastoConfig,
@@ -139,7 +149,11 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   onDeletePrecioCalidad,
   onSaveAbono,
   onDeleteAbono,
-  onDeleteVentaHuevo,
+  onOpenFactura,
+  onShareFacturaPng,
+  onShareAbonoPng,
+  onShareEstadoCuenta,
+  onReabrirFactura,
   onOpenNuevoGasto,
   onDeleteGasto,
   onAprobarGasto,
@@ -179,7 +193,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   // Permisos: Operario puede registrar venta/otra salida o gastos simples SIN ver precios, cobros, costos ni totales de dinero
   if (activeUser.rol !== 'Administrador') {
     const despachosOperario = ventasHuevo
-      .filter((v) => !v.eliminadoEn)
+      .filter((v) => !v.eliminadoEn && v.estado !== 'anulada')
       .sort((a, b) => b.fecha.localeCompare(a.fecha))
       .slice(0, 15);
 
@@ -532,7 +546,8 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           metodoCosteoHuevo={metodoCosteoHuevo}
           farmWeightedAvgCostCOP={farmWeightedAvgCostCOP}
           asignacionesPorVentaId={asignacionesPorVentaId}
-          onDeleteVenta={onDeleteVentaHuevo}
+          onOpenFactura={onOpenFactura}
+          onShareFacturaPng={onShareFacturaPng}
         />
       )}
 
@@ -546,9 +561,15 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           abonos={cobrosAbono}
           clientes={clientesHuevo}
           diasAlertaCobro={diasAlertaCobro}
+          nextReciboPreview={nextReciboPreview}
+          serieDispositivo={serieDispositivo}
           onUpdateDiasAlerta={onUpdateDiasAlertaCobro}
           onSaveAbono={onSaveAbono}
           onDeleteAbono={onDeleteAbono}
+          onOpenFactura={onOpenFactura}
+          onShareAbonoPng={onShareAbonoPng}
+          onShareEstadoCuenta={onShareEstadoCuenta}
+          onReabrirFactura={onReabrirFactura}
         />
       )}
 

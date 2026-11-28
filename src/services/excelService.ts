@@ -37,6 +37,7 @@ import {
 import {
   CALIDADES_VENTA_HUEVO,
   computeBodegaEstado,
+  computeCarteraPorCliente,
   computeConcentradoEstado,
   computeLoteAnalytics,
   computeVentasEstado,
@@ -578,7 +579,7 @@ export function buildExcelWorkbook(
 
   const hpp = allData.inventarioConfig.huevosPorBandejaNormal || 30;
 
-  // 10. VENTAS (1 fila por venta + calidad con fórmulas de totales; incluye ventas de Bodega Granja)
+  // 10. VENTAS (1 fila por venta + calidad con fórmulas de totales; incluye anuladas marcadas con 0)
   const targetLoteIds = new Set(targetLotes.map((l) => l.id));
   const loteNameById = new Map(allData.lotes.map((l) => [l.id, l.numeroLote]));
   const isFarmOrTargetLote = (loteId?: string) =>
@@ -587,12 +588,21 @@ export function buildExcelWorkbook(
     (v) => !v.eliminadoEn && isFarmOrTargetLote(v.loteId) && inDateRange(v.fecha)
   );
   const abonosActivos = (allData.cobrosAbono ?? []).filter((a) => !a.eliminadoEn);
-  const ventasEstado = computeVentasEstado(ventasActivas, abonosActivos);
+  const ventasEstado = computeVentasEstado(ventasActivas, abonosActivos, todayISO(), 15, {
+    includeAnuladas: true,
+  });
   const ventasRows: unknown[][] = [];
   for (const vc of ventasEstado) {
     const v = vc.raw;
     const loteNom =
       v.loteId && v.loteId !== 'GRANJA' ? loteNameById.get(v.loteId) ?? 'Bodega Granja' : 'Bodega Granja';
+    const estadoLabel = vc.anulada
+      ? 'ANULADA'
+      : vc.pagada
+      ? 'PAGADA'
+      : vc.vencidaPorFechaLimite
+      ? 'VENCIDA'
+      : 'PENDIENTE';
     v.items.forEach((it, idx) => {
       const rowNum = ventasRows.length + 2;
       ventasRows.push([
@@ -600,17 +610,19 @@ export function buildExcelWorkbook(
         loteNom,
         v.clienteNombre,
         v.numeroFactura || '',
+        estadoLabel,
+        vc.fechaLimitePago ? toExcelDate(vc.fechaLimitePago) : '',
         getCalidadLabel(it.calidad),
         it.cantidad,
         it.unidad === 'bandejas_30' ? `Panales (${hpp})` : it.unidad === 'docenas' ? 'Docenas' : 'Huevos',
-        it.cantidadHuevos,
-        it.precioPorUnidadCOP,
-        { f: `F${rowNum}*I${rowNum}` },
-        idx === 0 ? v.descuentoCOP : 0,
-        idx === 0 ? vc.totalPagadoCOP : 0,
-        idx === 0 ? vc.saldoPorCobrarCOP : 0,
+        vc.anulada ? 0 : it.cantidadHuevos,
+        vc.anulada ? 0 : it.precioPorUnidadCOP,
+        vc.anulada ? 0 : { f: `H${rowNum}*K${rowNum}` },
+        vc.anulada ? 0 : idx === 0 ? v.descuentoCOP : 0,
+        vc.anulada ? 0 : idx === 0 ? vc.totalPagadoCOP : 0,
+        vc.anulada ? 0 : idx === 0 ? vc.saldoPorCobrarCOP : 0,
         v.formaPago,
-        idx === 0 ? v.notas : '',
+        idx === 0 ? (vc.anulada && v.motivoAnulacion ? `ANULADA: ${v.motivoAnulacion}` : v.notas) : '',
       ]);
     });
   }
@@ -624,55 +636,95 @@ export function buildExcelWorkbook(
       '',
       '',
       '',
-      { f: `SUM(H2:H${last})` },
+      '',
       '',
       { f: `SUM(J2:J${last})` },
-      { f: `SUM(K2:K${last})` },
+      '',
       { f: `SUM(L2:L${last})` },
       { f: `SUM(M2:M${last})` },
+      { f: `SUM(N2:N${last})` },
+      { f: `SUM(O2:O${last})` },
       '',
       '',
     ]);
   }
   const ventasHeaders = [
-    'Fecha', 'Lote / Bodega', 'Cliente', 'Factura', 'Calidad', 'Cantidad', 'Unidad',
-    'Huevos', 'Precio COP', 'Subtotal COP', 'Descuento COP', 'Pagado COP', 'Saldo COP',
-    'Forma pago', 'Notas',
+    'Fecha', 'Lote / Bodega', 'Cliente', 'Factura', 'Estado', 'Fecha límite pago',
+    'Calidad', 'Cantidad', 'Unidad', 'Huevos', 'Precio COP', 'Subtotal COP',
+    'Descuento COP', 'Pagado COP', 'Saldo COP', 'Forma pago', 'Notas',
   ];
   const wsVentas = XLSX.utils.aoa_to_sheet([ventasHeaders, ...ventasRows], { cellDates: true });
-  styleSheet(wsVentas, ventasHeaders, ventasRows.length, [8, 9, 10, 11, 12], [0]);
+  styleSheet(wsVentas, ventasHeaders, ventasRows.length, [10, 11, 12, 13, 14], [0, 5]);
   XLSX.utils.book_append_sheet(wb, wsVentas, 'VENTAS');
 
-  // 11. COBROS (Abonos a cartera)
+  // 11. ABONOS (Recibos de abonos a cartera)
   const ventaById = new Map((allData.ventasHuevo ?? []).map((v) => [v.id, v]));
   const cliById = new Map((allData.clientesHuevo ?? []).map((c) => [c.id, c]));
-  const cobrosRows: unknown[][] = [];
+  const abonosRows: unknown[][] = [];
   for (const ab of abonosActivos
     .filter((a) => isFarmOrTargetLote(a.loteId) && inDateRange(a.fecha))
     .sort((a, b) => b.fecha.localeCompare(a.fecha))) {
     const v = ventaById.get(ab.ventaId);
     const cli = cliById.get(ab.clienteId);
-    cobrosRows.push([
+    abonosRows.push([
+      ab.numeroRecibo || '',
+      v?.numeroFactura || '',
       toExcelDate(ab.fecha),
       cli?.nombre ?? v?.clienteNombre ?? 'Cliente',
-      ab.loteId && ab.loteId !== 'GRANJA' ? loteNameById.get(ab.loteId) ?? 'Bodega Granja' : 'Bodega Granja',
-      v?.numeroFactura ?? '',
       v ? toExcelDate(v.fecha) : '',
       ab.formaPago,
       ab.montoCOP,
       ab.notas,
     ]);
   }
-  if (cobrosRows.length > 0) {
-    const last = cobrosRows.length + 1;
-    cobrosRows.push(['TOTAL', '', '', '', '', '', { f: `SUM(G2:G${last})` }, '']);
+  if (abonosRows.length > 0) {
+    const last = abonosRows.length + 1;
+    abonosRows.push(['TOTAL', '', '', '', '', '', { f: `SUM(G2:G${last})` }, '']);
   }
-  const cobrosHeaders = [
-    'Fecha abono', 'Cliente', 'Lote / Bodega', 'Factura', 'Fecha venta', 'Forma pago', 'Monto abono COP', 'Notas',
+  const abonosHeaders = [
+    'Recibo N°', 'Factura N°', 'Fecha abono', 'Cliente', 'Fecha venta', 'Forma pago', 'Valor COP', 'Notas',
   ];
-  const wsCobros = XLSX.utils.aoa_to_sheet([cobrosHeaders, ...cobrosRows], { cellDates: true });
-  styleSheet(wsCobros, cobrosHeaders, cobrosRows.length, [6], [0, 4]);
-  XLSX.utils.book_append_sheet(wb, wsCobros, 'COBROS');
+  const wsAbonos = XLSX.utils.aoa_to_sheet([abonosHeaders, ...abonosRows], { cellDates: true });
+  styleSheet(wsAbonos, abonosHeaders, abonosRows.length, [6], [2, 4]);
+  XLSX.utils.book_append_sheet(wb, wsAbonos, 'ABONOS');
+
+  // 11b. CARTERA (Saldo por cliente)
+  const ventasAllValidas = computeVentasEstado(
+    (allData.ventasHuevo ?? []).filter((v) => !v.eliminadoEn && isFarmOrTargetLote(v.loteId)),
+    abonosActivos,
+    todayISO(),
+    15
+  );
+  const carteraClientes = computeCarteraPorCliente(ventasAllValidas, allData.clientesHuevo ?? []);
+  const carteraRows: unknown[][] = carteraClientes.map((c) => [
+    c.clienteNombre,
+    c.telefono || '',
+    c.ventasPendientes.length,
+    c.totalCompradoCOP,
+    c.totalPagadoCOP,
+    c.saldoPorCobrarCOP,
+    c.maxDiasSinPago,
+    c.saldoPorCobrarCOP === 0 ? 'AL DÍA' : c.alertaMora ? 'EN MORA' : 'PENDIENTE',
+  ]);
+  if (carteraRows.length > 0) {
+    const last = carteraRows.length + 1;
+    carteraRows.push([
+      'TOTAL',
+      '',
+      { f: `SUM(C2:C${last})` },
+      { f: `SUM(D2:D${last})` },
+      { f: `SUM(E2:E${last})` },
+      { f: `SUM(F2:F${last})` },
+      '',
+      '',
+    ]);
+  }
+  const carteraHeaders = [
+    'Cliente', 'Teléfono', 'Facturas pend.', 'Total vendido COP', 'Abonado COP', 'Saldo pendiente COP', 'Días mora', 'Estado',
+  ];
+  const wsCartera = XLSX.utils.aoa_to_sheet([carteraHeaders, ...carteraRows], { cellDates: true });
+  styleSheet(wsCartera, carteraHeaders, carteraRows.length, [3, 4, 5], []);
+  XLSX.utils.book_append_sheet(wb, wsCartera, 'CARTERA');
 
   // 12. PRECIOS (Vigentes e historial)
   const preciosList = allData.preciosCalidad ?? [];

@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  FileText,
   HelpCircle,
   Layers,
   Moon,
@@ -30,6 +31,8 @@ import {
   AppSettings,
   CategoriaGastoConfig,
   DEFAULT_CATEGORIAS_GASTO,
+  DEFAULT_FACTURACION_CONFIG,
+  FacturacionConfig,
   MetodoCosteoHuevo,
   MetodoProyeccionManana,
   RUBROS_PRODUCCION_KEYS,
@@ -38,8 +41,13 @@ import {
   SubVistaMas,
   TamanoLetra,
   UserProfile,
+  VentaHuevo,
 } from '../../types/farm';
 import { FARM_UI } from '../../theme/farmTheme';
+import {
+  canUpdateNumeroInicialFacturacion,
+  formatConsecutiveCode,
+} from '../../utils/calculations';
 import { formatDateTimeCO } from '../../utils/formatters';
 import { HelpButton } from '../ui/TutorialModal';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
@@ -60,6 +68,8 @@ interface MoreHubViewProps {
   concentradoAlertCount?: number;
   cierrePendiente?: boolean;
   diasSinCierreCount?: number;
+  ventasHuevo?: VentaHuevo[];
+  deviceSerieLetra?: string;
   onUpdateSettings: (partial: Partial<AppSettings>) => void;
   onOpenUserSwitch: () => void;
   onAddUser: (nombre: string, rol: UserProfile['rol'], pin: string) => void;
@@ -86,6 +96,8 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
   concentradoAlertCount = 0,
   cierrePendiente = false,
   diasSinCierreCount = 0,
+  ventasHuevo = [],
+  deviceSerieLetra = '',
   onUpdateSettings,
   onOpenUserSwitch,
   onAddUser,
@@ -102,6 +114,10 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
   const [newRol, setNewRol] = useState<UserProfile['rol']>('Operario');
   const [newPin, setNewPin] = useState('');
   const [userError, setUserError] = useState<string | null>(null);
+  const [numInicialError, setNumInicialError] = useState<string | null>(null);
+  const [numInicialDraft, setNumInicialDraft] = useState<string>(
+    String(settings.facturacionConfig?.numeroInicial ?? 1)
+  );
 
   // Estado para nueva categoría de Gastos generales (solo Admin en Ajustes)
   const [newCatNombre, setNewCatNombre] = useState('');
@@ -109,6 +125,10 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
   const [newCatIcono, setNewCatIcono] = useState('tag');
   const [newCatRubro, setNewCatRubro] = useState<RubroProduccionKey>('diversos');
   const [newCatOperario, setNewCatOperario] = useState(true);
+
+  useEffect(() => {
+    setNumInicialDraft(String(settings.facturacionConfig?.numeroInicial ?? 1));
+  }, [settings.facturacionConfig?.numeroInicial]);
 
   useEffect(() => {
     if (navigator.storage && navigator.storage.persisted) {
@@ -568,6 +588,178 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             </p>
           )}
         </div>
+
+        {/* Facturación y comprobantes PNG (solo Admin) */}
+        {isAdmin && (() => {
+          const factCfg: FacturacionConfig = {
+            ...DEFAULT_FACTURACION_CONFIG,
+            ...(settings.facturacionConfig ?? {}),
+          };
+          const updateFact = (patch: Partial<FacturacionConfig>) => {
+            onUpdateSettings({
+              facturacionConfig: {
+                ...factCfg,
+                ...patch,
+              },
+            });
+          };
+          const ejemploCodigo = formatConsecutiveCode(
+            factCfg.numeroInicial,
+            factCfg,
+            deviceSerieLetra
+          );
+          const esSeriePrincipal =
+            factCfg.adminDispositivoId === settings.dispositivoId || !deviceSerieLetra;
+
+          return (
+            <div className={`p-5 ${FARM_UI.card}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FileText className="h-5 w-5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                  <h2 className={`text-base ${FARM_UI.headingText}`}>
+                    Facturación consecutiva y comprobantes PNG
+                  </h2>
+                </div>
+                <span className="rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-3 py-1 text-xs font-extrabold text-[#3B2314] tabular-nums-mono dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#F7BC46]">
+                  Ejemplo: {ejemploCodigo}
+                </span>
+              </div>
+              <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+                Personaliza el consecutivo, los datos de la granja y el pie de página de los comprobantes compartibles.
+              </p>
+
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    Prefijo opcional (ej. F-)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={8}
+                    value={factCfg.prefijo}
+                    onChange={(e) => updateFact({ prefijo: e.target.value })}
+                    placeholder="Sin prefijo (ej. F-)"
+                    className={`mt-1 ${FARM_UI.input} !text-sm`}
+                  />
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    Número inicial
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    value={numInicialDraft}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setNumInicialDraft(raw);
+                      const num = Math.round(Number(raw) || 0);
+                      const check = canUpdateNumeroInicialFacturacion(
+                        num,
+                        ventasHuevo,
+                        factCfg
+                      );
+                      if (!check.ok) {
+                        setNumInicialError(check.error ?? 'Número inválido');
+                      } else {
+                        setNumInicialError(null);
+                        updateFact({ numeroInicial: num });
+                      }
+                    }}
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono`}
+                  />
+                  {numInicialError && (
+                    <p className="mt-1 text-[11px] font-bold text-[#C8372D] dark:text-[#FF8A80]">
+                      {numInicialError}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    Dígitos mínimos
+                  </label>
+                  <select
+                    value={factCfg.digitosMinimos}
+                    onChange={(e) =>
+                      updateFact({ digitosMinimos: Math.max(1, Number(e.target.value) || 2) })
+                    }
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono`}
+                  >
+                    <option value={2}>2 dígitos (01, 02...)</option>
+                    <option value={3}>3 dígitos (001, 002...)</option>
+                    <option value={4}>4 dígitos (0001, 0002...)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    NIT o Cédula de la granja (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={factCfg.nitCedula}
+                    onChange={(e) => updateFact({ nitCedula: e.target.value })}
+                    placeholder="Ej. NIT 900.123.456-1"
+                    className={`mt-1 ${FARM_UI.input} !text-sm`}
+                  />
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    Teléfono en comprobante (opcional)
+                  </label>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={factCfg.telefonoGranja}
+                    onChange={(e) => updateFact({ telefonoGranja: e.target.value })}
+                    placeholder="Ej. 310 555 0199"
+                    className={`mt-1 ${FARM_UI.input} !text-sm`}
+                  />
+                </div>
+
+                <div className="sm:col-span-3">
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    Pie de página del comprobante
+                  </label>
+                  <input
+                    type="text"
+                    value={factCfg.piePagina}
+                    onChange={(e) => updateFact({ piePagina: e.target.value })}
+                    placeholder="Comprobante interno de venta. No es factura electrónica."
+                    className={`mt-1 ${FARM_UI.input} !text-sm`}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] px-3.5 py-2.5 text-xs dark:border-[#5C402D] dark:bg-[#241710]">
+                <div>
+                  <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    Serie de este teléfono:{' '}
+                    <span className="tabular-nums-mono">
+                      {esSeriePrincipal ? 'Principal (sin letra)' : `Serie ${deviceSerieLetra}-`}
+                    </span>
+                  </p>
+                  <p className={FARM_UI.mutedText}>
+                    Otros teléfonos sin internet usan serie A-, B- automáticamente para no chocar números.
+                  </p>
+                </div>
+                {!esSeriePrincipal && (
+                  <button
+                    type="button"
+                    onClick={() => updateFact({ adminDispositivoId: settings.dispositivoId })}
+                    className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3.5 text-xs`}
+                  >
+                    Usar este teléfono como serie principal
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Categorías de Gastos generales (Admin) */}
         {isAdmin && (

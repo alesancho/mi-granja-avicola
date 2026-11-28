@@ -11,6 +11,7 @@ import {
   CostoProduccionSemana,
   DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_COSTOS_PARAMETROS,
+  DEFAULT_FACTURACION_CONFIG,
   DEFAULT_INVENTARIO_CONFIG,
   GastoGeneral,
   GastoRecurrente,
@@ -179,10 +180,11 @@ export class GranjaContableDB extends Dexie {
 export const db = new GranjaContableDB();
 
 export function createDefaultSettings(): AppSettings {
+  const dispositivoId = `tel-${generateUUID().slice(0, 8)}`;
   return {
     granjaId: generateFarmCode(),
     granjaNombre: 'Mi Granja Avícola',
-    dispositivoId: `tel-${generateUUID().slice(0, 8)}`,
+    dispositivoId,
     dispositivoNombre: 'Teléfono Principal',
     activeLoteId: null,
     activeUserId: 'u-admin',
@@ -199,6 +201,11 @@ export function createDefaultSettings(): AppSettings {
     modoVistaBodega: 'panales',
     inventarioConfig: { ...DEFAULT_INVENTARIO_CONFIG },
     costosParametros: { ...DEFAULT_COSTOS_PARAMETROS },
+    facturacionConfig: {
+      ...DEFAULT_FACTURACION_CONFIG,
+      adminDispositivoId: dispositivoId,
+      seriesPorDispositivo: {},
+    },
     migradoConcentradoV1: false,
     categoriasGastoConfig: DEFAULT_CATEGORIAS_GASTO.map((c) => ({ ...c })),
     sugerenciasGastoOtro: [],
@@ -206,11 +213,23 @@ export function createDefaultSettings(): AppSettings {
 }
 
 export async function loadSettings(): Promise<AppSettings> {
+  const defaults = createDefaultSettings();
   const row = await db.appMeta.get('settings');
   if (row && row.value) {
-    return { ...createDefaultSettings(), ...(row.value as Partial<AppSettings>) };
+    const partial = row.value as Partial<AppSettings>;
+    return {
+      ...defaults,
+      ...partial,
+      facturacionConfig: {
+        ...DEFAULT_FACTURACION_CONFIG,
+        adminDispositivoId: partial.dispositivoId || defaults.dispositivoId,
+        ...(partial.facturacionConfig ?? {}),
+        seriesPorDispositivo: {
+          ...(partial.facturacionConfig?.seriesPorDispositivo ?? {}),
+        },
+      },
+    };
   }
-  const defaults = createDefaultSettings();
   await db.appMeta.put({ key: 'settings', value: defaults });
   return defaults;
 }
@@ -304,6 +323,8 @@ export async function migrateLegacySalidasHuevo(settings: AppSettings): Promise<
         totalCobrarCOP: s.precioTotal,
         formaPago: 'efectivo',
         valorPagadoInicialCOP: s.precioTotal,
+        estado: 'pagada_cerrada',
+        fechaCancelacion: s.fecha,
         notas: 'Migrado automáticamente del registro anterior',
       });
     } else {

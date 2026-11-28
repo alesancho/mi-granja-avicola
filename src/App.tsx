@@ -14,8 +14,10 @@ import {
 import { BodegaConcentradoView } from './components/modules/BodegaConcentradoView';
 import { BodegaHuevoView } from './components/modules/BodegaHuevoView';
 import { CierreDiaView } from './components/modules/CierreDiaView';
+import { ComprobanteListoModal } from './components/modules/ComprobanteListoModal';
 import { ConcentradoModalMode, ConcentradoMovModal } from './components/modules/ConcentradoMovModal';
 import { DashboardView } from './components/modules/DashboardView';
+import { DetalleFacturaModal } from './components/modules/DetalleFacturaModal';
 import { ExcelExportModal } from './components/modules/ExcelExportModal';
 import { GuiasView } from './components/modules/GuiasView';
 import { InventariosView } from './components/modules/InventariosView';
@@ -95,6 +97,8 @@ import {
   VentaSemanal,
 } from './types/farm';
 import {
+  CarteraClienteResumen,
+  VentaHuevoCalculada,
   computeBodegaEstado,
   computeBodegaParaManana,
   computeCarteraPorCliente,
@@ -106,10 +110,20 @@ import {
   computeVentasEstado,
   getCalidadLabel,
   getDiaVida,
+  getNextFacturaNumber,
   getNextFechaRecurrente,
+  getNextReciboNumber,
+  resolveDeviceSeriesLetter,
+  validateNuevoAbono,
 } from './utils/calculations';
 import { addDaysISO, formatCOP, formatNumber, formatPanalesYHuevos, todayISO } from './utils/formatters';
 import { generateUUID, nextHlc } from './utils/hlc';
+import {
+  GeneratedReceiptPng,
+  buildAbonoReceiptPng,
+  buildEstadoCuentaClientePng,
+  buildVentaReceiptPng,
+} from './utils/receiptCanvas';
 
 interface UndoExtraOp {
   tabla: SyncTableName;
@@ -175,6 +189,8 @@ export default function App() {
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [showNuevaVenta, setShowNuevaVenta] = useState(false);
   const [showOtraSalida, setShowOtraSalida] = useState(false);
+  const [selectedFacturaId, setSelectedFacturaId] = useState<string | null>(null);
+  const [activeReceipt, setActiveReceipt] = useState<GeneratedReceiptPng | null>(null);
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinTargetUserId, setPinTargetUserId] = useState<string>('');
   const [pinInput, setPinInput] = useState('');
@@ -593,7 +609,7 @@ export default function App() {
     const porCobrarTotalCOP = cartera.reduce((acc, c) => acc + c.saldoPorCobrarCOP, 0);
     const clientesEnMoraCount = cartera.filter((c) => c.alertaMora).length;
 
-    const activeVentas = ventasHuevo.filter((v) => !v.eliminadoEn);
+    const activeVentas = ventasHuevo.filter((v) => !v.eliminadoEn && v.estado !== 'anulada');
     const desde7d = addDaysISO(hoy, -6);
     let targetSales = activeVentas.filter((v) => v.fecha >= desde7d && v.fecha <= hoy);
     if (targetSales.length === 0 && activeVentas.length > 0) {
@@ -612,6 +628,48 @@ export default function App() {
       clientesEnMoraCount,
     };
   }, [ventasHuevo, cobrosAbono, clientesHuevo, settings.diasAlertaCobro]);
+
+  const deviceSerieLetra = useMemo(
+    () =>
+      resolveDeviceSeriesLetter({
+        dispositivoId: settings.dispositivoId,
+        config: settings.facturacionConfig,
+        isAdminUser: activeUser.rol === 'Administrador',
+        linkedDevices,
+        ventas: ventasHuevo,
+      }),
+    [settings.dispositivoId, settings.facturacionConfig, activeUser.rol, linkedDevices, ventasHuevo]
+  );
+
+  const nextFacturaPreview = useMemo(
+    () => getNextFacturaNumber(ventasHuevo, settings.facturacionConfig, deviceSerieLetra),
+    [ventasHuevo, settings.facturacionConfig, deviceSerieLetra]
+  );
+
+  const nextReciboPreview = useMemo(
+    () => getNextReciboNumber(cobrosAbono, settings.facturacionConfig, deviceSerieLetra),
+    [cobrosAbono, settings.facturacionConfig, deviceSerieLetra]
+  );
+
+  const ventasCalculadasAll = useMemo(
+    () =>
+      computeVentasEstado(
+        ventasHuevo,
+        cobrosAbono,
+        todayISO(),
+        settings.diasAlertaCobro,
+        { includeAnuladas: true }
+      ),
+    [ventasHuevo, cobrosAbono, settings.diasAlertaCobro]
+  );
+
+  const selectedFacturaCalc = useMemo(
+    () =>
+      selectedFacturaId
+        ? ventasCalculadasAll.find((v) => v.raw.id === selectedFacturaId) ?? null
+        : null,
+    [selectedFacturaId, ventasCalculadasAll]
+  );
 
   const avesEncasetadasByLote = useMemo(() => {
     const map: Record<string, number> = {};
@@ -667,6 +725,241 @@ export default function App() {
       });
     },
     [activeUser, reloadAllFromDexie, settings, showToast]
+  );
+
+  const openFacturaPng = useCallback(
+    async (vc: VentaHuevoCalculada) => {
+      const clienteTelefono =
+        clientesHuevo.find((c) => c.id === vc.raw.clienteId)?.telefono ?? '';
+      const receipt = await buildVentaReceiptPng({
+        ventaCalc: vc,
+        granjaNombre: settings.granjaNombre,
+        facturacion: settings.facturacionConfig,
+        clienteTelefono,
+        huevosPorPanal,
+      });
+      setActiveReceipt(receipt);
+    },
+    [clientesHuevo, huevosPorPanal, settings.facturacionConfig, settings.granjaNombre]
+  );
+
+  const openAbonoPng = useCallback(
+    async (vc: VentaHuevoCalculada, abono: CobroAbono) => {
+      const clienteTelefono =
+        clientesHuevo.find((c) => c.id === vc.raw.clienteId)?.telefono ?? '';
+      const receipt = await buildAbonoReceiptPng({
+        ventaCalc: vc,
+        abonoActual: abono,
+        granjaNombre: settings.granjaNombre,
+        facturacion: settings.facturacionConfig,
+        clienteTelefono,
+      });
+      setActiveReceipt(receipt);
+    },
+    [clientesHuevo, settings.facturacionConfig, settings.granjaNombre]
+  );
+
+  const openEstadoCuentaPng = useCallback(
+    async (cli: CarteraClienteResumen) => {
+      const receipt = await buildEstadoCuentaClientePng({
+        clienteResumen: cli,
+        granjaNombre: settings.granjaNombre,
+        facturacion: settings.facturacionConfig,
+        fechaCorte: todayISO(),
+      });
+      setActiveReceipt(receipt);
+    },
+    [settings.facturacionConfig, settings.granjaNombre]
+  );
+
+  const handleSaveAbono = useCallback(
+    async (abono: CobroAbono) => {
+      const [latestAbonos, latestVenta] = await Promise.all([
+        db.cobrosAbono.toArray(),
+        db.ventasHuevo.get(abono.ventaId),
+      ]);
+      if (!latestVenta || latestVenta.eliminadoEn) {
+        showToast('No se encontró la factura seleccionada.');
+        return;
+      }
+      const latestCalc = computeVentasEstado(
+        [latestVenta],
+        latestAbonos,
+        todayISO(),
+        settings.diasAlertaCobro,
+        { includeAnuladas: true }
+      )[0];
+      if (!latestCalc) return;
+      if (latestCalc.anulada) {
+        showToast('No puedes registrar abonos sobre una factura anulada.');
+        return;
+      }
+      if (latestCalc.bloqueadaEdicion) {
+        showToast('Esta factura ya está pagada y cerrada. Reábrela si necesitas ajustar.');
+        return;
+      }
+      const val = validateNuevoAbono(latestCalc.saldoPorCobrarCOP, abono.montoCOP);
+      if (!val.ok) {
+        showToast(val.error || 'No se pudo registrar el abono.');
+        return;
+      }
+
+      const freshRecibo = getNextReciboNumber(
+        latestAbonos,
+        settings.facturacionConfig,
+        deviceSerieLetra
+      );
+      const abonoConRecibo: CobroAbono = {
+        ...abono,
+        numeroRecibo: freshRecibo.numeroRecibo,
+        serieDispositivo: freshRecibo.serieDispositivo,
+      };
+      await db.cobrosAbono.put(abonoConRecibo);
+
+      const nuevoSaldo = Math.max(0, latestCalc.saldoPorCobrarCOP - abonoConRecibo.montoCOP);
+      let closedVentaMsg = '';
+      if (nuevoSaldo === 0) {
+        await db.ventasHuevo.put({
+          ...latestVenta,
+          estado: 'pagada_cerrada',
+          fechaCancelacion: abonoConRecibo.fecha,
+          reabiertaEn: null,
+          actualizadoEn: nextHlc(settings.dispositivoId),
+          dispositivoId: settings.dispositivoId,
+          autor: `${activeUser.nombre} (${activeUser.rol})`,
+        });
+        closedVentaMsg = ' Factura pagada y cerrada automáticamente.';
+      }
+
+      await reloadAllFromDexie(settings);
+      showToast(`Abono N° ${abonoConRecibo.numeroRecibo} guardado.${closedVentaMsg}`);
+
+      if (activeUser.rol === 'Administrador') {
+        const updatedAllAbonos = [...latestAbonos, abonoConRecibo];
+        const updatedVenta: VentaHuevo =
+          nuevoSaldo === 0
+            ? { ...latestVenta, estado: 'pagada_cerrada', fechaCancelacion: abonoConRecibo.fecha }
+            : latestVenta;
+        const updatedCalc = computeVentasEstado(
+          [updatedVenta],
+          updatedAllAbonos,
+          todayISO(),
+          settings.diasAlertaCobro,
+          { includeAnuladas: true }
+        )[0];
+        if (updatedCalc) {
+          await openAbonoPng(updatedCalc, abonoConRecibo);
+        }
+      }
+    },
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      deviceSerieLetra,
+      openAbonoPng,
+      reloadAllFromDexie,
+      settings,
+      showToast,
+    ]
+  );
+
+  const handleDeleteAbono = useCallback(
+    async (abonoId: string) => {
+      const prevAbono = await db.cobrosAbono.get(abonoId);
+      if (!prevAbono) return;
+      const now = new Date().toISOString();
+      await db.cobrosAbono.put({
+        ...prevAbono,
+        eliminadoEn: now,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        dispositivoId: settings.dispositivoId,
+        autor: `${activeUser.nombre} (${activeUser.rol})`,
+      });
+
+      const parentVenta = await db.ventasHuevo.get(prevAbono.ventaId);
+      if (parentVenta && !parentVenta.eliminadoEn && parentVenta.estado === 'pagada_cerrada') {
+        const remainingAbonos = await db.cobrosAbono
+          .filter((a) => !a.eliminadoEn && a.ventaId === parentVenta.id)
+          .toArray();
+        const recalc = computeVentasEstado(
+          [parentVenta],
+          remainingAbonos,
+          todayISO(),
+          settings.diasAlertaCobro,
+          { includeAnuladas: true }
+        )[0];
+        if (recalc && recalc.saldoPorCobrarCOP > 0) {
+          await db.ventasHuevo.put({
+            ...parentVenta,
+            estado: 'pendiente',
+            fechaCancelacion: null,
+            actualizadoEn: nextHlc(settings.dispositivoId),
+            dispositivoId: settings.dispositivoId,
+            autor: `${activeUser.nombre} (${activeUser.rol})`,
+          });
+        }
+      }
+
+      await reloadAllFromDexie(settings);
+      showToast('Abono eliminado.', {
+        tabla: 'cobrosAbono',
+        prevRecord: prevAbono as unknown as SyncMeta & Record<string, unknown>,
+        newRecordId: abonoId,
+        label: 'Abono eliminado.',
+      });
+    },
+    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast]
+  );
+
+  const handleAnularFactura = useCallback(
+    async (ventaId: string, motivo: string) => {
+      if (activeUser.rol !== 'Administrador') {
+        showToast('Solo el Administrador puede anular facturas.');
+        return;
+      }
+      const prev = await db.ventasHuevo.get(ventaId);
+      if (!prev || prev.eliminadoEn) return;
+      await db.ventasHuevo.put({
+        ...prev,
+        estado: 'anulada',
+        motivoAnulacion: motivo.trim(),
+        anuladaEn: new Date().toISOString(),
+        anuladaPor: `${activeUser.nombre} (${activeUser.rol})`,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        dispositivoId: settings.dispositivoId,
+        autor: `${activeUser.nombre} (${activeUser.rol})`,
+      });
+      await reloadAllFromDexie(settings);
+      showToast(
+        `Factura N° ${prev.numeroFactura || 'S/N'} anulada. Huevos devueltos a Bodega.`
+      );
+    },
+    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast]
+  );
+
+  const handleReabrirFactura = useCallback(
+    async (ventaId: string, motivo: string) => {
+      if (activeUser.rol !== 'Administrador') {
+        showToast('Solo el Administrador puede reabrir facturas.');
+        return;
+      }
+      const prev = await db.ventasHuevo.get(ventaId);
+      if (!prev || prev.eliminadoEn) return;
+      await db.ventasHuevo.put({
+        ...prev,
+        estado: 'pendiente',
+        reabiertaEn: new Date().toISOString(),
+        reabiertaPor: `${activeUser.nombre} (${activeUser.rol})`,
+        motivoReapertura: motivo.trim(),
+        fechaCancelacion: null,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        dispositivoId: settings.dispositivoId,
+        autor: `${activeUser.nombre} (${activeUser.rol})`,
+      });
+      await reloadAllFromDexie(settings);
+      showToast(`Factura N° ${prev.numeroFactura || 'S/N'} reabierta.`);
+    },
+    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast]
   );
 
   const handleUndo = async () => {
@@ -1126,6 +1419,8 @@ export default function App() {
           concentradoAlertCount={concentradoAlertCount}
           cierrePendiente={!cierreEstadoHoy.cierreGuardado?.confirmado}
           diasSinCierreCount={cierreEstadoHoy.diasSinCierreConfirmado.length}
+          ventasHuevo={ventasHuevo}
+          deviceSerieLetra={deviceSerieLetra}
           onUpdateSettings={handleUpdateSettings}
           onOpenUserSwitch={openUserSwitchModal}
           onAddUser={async (nombre, rol, pin) => {
@@ -1356,6 +1651,10 @@ export default function App() {
               onDataChanged={() => reloadAllFromDexie(settings)}
               onOpenBodega={() => setSubVistaMas('bodega')}
               onOpenConcentrado={() => setSubVistaMas('concentrado')}
+              onOpenDinero={() => {
+                setMoneyInitialTab('ventas');
+                setActiveTab('dinero');
+              }}
             />
           )}
         </MoreHubView>
@@ -1519,9 +1818,7 @@ export default function App() {
           onDeleteSalida={(id) =>
             softDeleteSyncRecord('salidasHuevo', id, 'Salida de huevo eliminada.')
           }
-          onDeleteVentaHuevo={(id) =>
-            softDeleteSyncRecord('ventasHuevo', id, 'Venta de huevo eliminada.')
-          }
+          onOpenFactura={(ventaId) => setSelectedFacturaId(ventaId)}
           onDeleteOtraSalida={(id) =>
             softDeleteSyncRecord('otrasSalidasHuevo', id, 'Salida de huevo eliminada.')
           }
@@ -1571,6 +1868,8 @@ export default function App() {
         metodoCosteoHuevo={settings.metodoCosteoHuevo}
         farmWeightedAvgCostCOP={farmWeightedAvgCostCOP}
         asignacionesPorVentaId={bodegaEstado.asignacionesPorVentaId}
+        nextReciboPreview={nextReciboPreview.numeroRecibo}
+        serieDispositivo={deviceSerieLetra}
         gastosGenerales={gastosGenerales}
         gastosRecurrentes={gastosRecurrentes}
         categoriasGastoConfig={categoriasGastoConfig}
@@ -1609,15 +1908,13 @@ export default function App() {
         onDeletePrecioCalidad={(id) =>
           softDeleteSyncRecord('preciosCalidad', id, 'Precio eliminado.')
         }
-        onSaveAbono={(abono) =>
-          putSyncRecord('cobrosAbono', abono, 'Abono registrado.')
-        }
-        onDeleteAbono={(id) =>
-          softDeleteSyncRecord('cobrosAbono', id, 'Abono eliminado.')
-        }
-        onDeleteVentaHuevo={(id) =>
-          softDeleteSyncRecord('ventasHuevo', id, 'Venta de huevo eliminada.')
-        }
+        onSaveAbono={handleSaveAbono}
+        onDeleteAbono={handleDeleteAbono}
+        onOpenFactura={(ventaId) => setSelectedFacturaId(ventaId)}
+        onShareFacturaPng={openFacturaPng}
+        onShareAbonoPng={openAbonoPng}
+        onShareEstadoCuenta={openEstadoCuentaPng}
+        onReabrirFactura={handleReabrirFactura}
         onOpenNuevoGasto={(editing, fromRecurrente) =>
           setGastoModal({ editing: editing ?? null, fromRecurrente: fromRecurrente ?? null })
         }
@@ -1958,16 +2255,29 @@ export default function App() {
           preciosCalidad={preciosCalidad}
           saldoPorCalidad={bodegaEstado.saldoActualPorCalidad}
           huevosPorPanal={huevosPorPanal}
+          nextNumeroFacturaPreview={nextFacturaPreview.numeroFactura}
+          serieDispositivo={deviceSerieLetra}
           onClose={() => setShowNuevaVenta(false)}
           onSaveCliente={(cli) =>
             putSyncRecord('clientesHuevo', cli, `Cliente ${cli.nombre} guardado.`)
           }
           onSaveVenta={async (venta, preciosNuevos = [], clienteActualizado = null) => {
-            const prevVenta = (await db.ventasHuevo.get(venta.id)) as
+            const latestVentas = await db.ventasHuevo.toArray();
+            const freshNum = getNextFacturaNumber(
+              latestVentas,
+              settings.facturacionConfig,
+              deviceSerieLetra
+            );
+            const ventaConFolio: VentaHuevo = {
+              ...venta,
+              numeroFactura: freshNum.numeroFactura,
+              serieDispositivo: freshNum.serieDispositivo,
+            };
+            const prevVenta = (await db.ventasHuevo.get(ventaConFolio.id)) as
               | (SyncMeta & Record<string, unknown>)
               | undefined;
             const extraOps: UndoExtraOp[] = [];
-            await db.ventasHuevo.put(venta);
+            await db.ventasHuevo.put(ventaConFolio);
             if (preciosNuevos.length > 0) {
               for (const p of preciosNuevos) {
                 const prevP = (await db.preciosCalidad.get(p.id)) as
@@ -1993,25 +2303,49 @@ export default function App() {
               await db.clientesHuevo.put(clienteActualizado);
             }
             await reloadAllFromDexie(settings);
-            let toastMessage = 'Venta de huevo registrada.';
+            let toastMessage = `Venta N° ${ventaConFolio.numeroFactura} registrada.`;
             if (preciosNuevos.length === 1) {
               const p = preciosNuevos[0];
-              toastMessage = `Precio de ${getCalidadLabel(p.calidad)} actualizado a ${formatCOP(
-                p.precioPorHuevoCOP
-              )}`;
+              toastMessage = `Venta N° ${ventaConFolio.numeroFactura} · Precio de ${getCalidadLabel(
+                p.calidad
+              )} actualizado a ${formatCOP(p.precioPorHuevoCOP)}`;
             } else if (preciosNuevos.length > 1) {
-              toastMessage = `Precios actualizados: ${preciosNuevos
+              toastMessage = `Venta N° ${ventaConFolio.numeroFactura} · Precios actualizados: ${preciosNuevos
                 .map((p) => `${getCalidadLabel(p.calidad)} ${formatCOP(p.precioPorHuevoCOP)}`)
                 .join(' · ')}`;
             }
             showToast(toastMessage, {
               tabla: 'ventasHuevo',
               prevRecord: prevVenta ?? null,
-              newRecordId: venta.id,
+              newRecordId: ventaConFolio.id,
               label: toastMessage,
               extraOps,
             });
-            triggerEggDrop('¡Venta registrada desde la bodega!');
+            triggerEggDrop(`¡Venta N° ${ventaConFolio.numeroFactura} registrada!`);
+
+            if (activeUser.rol === 'Administrador') {
+              const savedCalc = computeVentasEstado(
+                [ventaConFolio],
+                [],
+                todayISO(),
+                settings.diasAlertaCobro,
+                { includeAnuladas: true }
+              )[0];
+              if (savedCalc) {
+                const cliTel =
+                  clienteActualizado?.telefono ??
+                  clientesHuevo.find((c) => c.id === ventaConFolio.clienteId)?.telefono ??
+                  '';
+                const png = await buildVentaReceiptPng({
+                  ventaCalc: savedCalc,
+                  granjaNombre: settings.granjaNombre,
+                  facturacion: settings.facturacionConfig,
+                  clienteTelefono: cliTel,
+                  huevosPorPanal,
+                });
+                setActiveReceipt(png);
+              }
+            }
           }}
         />
       )}
@@ -2147,6 +2481,39 @@ export default function App() {
               label: msg,
               extraOps,
             });
+          }}
+        />
+      )}
+
+      {selectedFacturaCalc && (
+        <DetalleFacturaModal
+          ventaCalc={selectedFacturaCalc}
+          activeUser={activeUser}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          huevosPorPanal={huevosPorPanal}
+          nextReciboPreview={nextReciboPreview.numeroRecibo}
+          onClose={() => setSelectedFacturaId(null)}
+          onSaveAbono={handleSaveAbono}
+          onDeleteAbono={handleDeleteAbono}
+          onShareFacturaPng={openFacturaPng}
+          onShareAbonoPng={openAbonoPng}
+          onAnularFactura={handleAnularFactura}
+          onReabrirFactura={handleReabrirFactura}
+        />
+      )}
+
+      {activeReceipt && (
+        <ComprobanteListoModal
+          receipt={activeReceipt}
+          onClose={() => setActiveReceipt(null)}
+          onNewSale={() => {
+            setActiveReceipt(null);
+            setShowNuevaVenta(true);
+          }}
+          onViewFactura={(ventaId) => {
+            setActiveReceipt(null);
+            setSelectedFacturaId(ventaId);
           }}
         />
       )}

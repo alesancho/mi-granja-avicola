@@ -29,6 +29,7 @@ import {
   buildPreciosPorUnidades,
   calcularLineaVenta,
   calcularTotalesVenta,
+  canUpdateNumeroInicialFacturacion,
   computeAmortizacionAvesSemana,
   computeBodegaEstado,
   computeBodegaParaManana,
@@ -48,12 +49,18 @@ import {
   computeVentasEstado,
   convertirPrecioEntreUnidades,
   convertirUnidadAHuevos,
+  detectFacturacionConflicts,
   detectaPalabraConcentrado,
+  formatConsecutiveCode,
+  getNextFacturaNumber,
   getNextFechaRecurrente,
+  getNextReciboNumber,
   getPrecioPorUnidadDesdeVigente,
   getPreciosProgramadosFuturos,
   getPrecioVigentePorCalidad,
   mergeSyncCollection,
+  resolveDeviceSeriesLetter,
+  validateNuevoAbono,
   validateSalidaConcentrado,
   verifyBodegaMigrationParity,
 } from './calculations';
@@ -1979,5 +1986,289 @@ describe('Motor de cálculos de Granja Contable', () => {
     expect(estadoGastos.pendientesRevisionCount).toBe(1);
     expect(estadoGastos.recurrentesVencidos).toHaveLength(1);
   });
+
+  it('asigna numeración consecutiva con prefijo/dígitos, bloquea bajar número inicial y conserva folio al anular', () => {
+    expect(formatConsecutiveCode(1, { prefijo: '', digitosMinimos: 2 })).toBe('01');
+    expect(formatConsecutiveCode(9, { prefijo: 'F-', digitosMinimos: 2 })).toBe('F-09');
+    expect(formatConsecutiveCode(100, { prefijo: 'F-', digitosMinimos: 2 })).toBe('F-100');
+    expect(formatConsecutiveCode(3, { prefijo: 'F-', digitosMinimos: 3 }, 'B')).toBe('F-B-003');
+
+    const configBase = { prefijo: '', numeroInicial: 1, digitosMinimos: 2 };
+    const first = getNextFacturaNumber([], configBase, '');
+    expect(first.numeroFactura).toBe('01');
+
+    const venta1: VentaHuevo = {
+      ...baseMeta('vf-1', 'dev-admin'),
+      loteId: 'GRANJA',
+      fecha: '2025-09-01',
+      clienteId: 'cli-1',
+      clienteNombre: 'Tienda La 14',
+      numeroFactura: '01',
+      serieDispositivo: '',
+      items: [calcularLineaVenta('AA', 2, 'bandejas_30', 14000)],
+      totalHuevos: 60,
+      subtotalVentaCOP: 28000,
+      descuentoCOP: 0,
+      totalCobrarCOP: 28000,
+      formaPago: 'efectivo',
+      valorPagadoInicialCOP: 28000,
+      estado: 'pagada_cerrada',
+      notas: '',
+    };
+    const venta2Anulada: VentaHuevo = {
+      ...venta1,
+      ...baseMeta('vf-2', 'dev-admin'),
+      numeroFactura: '02',
+      estado: 'anulada',
+      motivoAnulacion: 'Error en cantidad del cliente',
+      anuladaEn: '2025-09-01T10:00:00.000Z',
+    };
+
+    // Aunque la 02 esté ANULADA, el siguiente consecutivo debe ser 03 (nunca reutiliza 02)
+    const third = getNextFacturaNumber([venta1, venta2Anulada], configBase, '');
+    expect(third.numeroFactura).toBe('03');
+
+    // No se puede cambiar número inicial a 1 si ya se emitió la 02
+    const checkDown = canUpdateNumeroInicialFacturacion(1, [venta1, venta2Anulada], configBase);
+    expect(checkDown.ok).toBe(false);
+    expect(checkDown.maxEmitido).toBe(2);
+
+    const checkUp = canUpdateNumeroInicialFacturacion(10, [venta1, venta2Anulada], configBase);
+    expect(checkUp.ok).toBe(true);
+    expect(getNextFacturaNumber([venta1, venta2Anulada], { ...configBase, numeroInicial: 10 }, '').numeroFactura).toBe('10');
+
+    // La factura anulada devuelve sus huevos a la bodega y queda en $0 en ventas y cartera
+    const clas: ClasificacionHuevoDiaria = {
+      ...baseMeta('cl-an'),
+      loteId: 'lote-1',
+      fecha: '2025-09-01',
+      AAAA: 0, AAA: 0, AA: 120, A: 0, B: 0, C: 0, Congolo: 0,
+      revolturaGrande: 0, revolturaMediana: 0, revolturaPequena: 0,
+      problemaColor: 0, problemaCascara: 0, vencido: 0, roto: 0, observaciones: '',
+    };
+    const bodega = computeBodegaEstado([loteTest], [clas], [venta1, venta2Anulada], [], [], [], '2025-09-01');
+    const aaSaldo = bodega.saldoActualPorCalidad.find((s) => s.calidad === 'AA')!.saldo;
+    expect(aaSaldo).toBe(60); // 120 - 60 (venta1); venta2Anulada no descuenta
+
+    const calcConAnuladas = computeVentasEstado([venta1, venta2Anulada], [], '2025-09-01', 15, {
+      includeAnuladas: true,
+    });
+    expect(calcConAnuladas).toHaveLength(2);
+    expect(calcConAnuladas.find((c) => c.raw.id === 'vf-2')!.anulada).toBe(true);
+    expect(calcConAnuladas.find((c) => c.raw.id === 'vf-2')!.saldoPorCobrarCOP).toBe(0);
+
+    const resumenSinAnulada = computeResumenDinero(calcConAnuladas, [], [], []);
+    expect(resumenSinAnulada.totalVendidoCOP).toBe(28000);
+    expect(resumenSinAnulada.totalHuevosVendidos).toBe(60);
+  });
+
+  it('asigna serie por teléfono sin internet y detecta facturas/recibos duplicados o sobrepagos al sincronizar', () => {
+    const config = {
+      prefijo: 'F-',
+      numeroInicial: 1,
+      digitosMinimos: 2,
+      adminDispositivoId: 'dev-admin',
+    };
+    const linked = [
+      {
+        id: 'dev-admin',
+        granjaId: 'ECOHUEV1',
+        nombre: 'Admin',
+        ultimaSincronizacionHlc: '',
+        ultimaSincronizacionFecha: '',
+        totalRegistrosRecibidos: 0,
+      },
+      {
+        id: 'dev-op1',
+        granjaId: 'ECOHUEV1',
+        nombre: 'Galpón 1',
+        ultimaSincronizacionHlc: '',
+        ultimaSincronizacionFecha: '',
+        totalRegistrosRecibidos: 0,
+      },
+      {
+        id: 'dev-op2',
+        granjaId: 'ECOHUEV1',
+        nombre: 'Galpón 2',
+        ultimaSincronizacionHlc: '',
+        ultimaSincronizacionFecha: '',
+        totalRegistrosRecibidos: 0,
+      },
+    ];
+
+    expect(
+      resolveDeviceSeriesLetter({
+        dispositivoId: 'dev-admin',
+        config,
+        isAdminUser: true,
+        linkedDevices: linked,
+      })
+    ).toBe('');
+    const serieOp1 = resolveDeviceSeriesLetter({
+      dispositivoId: 'dev-op1',
+      config,
+      isAdminUser: false,
+      linkedDevices: linked,
+    });
+    const serieOp2 = resolveDeviceSeriesLetter({
+      dispositivoId: 'dev-op2',
+      config,
+      isAdminUser: false,
+      linkedDevices: linked,
+    });
+    expect(serieOp1).toBe('A');
+    expect(serieOp2).toBe('B');
+
+    const vOp1 = getNextFacturaNumber([], config, serieOp1);
+    expect(vOp1.numeroFactura).toBe('F-A-01');
+
+    // Simular conflicto post-sync: dos teléfonos emitieron el mismo folio y un abono excede el saldo
+    const dupA: VentaHuevo = {
+      ...baseMeta('va', 'dev-1'),
+      loteId: 'GRANJA',
+      fecha: '2025-09-02',
+      clienteId: 'cli-1',
+      clienteNombre: 'Cliente A',
+      numeroFactura: 'F-05',
+      items: [calcularLineaVenta('AA', 1, 'bandejas_30', 15000)],
+      totalHuevos: 30,
+      subtotalVentaCOP: 15000,
+      descuentoCOP: 0,
+      totalCobrarCOP: 15000,
+      formaPago: 'credito',
+      valorPagadoInicialCOP: 0,
+      notas: '',
+    };
+    const dupB: VentaHuevo = {
+      ...dupA,
+      ...baseMeta('vb', 'dev-2'),
+      clienteNombre: 'Cliente B',
+      numeroFactura: 'F-05',
+    };
+    const ab1: CobroAbono = {
+      ...baseMeta('ab-x1', 'dev-1'),
+      ventaId: 'va',
+      clienteId: 'cli-1',
+      loteId: 'GRANJA',
+      fecha: '2025-09-03',
+      montoCOP: 10000,
+      formaPago: 'efectivo',
+      numeroRecibo: '01',
+      notas: '',
+    };
+    const ab2: CobroAbono = {
+      ...ab1,
+      ...baseMeta('ab-x2', 'dev-2'),
+      montoCOP: 10000, // 10.000 + 10.000 = 20.000 > 15.000 -> excedente 5.000
+      numeroRecibo: '01',
+    };
+
+    const conflicts = detectFacturacionConflicts([dupA, dupB], [ab1, ab2]);
+    expect(conflicts.facturasDuplicadas).toHaveLength(1);
+    expect(conflicts.facturasDuplicadas[0].numeroFactura).toBe('F-05');
+    expect(conflicts.recibosDuplicados).toHaveLength(1);
+    expect(conflicts.recibosDuplicados[0].numeroRecibo).toBe('01');
+    expect(conflicts.facturasSobrepagadas).toHaveLength(1);
+    expect(conflicts.facturasSobrepagadas[0].excedenteCOP).toBe(5000);
+  });
+
+  it('valida abonos sin superar saldo, cierra factura en $0 y calcula ingresos por fecha real de caja', () => {
+    expect(validateNuevoAbono(50000, 0).ok).toBe(false);
+    expect(validateNuevoAbono(50000, 60000).ok).toBe(false);
+    expect(validateNuevoAbono(50000, 50000).ok).toBe(true);
+
+    const vCred: VentaHuevo = {
+      ...baseMeta('vc-1'),
+      loteId: 'GRANJA',
+      fecha: '2025-09-01',
+      clienteId: 'cli-1',
+      clienteNombre: 'Panadería Central',
+      numeroFactura: '01',
+      items: [calcularLineaVenta('AA', 4, 'bandejas_30', 15000)], // 60.000
+      totalHuevos: 120,
+      subtotalVentaCOP: 60000,
+      descuentoCOP: 0,
+      totalCobrarCOP: 60000,
+      formaPago: 'credito',
+      valorPagadoInicialCOP: 10000,
+      fechaLimitePago: '2025-09-05',
+      estado: 'pendiente',
+      notas: '',
+    };
+
+    const abSep02: CobroAbono = {
+      ...baseMeta('ab-sep2'),
+      ventaId: 'vc-1',
+      clienteId: 'cli-1',
+      loteId: 'GRANJA',
+      fecha: '2025-09-02',
+      montoCOP: 20000,
+      formaPago: 'efectivo',
+      numeroRecibo: '01',
+      notas: '',
+    };
+    const abSep10: CobroAbono = {
+      ...baseMeta('ab-sep10'),
+      ventaId: 'vc-1',
+      clienteId: 'cli-1',
+      loteId: 'GRANJA',
+      fecha: '2025-09-10',
+      montoCOP: 30000,
+      formaPago: 'transferencia',
+      numeroRecibo: '02',
+      notas: '',
+    };
+
+    expect(getNextReciboNumber([abSep02], { digitosMinimos: 2 }, '').numeroRecibo).toBe('02');
+
+    // Al día 2025-09-06 con fecha límite 2025-09-05 y solo el abono del 02/09 -> vencida y semáforo rojo
+    const estVencida = computeVentasEstado([vCred], [abSep02], '2025-09-06', 15);
+    expect(estVencida[0].vencidaPorFechaLimite).toBe(true);
+    expect(estVencida[0].semaforoAntiguedad).toBe('rojo');
+    expect(estVencida[0].bloqueadaEdicion).toBe(false);
+
+    // Con el abono final el 10/09 -> saldo $0 y bloqueadaEdicion = true
+    const estPagada = computeVentasEstado([vCred], [abSep02, abSep10], '2025-09-10', 15);
+    expect(estPagada[0].saldoPorCobrarCOP).toBe(0);
+    expect(estPagada[0].pagada).toBe(true);
+    expect(estPagada[0].bloqueadaEdicion).toBe(true);
+    expect(estPagada[0].fechaCancelacion).toBe('2025-09-10');
+
+    // Si Admin reabre la factura, bloqueadaEdicion vuelve a false aunque saldo sea 0
+    const vReabierta: VentaHuevo = {
+      ...vCred,
+      reabiertaEn: '2025-09-11T09:00:00.000Z',
+      motivoReapertura: 'Corrección de forma de pago',
+    };
+    const estReabierta = computeVentasEstado([vReabierta], [abSep02, abSep10], '2025-09-11', 15);
+    expect(estReabierta[0].bloqueadaEdicion).toBe(false);
+
+    // Flujo real de caja: si filtramos ventas de 2025-09-01..2025-09-05, solo entra pago inicial $10.000 + abono del 02/09 $20.000 = $30.000 (NO el abono del 10/09)
+    const resumenCajaPeriodo1 = computeResumenDinero(
+      estPagada,
+      [],
+      [],
+      [],
+      null,
+      [abSep02],
+      new Set<string>()
+    );
+    expect(resumenCajaPeriodo1.totalVendidoCOP).toBe(60000);
+    expect(resumenCajaPeriodo1.dineroRecibidoCOP).toBe(30000);
+
+    // Si solo miramos el periodo 2025-09-08..2025-09-12 (sin nuevas ventas, solo el abono del 10/09 = $30.000)
+    const resumenSoloAbonoPeriodo2 = computeResumenDinero(
+      [],
+      [],
+      [],
+      [],
+      null,
+      [abSep10],
+      new Set<string>()
+    );
+    expect(resumenSoloAbonoPeriodo2.totalVendidoCOP).toBe(0);
+    expect(resumenSoloAbonoPeriodo2.dineroRecibidoCOP).toBe(30000);
+  });
 });
+
 

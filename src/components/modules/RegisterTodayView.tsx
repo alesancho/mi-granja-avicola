@@ -1172,7 +1172,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       {/* Ventas y otras salidas del día (bodega de la granja) */}
       {(() => {
         const ventasDelDia = ventasHuevo.filter(
-          (v) => !v.eliminadoEn && v.fecha === fecha
+          (v) => !v.eliminadoEn && v.estado !== 'anulada' && v.fecha === fecha
         );
         const otrasDelDia = otrasSalidasHuevo.filter(
           (o) => !o.eliminadoEn && o.fecha === fecha

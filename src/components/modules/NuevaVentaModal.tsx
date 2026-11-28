@@ -44,6 +44,8 @@ interface NuevaVentaModalProps {
   preciosCalidad: PrecioCalidadHuevo[];
   saldoPorCalidad: SaldoHuevoCalidad[];
   huevosPorPanal?: number;
+  nextNumeroFacturaPreview?: string;
+  serieDispositivo?: string;
   onClose: () => void;
   onSaveCliente: (cli: ClienteHuevo) => Promise<void>;
   onSaveVenta: (
@@ -76,6 +78,8 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   preciosCalidad,
   saldoPorCalidad,
   huevosPorPanal = 30,
+  nextNumeroFacturaPreview = '01',
+  serieDispositivo = '',
   onClose,
   onSaveCliente,
   onSaveVenta,
@@ -126,7 +130,6 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
     });
   };
 
-  const [numeroFactura, setNumeroFactura] = useState('');
   const [rows, setRows] = useState<DraftRow[]>(() =>
     buildInitialRows(activeClientes[0] ?? null, hoy)
   );
@@ -135,6 +138,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   const [formaPago, setFormaPago] = useState<FormaPagoVenta>('efectivo');
   const [valorPagado, setValorPagado] = useState('');
   const [pagadoEditadoManual, setPagadoEditadoManual] = useState(false);
+  const [fechaLimitePago, setFechaLimitePago] = useState('');
   const [notas, setNotas] = useState('');
 
   // Alta rápida de cliente
@@ -401,8 +405,22 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
 
     setSaving(true);
     try {
-      const now = new Date().toISOString();
+      const nowDate = new Date();
+      const now = nowDate.toISOString();
+      const horaCreacion = nowDate.toLocaleTimeString('es-CO', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
       const autor = `${activeUser.nombre} (${activeUser.rol})`;
+      const resolvedFormaPago: FormaPagoVenta = isAdmin ? formaPago : 'credito';
+      const resolvedPagado = isAdmin
+        ? Math.min(totales.totalCobrarCOP, effectivePagado)
+        : 0;
+      const saldoInicial = Math.max(0, totales.totalCobrarCOP - resolvedPagado);
+      const esCreditoPendiente =
+        resolvedFormaPago === 'credito' || saldoInicial > 0;
+
       const venta: VentaHuevo = {
         id: generateUUID(),
         granjaId,
@@ -413,16 +431,22 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
         autor,
         loteId: 'GRANJA',
         fecha,
+        horaCreacion,
         clienteId: resolvedClienteId,
         clienteNombre: resolvedClienteNombre,
-        numeroFactura: numeroFactura.trim(),
+        numeroFactura: nextNumeroFacturaPreview,
+        serieDispositivo,
+        estado: esCreditoPendiente ? 'pendiente' : 'pagada_cerrada',
+        fechaLimitePago:
+          isAdmin && esCreditoPendiente && fechaLimitePago ? fechaLimitePago : null,
+        fechaCancelacion: esCreditoPendiente ? null : fecha,
         items: computedItems,
         totalHuevos: totales.totalHuevos,
         subtotalVentaCOP: totales.subtotalVentaCOP,
         descuentoCOP: totales.descuentoCOP,
         totalCobrarCOP: totales.totalCobrarCOP,
-        formaPago: isAdmin ? formaPago : 'credito',
-        valorPagadoInicialCOP: isAdmin ? Math.min(totales.totalCobrarCOP, effectivePagado) : 0,
+        formaPago: resolvedFormaPago,
+        valorPagadoInicialCOP: resolvedPagado,
         notas: notas.trim(),
       };
 
@@ -590,15 +614,18 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                N° Factura / Remisión
+                N° Factura consecutivo
               </label>
               <input
                 type="text"
-                value={numeroFactura}
-                onChange={(e) => setNumeroFactura(e.target.value)}
-                placeholder="Ej. FV-1085"
-                className={`mt-1 ${FARM_UI.input}`}
+                readOnly
+                value={nextNumeroFacturaPreview}
+                aria-label="Número de factura consecutivo automático"
+                className={`mt-1 cursor-default bg-[#F7EBD5]/70 font-extrabold text-[#3B2314] tabular-nums-mono dark:bg-[#241710] dark:text-[#F7BC46] ${FARM_UI.input}`}
               />
+              <p className="mt-1 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                Se asigna automáticamente al guardar
+              </p>
             </div>
           </div>
 
@@ -965,6 +992,28 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                     />
                   </div>
                 </div>
+
+                {(formaPago === 'credito' || totales.saldoPorCobrarCOP > 0) && (
+                  <div className="mt-3 rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-center">
+                      <div>
+                        <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                          Fecha límite de pago (opcional)
+                        </label>
+                        <p className="text-[11px] text-[#6B4A2E]/85 dark:text-[#DFC5A6]/85">
+                          La venta queda en Cartera como pendiente hasta completar el pago.
+                        </p>
+                      </div>
+                      <input
+                        type="date"
+                        min={fecha}
+                        value={fechaLimitePago}
+                        onChange={(e) => setFechaLimitePago(e.target.value)}
+                        className={`tabular-nums-mono ${FARM_UI.input}`}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5D1B3] pt-3 dark:border-[#5C402D]">
                   <div>

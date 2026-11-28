@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Trash2 } from 'lucide-react';
+import { FileText, Share2 } from 'lucide-react';
 import { FARM_CHART_COLORS, FARM_UI } from '../../theme/farmTheme';
 import {
   ClienteHuevo,
@@ -26,6 +26,7 @@ import {
 import {
   CostoProduccionCalculado,
   ProduccionDiaCalculado,
+  VentaHuevoCalculada,
   VentaSemanaResumen,
   computeResumenDinero,
   computeVentasEstado,
@@ -34,7 +35,6 @@ import {
   getSemanaVida,
 } from '../../utils/calculations';
 import { formatCOP, formatDateCO, formatInteger, formatPercent, todayISO } from '../../utils/formatters';
-import { ConfirmModal } from '../ui/ConfirmModal';
 import { HenNestIllustration, QualityEggChip } from '../ui/FarmIllustrations';
 import { HelpButton } from '../ui/TutorialModal';
 
@@ -53,7 +53,8 @@ interface VentasResumenViewProps {
   metodoCosteoHuevo?: MetodoCosteoHuevo;
   farmWeightedAvgCostCOP?: number | null;
   asignacionesPorVentaId?: Record<string, VentaLoteAsignacion[]>;
-  onDeleteVenta: (id: string) => void;
+  onOpenFactura: (ventaId: string) => void;
+  onShareFacturaPng: (vc: VentaHuevoCalculada) => void;
 }
 
 type FiltroPeriodo = 'dia' | 'semana' | 'mes' | 'todo';
@@ -73,23 +74,47 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
   metodoCosteoHuevo = 'peps_lote',
   farmWeightedAvgCostCOP = null,
   asignacionesPorVentaId,
-  onDeleteVenta,
+  onOpenFactura,
+  onShareFacturaPng,
 }) => {
   const hoy = todayISO();
   const [periodo, setPeriodo] = useState<FiltroPeriodo>('todo');
   const [loteScope, setLoteScope] = useState<'activo' | 'todos'>('todos');
   const [fechaDia, setFechaDia] = useState(hoy);
   const [mesFiltro, setMesFiltro] = useState(hoy.slice(0, 7));
-  const [deleteVentaId, setDeleteVentaId] = useState<string | null>(null);
 
   const ventasEstadoAll = useMemo(
-    () => computeVentasEstado(ventas, abonos, hoy, diasAlertaCobro),
+    () =>
+      computeVentasEstado(ventas, abonos, hoy, diasAlertaCobro, {
+        includeAnuladas: true,
+      }),
     [ventas, abonos, hoy, diasAlertaCobro]
+  );
+
+  const ventasValidasAll = useMemo(
+    () => ventasEstadoAll.filter((v) => !v.anulada),
+    [ventasEstadoAll]
   );
 
   // Rango de fechas según el filtro elegido
   const latestSaleDate =
-    ventasEstadoAll.length > 0 ? ventasEstadoAll[0].raw.fecha : hoy;
+    ventasValidasAll.length > 0 ? ventasValidasAll[0].raw.fecha : hoy;
+
+  const matchesFechaFiltro = (f: string): boolean => {
+    if (periodo === 'dia') return f === fechaDia;
+    if (periodo === 'mes') return f.slice(0, 7) === mesFiltro;
+    if (periodo === 'semana') {
+      const refDate = fechaDia || latestSaleDate;
+      const semRef = getSemanaVida(getDiaVida(activeLote.fechaNacimiento, refDate));
+      const semF = getSemanaVida(getDiaVida(activeLote.fechaNacimiento, f));
+      if (loteScope === 'activo') return semF === semRef;
+      const dRef = new Date(`${refDate}T00:00:00`).getTime();
+      const dF = new Date(`${f}T00:00:00`).getTime();
+      const diffDays = (dRef - dF) / (1000 * 60 * 60 * 24);
+      return diffDays >= 0 && diffDays < 7;
+    }
+    return true;
+  };
 
   const ventasFiltradas = useMemo(() => {
     return ventasEstadoAll.filter((vc) => {
@@ -98,28 +123,26 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
         const assignedToActive = asigs.some((a) => a.loteId === activeLote.id);
         if (vc.raw.loteId !== activeLote.id && !assignedToActive) return false;
       }
-      if (periodo === 'dia') {
-        return vc.raw.fecha === fechaDia;
-      }
-      if (periodo === 'mes') {
-        return vc.raw.fecha.slice(0, 7) === mesFiltro;
-      }
-      if (periodo === 'semana') {
-        // Última semana del lote activo o últimos 7 días desde hoy/última venta
-        const refDate = fechaDia || latestSaleDate;
-        const semRef = getSemanaVida(getDiaVida(activeLote.fechaNacimiento, refDate));
-        const semVenta = getSemanaVida(getDiaVida(activeLote.fechaNacimiento, vc.raw.fecha));
-        if (loteScope === 'activo') {
-          return semVenta === semRef;
-        }
-        const dRef = new Date(`${refDate}T00:00:00`).getTime();
-        const dVenta = new Date(`${vc.raw.fecha}T00:00:00`).getTime();
-        const diffDays = (dRef - dVenta) / (1000 * 60 * 60 * 24);
-        return diffDays >= 0 && diffDays < 7;
-      }
-      return true;
+      return matchesFechaFiltro(vc.raw.fecha);
     });
   }, [ventasEstadoAll, loteScope, activeLote, asignacionesPorVentaId, periodo, fechaDia, mesFiltro, latestSaleDate]);
+
+  const abonosEnPeriodo = useMemo(() => {
+    return abonos.filter((ab) => {
+      if (ab.eliminadoEn) return false;
+      if (loteScope === 'activo') {
+        const asigs = asignacionesPorVentaId?.[ab.ventaId] ?? [];
+        const assignedToActive = asigs.some((a) => a.loteId === activeLote.id);
+        if (ab.loteId !== activeLote.id && !assignedToActive) return false;
+      }
+      return matchesFechaFiltro(ab.fecha);
+    });
+  }, [abonos, loteScope, activeLote, asignacionesPorVentaId, periodo, fechaDia, mesFiltro, latestSaleDate]);
+
+  const ventasAnuladasIds = useMemo(
+    () => new Set(ventasEstadoAll.filter((v) => v.anulada).map((v) => v.raw.id)),
+    [ventasEstadoAll]
+  );
 
   const prodDiasFiltrados = useMemo(() => {
     if (loteScope === 'activo') {
@@ -171,7 +194,9 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
         clientes,
         prodDiasFiltrados,
         loteScope === 'activo' ? costosProduccionCalculados : [],
-        useFarmAvgCost ? farmWeightedAvgCostCOP : undefined
+        useFarmAvgCost ? farmWeightedAvgCostCOP : undefined,
+        abonosEnPeriodo,
+        ventasAnuladasIds
       ),
     [
       ventasFiltradas,
@@ -181,6 +206,8 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
       costosProduccionCalculados,
       useFarmAvgCost,
       farmWeightedAvgCostCOP,
+      abonosEnPeriodo,
+      ventasAnuladasIds,
     ]
   );
 
@@ -195,6 +222,7 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
     }
     const map = new Map<string, number>();
     for (const vc of ventasFiltradas) {
+      if (vc.anulada) continue;
       const loteMatch = lotes.find((l) => l.id === vc.raw.loteId) ?? activeLote;
       const sem = getSemanaVida(getDiaVida(loteMatch.fechaNacimiento, vc.raw.fecha));
       const key = `S${sem}`;
@@ -717,42 +745,81 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
           </div>
         ) : (
           <div className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
-            {ventasFiltradas.slice(0, 30).map((vc) => (
+            {ventasFiltradas.slice(0, 40).map((vc) => (
               <div
                 key={vc.raw.id}
-                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs ${
+                  vc.anulada ? 'bg-[#FCE8E6]/40 opacity-85 dark:bg-[#49201C]/25' : ''
+                }`}
               >
-                <div className="min-w-0">
-                  <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                    {formatDateCO(vc.raw.fecha)} · {vc.raw.clienteNombre}{' '}
-                    {vc.raw.numeroFactura ? `(${vc.raw.numeroFactura})` : ''}
-                  </p>
-                  <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">
+                <button
+                  type="button"
+                  onClick={() => onOpenFactura(vc.raw.id)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-2 py-0.5 text-[11px] font-extrabold text-[#3B2314] tabular-nums-mono dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#F7BC46]">
+                      N° {vc.raw.numeroFactura || 'S/N'}
+                    </span>
+                    <span className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                      {formatDateCO(vc.raw.fecha)} · {vc.raw.clienteNombre}
+                    </span>
+                    {vc.anulada && (
+                      <span className="rounded-full bg-[#FCE8E6] px-2 py-0.5 text-[10px] font-extrabold text-[#C8372D] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+                        ANULADA
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[#6B4A2E] dark:text-[#DFC5A6]">
                     {vc.raw.items
                       .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} h.`)
                       .join(' · ')}
                   </p>
-                </div>
-                <div className="flex items-center gap-3">
+                </button>
+
+                <div className="flex items-center gap-2">
                   <div className="text-right">
-                    <p className="font-bold tabular-nums-mono">{formatCOP(vc.raw.totalCobrarCOP)}</p>
+                    <p
+                      className={`font-bold tabular-nums-mono ${
+                        vc.anulada ? 'line-through text-[#6B4A2E] dark:text-[#DFC5A6]' : ''
+                      }`}
+                    >
+                      {formatCOP(vc.anulada ? 0 : vc.raw.totalCobrarCOP)}
+                    </p>
                     <p
                       className={`text-[11px] font-bold ${
-                        vc.pagada
+                        vc.anulada
+                          ? 'text-[#C8372D] dark:text-[#FF8A80]'
+                          : vc.pagada
                           ? 'text-[#3F6B23] dark:text-[#82B95C]'
                           : 'text-[#B87B0C] dark:text-[#F7BC46]'
                       }`}
                     >
-                      {vc.pagada ? 'Pagada' : `Saldo: ${formatCOP(vc.saldoPorCobrarCOP)}`}
+                      {vc.anulada
+                        ? 'Anulada'
+                        : vc.pagada
+                        ? 'Pagada'
+                        : `Saldo: ${formatCOP(vc.saldoPorCobrarCOP)}`}
                     </p>
                   </div>
+
                   <button
                     type="button"
-                    onClick={() => setDeleteVentaId(vc.raw.id)}
-                    className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FDECEA] dark:text-[#E66358]"
-                    aria-label="Eliminar venta"
+                    onClick={() => onOpenFactura(vc.raw.id)}
+                    className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3 text-[11px]`}
+                    aria-label="Ver factura"
                   >
-                    <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                    <FileText className="h-3.5 w-3.5" strokeWidth={2.25} />
+                    Ver
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onShareFacturaPng(vc)}
+                    className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3 text-[11px]`}
+                    aria-label="Compartir comprobante PNG"
+                  >
+                    <Share2 className="h-3.5 w-3.5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                    PNG
                   </button>
                 </div>
               </div>
@@ -791,19 +858,6 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
           </div>
         </div>
       )}
-
-      <ConfirmModal
-        open={Boolean(deleteVentaId)}
-        title="¿Eliminar esta venta?"
-        description="Los huevos volverán al inventario por calidad y podrás usar Deshacer justo después."
-        confirmLabel="Sí, eliminar"
-        tone="danger"
-        onConfirm={() => {
-          if (deleteVentaId) onDeleteVenta(deleteVentaId);
-          setDeleteVentaId(null);
-        }}
-        onCancel={() => setDeleteVentaId(null)}
-      />
     </div>
   );
 };
