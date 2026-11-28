@@ -11,8 +11,8 @@ import {
   SyncPackagePayload,
   SyncTableName,
 } from '../types/farm';
-import { computeBodegaEstado, mergeSyncCollection } from '../utils/calculations';
-import { formatPanalesYHuevos, todayISO } from '../utils/formatters';
+import { computeBodegaEstado, computeConcentradoEstado, mergeSyncCollection } from '../utils/calculations';
+import { formatNumber, formatPanalesYHuevos, todayISO } from '../utils/formatters';
 import { nextHlc } from '../utils/hlc';
 
 export const SYNC_TABLES: SyncTableName[] = [
@@ -35,6 +35,10 @@ export const SYNC_TABLES: SyncTableName[] = [
   'ajustesBodega',
   'cierresDia',
   'pedidosHuevo',
+  'productosConcentrado',
+  'movimientosConcentrado',
+  'gastosGenerales',
+  'gastosRecurrentes',
 ];
 
 async function deriveAesKey(granjaCode: string, salt: Uint8Array): Promise<CryptoKey> {
@@ -263,7 +267,7 @@ export async function applySyncPayload(
       tabla: 'ajustesBodega',
       registroId: neg.calidad,
       etiqueta: `Saldo negativo en bodega tras sincronizar · ${neg.label}`,
-      creadoEn: nowIso,
+      detectadoEn: nowIso,
       resueltoEn: null,
       localRecord: {
         id: cid,
@@ -292,12 +296,74 @@ export async function applySyncPayload(
     });
   }
 
+  // Verificar si tras sumar consumos/salidas concurrentes quedó algún concentrado en negativo
+  const [levAll, prodAll, prodsConcAll, movsConcAll] = await Promise.all([
+    db.registrosLevante.toArray(),
+    db.registrosProduccion.toArray(),
+    db.productosConcentrado.toArray(),
+    db.movimientosConcentrado.toArray(),
+  ]);
+  const concPostSync = computeConcentradoEstado(
+    prodsConcAll,
+    movsConcAll,
+    levAll,
+    prodAll,
+    lotesAll,
+    '9999-12-31'
+  );
+  const negConcIds = new Set<string>();
+  for (const negConc of concPostSync.productosNegativos) {
+    const cid = `concentrado-negativo::${negConc.producto.id}`;
+    negConcIds.add(cid);
+    const involvedFechas = concPostSync.ledger
+      .filter((e) => e.productoId === negConc.producto.id && e.saldoDespuesKg < -0.001)
+      .slice(0, 4)
+      .map((e) => `${e.fecha}${e.loteNombre ? ` (${e.loteNombre})` : ''}`)
+      .join(', ');
+    negConflicts.push({
+      id: cid,
+      tabla: 'movimientosConcentrado',
+      registroId: negConc.producto.id,
+      etiqueta: `Saldo negativo en concentrado tras sincronizar · ${negConc.producto.nombre}`,
+      detectadoEn: nowIso,
+      resueltoEn: null,
+      localRecord: {
+        id: cid,
+        granjaId: settings.granjaId,
+        dispositivoId: settings.dispositivoId,
+        creadoEn: nowIso,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        eliminadoEn: null,
+        autor: payload.emisorNombre || 'Sincronización',
+        producto: negConc.producto.nombre,
+        saldoResultanteBultos: `${formatNumber(negConc.saldoBultos, 1)} bultos (${formatNumber(negConc.saldoKg, 1)} kg)`,
+        detalle: `Al sumar movimientos de varios teléfonos, ${negConc.producto.nombre} quedó en negativo (${
+          involvedFechas || negConc.fechaPrimerNegativo || 'revisar historial'
+        }).`,
+      },
+      remoteRecord: {
+        id: cid,
+        granjaId: settings.granjaId,
+        dispositivoId: payload.emisorDispositivoId,
+        creadoEn: nowIso,
+        actualizadoEn: payload.maxHlc || nextHlc(settings.dispositivoId),
+        eliminadoEn: null,
+        autor: payload.emisorNombre || 'Otro teléfono',
+        accionSugerida: 'Ir a Bodega de concentrado y registrar entrada o ajuste físico',
+      },
+    });
+  }
+
   // Resolver alertas previas de saldo negativo que ya volvieron a >= 0
   const existingAlerts = await db.conflictos
-    .filter((c) => c.id.startsWith('bodega-negativo::') && !c.resueltoEn)
+    .filter(
+      (c) =>
+        (c.id.startsWith('bodega-negativo::') || c.id.startsWith('concentrado-negativo::')) &&
+        !c.resueltoEn
+    )
     .toArray();
   for (const prevAlert of existingAlerts) {
-    if (!negIds.has(prevAlert.id)) {
+    if (!negIds.has(prevAlert.id) && !negConcIds.has(prevAlert.id)) {
       await db.conflictos.update(prevAlert.id, { resueltoEn: nowIso });
     }
   }

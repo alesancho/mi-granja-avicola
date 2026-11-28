@@ -8,11 +8,15 @@ import {
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_EGG_WEIGHTS,
   DEFAULT_INVENTARIO_CONFIG,
+  GastoGeneral,
+  GastoRecurrente,
   Lote,
   ManejoSanitario,
+  MovimientoConcentrado,
   MovimientoInventario,
   OtraSalidaHuevo,
   PrecioCalidadHuevo,
+  ProductoConcentrado,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   SalidaHuevo,
@@ -45,6 +49,10 @@ export interface FullDatasetBundle {
   ventasHuevo: VentaHuevo[];
   cobrosAbono: CobroAbono[];
   otrasSalidasHuevo: OtraSalidaHuevo[];
+  productosConcentrado: ProductoConcentrado[];
+  movimientosConcentrado: MovimientoConcentrado[];
+  gastosGenerales: GastoGeneral[];
+  gastosRecurrentes: GastoRecurrente[];
 }
 
 export function createExampleDataset(granjaId: string, dispositivoId: string): FullDatasetBundle {
@@ -183,6 +191,27 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
     },
   ];
 
+  const prodConcLevante: ProductoConcentrado = {
+    ...meta(autorAdmin),
+    nombre: 'Italcol Levante',
+    fase: 'levante',
+    marca: 'Italcol',
+    kgPorBulto: 40,
+    stockMinimoBultos: 8,
+    activo: true,
+  };
+  const prodConcPostura: ProductoConcentrado = {
+    ...meta(autorAdmin),
+    nombre: 'Italcol Ponedoras Fase 1',
+    fase: 'postura_1',
+    marca: 'Italcol',
+    kgPorBulto: 40,
+    stockMinimoBultos: 15,
+    activo: true,
+  };
+  const productosConcentrado: ProductoConcentrado[] = [prodConcLevante, prodConcPostura];
+  const movimientosConcentrado: MovimientoConcentrado[] = [];
+
   let avesVivas = 1020;
   let alimentoSaldoKg = 0;
   const diasConMortalidad = new Set([2, 4, 6, 9, 12, 18, 25, 34, 42, 55, 68, 82, 95, 110, 121]);
@@ -208,16 +237,20 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
       docEntrada = `REM-L${String(semana).padStart(2, '0')}${dia}`;
       valorBulto = semana <= 6 ? 94000 : semana <= 12 ? 89000 : 85000;
       alimentoSaldoKg += bultosEntran * 40;
-      movimientosInventario.push({
-        ...meta(autorOperario),
-        loteId,
+      movimientosConcentrado.push({
+        ...meta(autorAdmin),
         fecha,
-        categoria: 'alimento_sacos',
-        tipoMovimiento: 'entrada',
-        cantidad: bultosEntran,
-        numeroDocumento: docEntrada,
-        valorVentaSacosCOP: 0,
-        observaciones: 'Ingreso alimento levante',
+        productoId: prodConcLevante.id,
+        tipo: 'entrada',
+        cantidadBultos: bultosEntran,
+        cantidadKg: bultosEntran * 40,
+        proveedor: 'Distrigranja del Quindío',
+        numeroFactura: docEntrada,
+        precioPorBultoCOP: valorBulto,
+        totalCOP: bultosEntran * valorBulto,
+        precioPendiente: false,
+        formaPago: 'transferencia',
+        notas: 'Compra alimento levante',
       });
     }
     alimentoSaldoKg -= consumoKg;
@@ -242,6 +275,7 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
       bultosEntran,
       consumoModo: 'kg',
       consumoCantidad: consumoKg,
+      productoConcentradoId: prodConcLevante.id,
       bultosTrasladados: 0,
       pesoPromedioG,
       uniformidadPct,
@@ -334,6 +368,8 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
   const cobrosAbono: CobroAbono[] = [];
   const otrasSalidasHuevo: OtraSalidaHuevo[] = [];
 
+  let saldoPosturaKg = 0;
+
   for (let dia = 127; dia <= 182; dia++) {
     const fecha = addDaysISO(fechaNacimiento, dia - 1);
     const semana = Math.ceil(dia / 7);
@@ -355,24 +391,28 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
     let bultosEntran = 0;
     let docEntrada = '';
     let valorBulto = 0;
-    if (alimentoSaldoKg - consumoKg < 240) {
+    if (dia === 127 || saldoPosturaKg - consumoKg < 240) {
       bultosEntran = 30;
       docEntrada = `FAC-P${dia}`;
       valorBulto = 86000;
-      alimentoSaldoKg += bultosEntran * 40;
-      movimientosInventario.push({
-        ...meta(autorOperario),
-        loteId,
+      saldoPosturaKg += bultosEntran * 40;
+      movimientosConcentrado.push({
+        ...meta(autorAdmin),
         fecha,
-        categoria: 'alimento_sacos',
-        tipoMovimiento: 'entrada',
-        cantidad: bultosEntran,
-        numeroDocumento: docEntrada,
-        valorVentaSacosCOP: 0,
-        observaciones: 'Ingreso alimento postura',
+        productoId: prodConcPostura.id,
+        tipo: 'entrada',
+        cantidadBultos: bultosEntran,
+        cantidadKg: bultosEntran * 40,
+        proveedor: 'Distrigranja del Quindío',
+        numeroFactura: docEntrada,
+        precioPorBultoCOP: valorBulto,
+        totalCOP: bultosEntran * valorBulto,
+        precioPendiente: false,
+        formaPago: 'credito',
+        notas: 'Compra alimento postura',
       });
     }
-    alimentoSaldoKg -= consumoKg;
+    saldoPosturaKg -= consumoKg;
 
     const litrosAgua = Math.round(consumoKg * 2.05);
     const esDiaPesaje = dia % 7 === 0;
@@ -390,6 +430,7 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
       bultosEntran,
       consumoModo: 'kg',
       consumoCantidad: consumoKg,
+      productoConcentradoId: prodConcPostura.id,
       bultosTrasladados: 0,
       huevosProducidos,
       descarteCantidad: 0,
@@ -563,6 +604,61 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
     });
   }
 
+  const gastosGenerales: GastoGeneral[] = [
+    {
+      ...meta(autorAdmin),
+      fecha: addDaysISO(fechaNacimiento, 174),
+      categoriaId: 'transporte',
+      descripcion: 'Flete reparto huevos Armenia y Calarcá',
+      valorCOP: 65000,
+      proveedor: 'Camioneta Vereda',
+      formaPago: 'efectivo',
+      loteIds: ['GRANJA'],
+      fotoComprobanteDataUrl: null,
+      revisadoPorAdmin: true,
+    },
+    {
+      ...meta(autorAdmin),
+      fecha: addDaysISO(fechaNacimiento, 177),
+      categoriaId: 'agua',
+      descripcion: 'Factura acueducto rural mes',
+      valorCOP: 92000,
+      proveedor: 'Acueducto Veredal',
+      formaPago: 'transferencia',
+      loteIds: ['GRANJA'],
+      fotoComprobanteDataUrl: null,
+      revisadoPorAdmin: true,
+    },
+    {
+      ...meta(autorAdmin),
+      fecha: addDaysISO(fechaNacimiento, 179),
+      categoriaId: 'veterinario',
+      descripcion: 'Visita control postura y necropsia',
+      valorCOP: 140000,
+      proveedor: 'Dr. Julián Restrepo',
+      formaPago: 'transferencia',
+      loteIds: [loteId],
+      fotoComprobanteDataUrl: null,
+      revisadoPorAdmin: true,
+    },
+  ];
+
+  const gastosRecurrentes: GastoRecurrente[] = [
+    {
+      ...meta(autorAdmin),
+      categoriaId: 'trabajador',
+      descripcion: 'Pago quincenal galponero',
+      valorCOP: 780000,
+      proveedor: 'Personal Galpón',
+      formaPago: 'transferencia',
+      loteIds: ['GRANJA'],
+      frecuencia: 'quincenal',
+      proximoVencimiento: addDaysISO(fechaNacimiento, 181),
+      ultimaAplicacion: addDaysISO(fechaNacimiento, 166),
+      activo: true,
+    },
+  ];
+
   void DEFAULT_COSTOS_PARAMETROS;
   void DEFAULT_INVENTARIO_CONFIG;
 
@@ -582,5 +678,9 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
     ventasHuevo,
     cobrosAbono,
     otrasSalidasHuevo,
+    productosConcentrado,
+    movimientosConcentrado,
+    gastosGenerales,
+    gastosRecurrentes,
   };
 }

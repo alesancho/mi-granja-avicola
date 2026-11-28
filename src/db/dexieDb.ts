@@ -9,16 +9,21 @@ import {
   CobroAbono,
   CostoLevanteSemana,
   CostoProduccionSemana,
+  DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_INVENTARIO_CONFIG,
+  GastoGeneral,
+  GastoRecurrente,
   GuiaGeneticaCustom,
   LinkedDevice,
   Lote,
   ManejoSanitario,
+  MovimientoConcentrado,
   MovimientoInventario,
   OtraSalidaHuevo,
   PedidoHuevo,
   PrecioCalidadHuevo,
+  ProductoConcentrado,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   SalidaHuevo,
@@ -28,6 +33,7 @@ import {
   VentaSemanal,
 } from '../types/farm';
 import {
+  buildMigratedConcentradoData,
   CALIDADES_VENTA_HUEVO,
   DEFAULT_PRECIOS_HUEVO_COP,
   verifyBodegaMigrationParity,
@@ -59,6 +65,10 @@ export class GranjaContableDB extends Dexie {
   ajustesBodega!: Table<AjusteBodegaHuevo, string>;
   cierresDia!: Table<CierreDiaBodega, string>;
   pedidosHuevo!: Table<PedidoHuevo, string>;
+  productosConcentrado!: Table<ProductoConcentrado, string>;
+  movimientosConcentrado!: Table<MovimientoConcentrado, string>;
+  gastosGenerales!: Table<GastoGeneral, string>;
+  gastosRecurrentes!: Table<GastoRecurrente, string>;
   conflictos!: Table<SyncConflict, string>;
   dispositivosVinculados!: Table<LinkedDevice, string>;
   usuarios!: Table<UserProfile, string>;
@@ -133,6 +143,36 @@ export class GranjaContableDB extends Dexie {
       usuarios: 'id, nombre, rol',
       appMeta: 'key',
     });
+
+    this.version(4).stores({
+      lotes: 'id, granjaId, numeroLote, actualizadoEn, eliminadoEn',
+      manejosSanitarios: 'id, granjaId, loteId, diaVida, [loteId+diaVida], actualizadoEn, eliminadoEn',
+      registrosLevante: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      registrosProduccion: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      clasificacionesHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      salidasHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      movimientosInventario: 'id, granjaId, loteId, fecha, categoria, [loteId+fecha], actualizadoEn, eliminadoEn',
+      costosLevante: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      costosProduccion: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      ventasSemanales: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      guiasGeneticas: 'id, granjaId, lineaGenetica, etapa, semana, [lineaGenetica+etapa+semana], actualizadoEn, eliminadoEn',
+      clientesHuevo: 'id, granjaId, nombre, actualizadoEn, eliminadoEn',
+      preciosCalidad: 'id, granjaId, calidad, fechaVigencia, actualizadoEn, eliminadoEn',
+      ventasHuevo: 'id, granjaId, loteId, fecha, clienteId, [loteId+fecha], actualizadoEn, eliminadoEn',
+      cobrosAbono: 'id, granjaId, ventaId, clienteId, loteId, fecha, actualizadoEn, eliminadoEn',
+      otrasSalidasHuevo: 'id, granjaId, loteId, fecha, calidad, [loteId+fecha], actualizadoEn, eliminadoEn',
+      ajustesBodega: 'id, granjaId, fecha, calidad, actualizadoEn, eliminadoEn',
+      cierresDia: 'id, granjaId, fecha, confirmado, actualizadoEn, eliminadoEn',
+      pedidosHuevo: 'id, granjaId, fechaEntrega, clienteId, estado, actualizadoEn, eliminadoEn',
+      productosConcentrado: 'id, granjaId, fase, activo, actualizadoEn, eliminadoEn',
+      movimientosConcentrado: 'id, granjaId, productoId, fecha, tipo, actualizadoEn, eliminadoEn',
+      gastosGenerales: 'id, granjaId, fecha, categoriaId, revisadoPorAdmin, actualizadoEn, eliminadoEn',
+      gastosRecurrentes: 'id, granjaId, proximoVencimiento, activo, actualizadoEn, eliminadoEn',
+      conflictos: 'id, tabla, registroId, resueltoEn',
+      dispositivosVinculados: 'id, granjaId, ultimaSincronizacionHlc',
+      usuarios: 'id, nombre, rol',
+      appMeta: 'key',
+    });
   }
 }
 
@@ -159,6 +199,9 @@ export function createDefaultSettings(): AppSettings {
     modoVistaBodega: 'panales',
     inventarioConfig: { ...DEFAULT_INVENTARIO_CONFIG },
     costosParametros: { ...DEFAULT_COSTOS_PARAMETROS },
+    migradoConcentradoV1: false,
+    categoriasGastoConfig: DEFAULT_CATEGORIAS_GASTO.map((c) => ({ ...c })),
+    sugerenciasGastoOtro: [],
   };
 }
 
@@ -336,6 +379,100 @@ export async function verifyAndMigrateBodegaUnica(settings: AppSettings): Promis
       parityOk: parity.parityOk,
     },
   });
+}
+
+/**
+ * Migra entradas y salidas de alimento por lote hacia la Bodega Única de Concentrado
+ * verificando paridad exacta antes y después sin perder datos existentes.
+ */
+export async function verifyAndMigrateBodegaConcentrado(settings: AppSettings): Promise<void> {
+  const existingMeta = await db.appMeta.get('bodega_concentrado_migrated_v1');
+  if (existingMeta?.value) return;
+
+  const [lotes, levante, produccion, movInv, existingProds, existingMovConc] = await Promise.all([
+    db.lotes.toArray(),
+    db.registrosLevante.toArray(),
+    db.registrosProduccion.toArray(),
+    db.movimientosInventario.toArray(),
+    db.productosConcentrado.toArray(),
+    db.movimientosConcentrado.toArray(),
+  ]);
+
+  if (existingMovConc.length > 0) {
+    await db.appMeta.put({
+      key: 'bodega_concentrado_migrated_v1',
+      value: { verifiedAt: new Date().toISOString(), granjaId: settings.granjaId, skippedExisting: true },
+    });
+    return;
+  }
+
+  const activeLotes = lotes.filter((l) => !l.eliminadoEn);
+  if (activeLotes.length === 0 && levante.length === 0 && produccion.length === 0) {
+    return;
+  }
+
+  const migration = buildMigratedConcentradoData({
+    granjaId: settings.granjaId,
+    dispositivoId: settings.dispositivoId,
+    autor: 'Migración automática Granja Contable',
+    lotes,
+    registrosLevante: levante,
+    registrosProduccion: produccion,
+    movimientosInventario: movInv,
+    existingProductos: existingProds,
+  });
+
+  const levToUpdate = levante
+    .filter((r) => !r.eliminadoEn && !r.productoConcentradoId)
+    .map((r) => ({
+      ...r,
+      productoConcentradoId:
+        migration.loteToDefaultProductoId[r.loteId] ?? migration.productos[0]?.id,
+    }));
+
+  const prodToUpdate = produccion
+    .filter((r) => !r.eliminadoEn && !r.productoConcentradoId)
+    .map((r) => ({
+      ...r,
+      productoConcentradoId:
+        migration.loteToDefaultProductoId[r.loteId] ?? migration.productos[0]?.id,
+    }));
+
+  await db.transaction(
+    'rw',
+    [
+      db.productosConcentrado,
+      db.movimientosConcentrado,
+      db.registrosLevante,
+      db.registrosProduccion,
+      db.appMeta,
+    ],
+    async () => {
+      if (migration.productos.length > 0) {
+        await db.productosConcentrado.bulkPut(migration.productos);
+      }
+      if (migration.movimientos.length > 0) {
+        await db.movimientosConcentrado.bulkPut(migration.movimientos);
+      }
+      if (levToUpdate.length > 0) {
+        await db.registrosLevante.bulkPut(levToUpdate);
+      }
+      if (prodToUpdate.length > 0) {
+        await db.registrosProduccion.bulkPut(prodToUpdate);
+      }
+      await db.appMeta.put({
+        key: 'bodega_concentrado_migrated_v1',
+        value: {
+          verifiedAt: new Date().toISOString(),
+          granjaId: settings.granjaId,
+          preTotalKg: migration.preTotalKg,
+          postTotalKg: migration.postTotalKg,
+          diferenciaKg: migration.diferenciaKg,
+          parityOk: migration.parityOk,
+        },
+      });
+    }
+  );
 }
 
 /**

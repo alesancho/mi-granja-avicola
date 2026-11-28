@@ -2,6 +2,7 @@
 import { getGuiaLevanteForWeek, getGuiaProduccionForWeek } from '../data/isaBrownGuide';
 import {
   AjusteBodegaHuevo,
+  CategoriaGastoConfig,
   CategoriaHuevo,
   CategoriaInventario,
   CierreDiaBodega,
@@ -11,20 +12,30 @@ import {
   CostoLevanteSemana,
   CostoProduccionSemana,
   CostosParametros,
+  DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_INVENTARIO_CONFIG,
   EggWeightConfig,
+  FASE_CONCENTRADO_LABELS,
+  FrecuenciaGastoRecurrente,
+  GastoGeneral,
+  GastoRecurrente,
   GuiaGeneticaCustom,
   InventarioConfig,
   Lote,
   ManejoSanitario,
   MetodoProyeccionManana,
+  MovimientoConcentrado,
   MovimientoInventario,
   OtraSalidaHuevo,
   PedidoHuevo,
   PrecioCalidadHuevo,
+  ProductoConcentrado,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
+  RUBROS_PRODUCCION_KEYS,
+  RUBROS_PRODUCCION_LABELS,
+  RubroProduccionKey,
   SalidaHuevo,
   SemaforoEstado,
   SyncConflict,
@@ -37,6 +48,8 @@ import {
   VentaLoteAsignacion,
   VentaSemanal,
 } from '../types/farm';
+export { RUBROS_PRODUCCION_KEYS, RUBROS_PRODUCCION_LABELS };
+export type { RubroProduccionKey };
 import {
   addDaysISO,
   diffDaysISO,
@@ -44,6 +57,7 @@ import {
   formatCOP,
   formatDateCO,
   formatInteger,
+  formatNumber,
   formatPanalesYHuevos,
   getKgPorBulto,
   todayISO,
@@ -470,48 +484,6 @@ export interface CostoLevanteCalculado {
   valorAcumuladoPorAveCOP: number;
 }
 
-export const RUBROS_PRODUCCION_KEYS = [
-  'alimento',
-  'materiaPrima',
-  'gastosPersonal',
-  'honorarios',
-  'impuestos',
-  'arrendamientos',
-  'serviciosPublicos',
-  'gastosLegales',
-  'mantenimientoReparaciones',
-  'adecuacionInstalaciones',
-  'gastosViaje',
-  'depreciaciones',
-  'amortizacionAves',
-  'vacunasMedicamentos',
-  'bandeja',
-  'mortalidadAves',
-  'diversos',
-] as const;
-
-export type RubroProduccionKey = (typeof RUBROS_PRODUCCION_KEYS)[number];
-
-export const RUBROS_PRODUCCION_LABELS: Record<RubroProduccionKey, string> = {
-  alimento: 'Alimento',
-  materiaPrima: 'Materia prima',
-  gastosPersonal: 'Gastos de personal',
-  honorarios: 'Honorarios',
-  impuestos: 'Impuestos',
-  arrendamientos: 'Arrendamientos',
-  serviciosPublicos: 'Servicios públicos',
-  gastosLegales: 'Gastos legales',
-  mantenimientoReparaciones: 'Mantenimiento y reparaciones',
-  adecuacionInstalaciones: 'Adecuación de instalaciones',
-  gastosViaje: 'Gastos de viaje',
-  depreciaciones: 'Depreciaciones',
-  amortizacionAves: 'Amortización de aves',
-  vacunasMedicamentos: 'Vacunas y medicamentos',
-  bandeja: 'Bandeja',
-  mortalidadAves: 'Mortalidad de aves',
-  diversos: 'Diversos',
-};
-
 export interface CostoProduccionCalculado {
   semana: number;
   huevosSemana: number;
@@ -531,7 +503,8 @@ export interface CostoProduccionCalculado {
 export function computeCostosLevante(
   levanteSemanas: LevanteSemanaResumen[],
   manejos: ManejoSanitarioCalculado[],
-  costosManual: CostoLevanteSemana[]
+  costosManual: CostoLevanteSemana[],
+  gastosExtraPorSemana?: Map<number, Partial<Record<RubroProduccionKey, number>>>
 ): { semanas: CostoLevanteCalculado[]; valorPollonaCOP: number } {
   const manualByWeek = new Map<number, CostoLevanteSemana>();
   for (const c of costosManual) {
@@ -552,9 +525,12 @@ export function computeCostosLevante(
   for (const sem of semanasOrdenadas) {
     const lev = levByWeek.get(sem);
     const man = manualByWeek.get(sem);
-    const vacunasAuto = manejos
-      .filter((m) => m.semana === sem)
-      .reduce((acc, m) => acc + (m.raw.costoLote || 0), 0);
+    const gastosSem = gastosExtraPorSemana?.get(sem);
+    const vacunasGastos = gastosSem?.vacunasMedicamentos ?? 0;
+    const vacunasAuto =
+      manejos
+        .filter((m) => m.semana === sem)
+        .reduce((acc, m) => acc + (m.raw.costoLote || 0), 0) + vacunasGastos;
 
     const alimentoAuto = lev?.costoAlimentoSemanaCOP ?? 0;
     const alimento =
@@ -566,23 +542,33 @@ export function computeCostosLevante(
         ? man.vacunasManualOverride
         : vacunasAuto;
 
-    const otros = man
-      ? man.alistamiento +
-        man.pollitas +
-        man.tratamientos +
-        man.fumigacionDesinfeccion +
-        man.laboratorioControlInmune +
-        man.manoObraNomina +
-        man.horasExtras +
-        man.manoObraTemporal +
-        man.canonArriendoDepreciacion +
-        man.gasCalefaccion +
-        man.gastosComunes +
-        man.agua +
-        man.electricidad +
-        man.telefonoInternet +
-        man.varios
+    const otrosGastosSem = gastosSem
+      ? (gastosSem.materiaPrima ?? 0) +
+        (gastosSem.gastosPersonal ?? 0) +
+        (gastosSem.honorarios ?? 0) +
+        (gastosSem.serviciosPublicos ?? 0) +
+        (gastosSem.gastosViaje ?? 0) +
+        (gastosSem.diversos ?? 0)
       : 0;
+
+    const otros =
+      (man
+        ? man.alistamiento +
+          man.pollitas +
+          man.tratamientos +
+          man.fumigacionDesinfeccion +
+          man.laboratorioControlInmune +
+          man.manoObraNomina +
+          man.horasExtras +
+          man.manoObraTemporal +
+          man.canonArriendoDepreciacion +
+          man.gasCalefaccion +
+          man.gastosComunes +
+          man.agua +
+          man.electricidad +
+          man.telefonoInternet +
+          man.varios
+        : 0) + otrosGastosSem;
 
     const totalSemanaCOP = alimento + vacunas + otros;
     const avesBase = lev ? lev.saldoAvesFin + lev.ventasTrasladosSemana : 0;
@@ -636,7 +622,8 @@ export function computeCostosProduccion(
   costosManual: CostoProduccionSemana[],
   valorPollonaCOP: number,
   avesEncasetadas: number,
-  parametros: CostosParametros = DEFAULT_COSTOS_PARAMETROS
+  parametros: CostosParametros = DEFAULT_COSTOS_PARAMETROS,
+  gastosExtraPorSemana?: Map<number, Partial<Record<RubroProduccionKey, number>>>
 ): CostoProduccionCalculado[] {
   const manualByWeek = new Map<number, CostoProduccionSemana>();
   for (const c of costosManual) {
@@ -645,6 +632,7 @@ export function computeCostosProduccion(
 
   return produccionSemanas.map((p) => {
     const man = manualByWeek.get(p.semana);
+    const gastosSem = gastosExtraPorSemana?.get(p.semana);
     const factorMensual = man?.esMensual ? 12 / 52 : 1;
 
     const alimentoAuto =
@@ -683,22 +671,28 @@ export function computeCostosProduccion(
 
     const rubrosCOP: Record<RubroProduccionKey, number> = {
       alimento,
-      materiaPrima: (man?.materiaPrima ?? 0) * factorMensual,
-      gastosPersonal: (man?.gastosPersonal ?? 0) * factorMensual,
-      honorarios: (man?.honorarios ?? 0) * factorMensual,
-      impuestos: (man?.impuestos ?? 0) * factorMensual,
-      arrendamientos: (man?.arrendamientos ?? 0) * factorMensual,
-      serviciosPublicos: (man?.serviciosPublicos ?? 0) * factorMensual,
-      gastosLegales: (man?.gastosLegales ?? 0) * factorMensual,
-      mantenimientoReparaciones: (man?.mantenimientoReparaciones ?? 0) * factorMensual,
-      adecuacionInstalaciones: (man?.adecuacionInstalaciones ?? 0) * factorMensual,
-      gastosViaje: (man?.gastosViaje ?? 0) * factorMensual,
-      depreciaciones: (man?.depreciaciones ?? 0) * factorMensual,
+      materiaPrima: (man?.materiaPrima ?? 0) * factorMensual + (gastosSem?.materiaPrima ?? 0),
+      gastosPersonal: (man?.gastosPersonal ?? 0) * factorMensual + (gastosSem?.gastosPersonal ?? 0),
+      honorarios: (man?.honorarios ?? 0) * factorMensual + (gastosSem?.honorarios ?? 0),
+      impuestos: (man?.impuestos ?? 0) * factorMensual + (gastosSem?.impuestos ?? 0),
+      arrendamientos: (man?.arrendamientos ?? 0) * factorMensual + (gastosSem?.arrendamientos ?? 0),
+      serviciosPublicos:
+        (man?.serviciosPublicos ?? 0) * factorMensual + (gastosSem?.serviciosPublicos ?? 0),
+      gastosLegales: (man?.gastosLegales ?? 0) * factorMensual + (gastosSem?.gastosLegales ?? 0),
+      mantenimientoReparaciones:
+        (man?.mantenimientoReparaciones ?? 0) * factorMensual +
+        (gastosSem?.mantenimientoReparaciones ?? 0),
+      adecuacionInstalaciones:
+        (man?.adecuacionInstalaciones ?? 0) * factorMensual +
+        (gastosSem?.adecuacionInstalaciones ?? 0),
+      gastosViaje: (man?.gastosViaje ?? 0) * factorMensual + (gastosSem?.gastosViaje ?? 0),
+      depreciaciones: (man?.depreciaciones ?? 0) * factorMensual + (gastosSem?.depreciaciones ?? 0),
       amortizacionAves,
-      vacunasMedicamentos: (man?.vacunasMedicamentos ?? 0) * factorMensual,
+      vacunasMedicamentos:
+        (man?.vacunasMedicamentos ?? 0) * factorMensual + (gastosSem?.vacunasMedicamentos ?? 0),
       bandeja,
       mortalidadAves,
-      diversos: (man?.diversos ?? 0) * factorMensual,
+      diversos: (man?.diversos ?? 0) * factorMensual + (gastosSem?.diversos ?? 0),
     };
 
     const costoTotalSemanaCOP = RUBROS_PRODUCCION_KEYS.reduce(
@@ -822,9 +816,43 @@ export function computeLoteAnalytics(
   costosParametros: CostosParametros = DEFAULT_COSTOS_PARAMETROS,
   ventasHuevoRecords: VentaHuevo[] = [],
   otrasSalidasRecords: OtraSalidaHuevo[] = [],
-  pepsLotSalesOverride?: PepsLotWeekSale[]
+  pepsLotSalesOverride?: PepsLotWeekSale[],
+  concentradoData?: {
+    productos: ProductoConcentrado[];
+    movimientos: MovimientoConcentrado[];
+  },
+  gastosData?: {
+    gastosGenerales: GastoGeneral[];
+    categoriasConfig?: CategoriaGastoConfig[];
+    lotes?: Lote[];
+    allLevanteRecords?: RegistroDiarioLevante[];
+    allProduccionRecords?: RegistroDiarioProduccion[];
+  }
 ) {
   const kgPorBulto = getKgPorBulto(lote.presentacionAlimento);
+
+  const weightedPriceByProduct = new Map<string, number>();
+  let farmWeightedPriceKg: number | null = null;
+  if (concentradoData && concentradoData.movimientos.length > 0) {
+    const pricedByProd = new Map<string, { totalCOP: number; totalKg: number }>();
+    let farmCOP = 0;
+    let farmKg = 0;
+    for (const m of concentradoData.movimientos) {
+      if (m.eliminadoEn || m.tipo !== 'entrada' || m.precioPendiente || m.totalCOP <= 0 || m.cantidadKg <= 0) {
+        continue;
+      }
+      const cur = pricedByProd.get(m.productoId) ?? { totalCOP: 0, totalKg: 0 };
+      cur.totalCOP += m.totalCOP;
+      cur.totalKg += m.cantidadKg;
+      pricedByProd.set(m.productoId, cur);
+      farmCOP += m.totalCOP;
+      farmKg += m.cantidadKg;
+    }
+    for (const [pid, acc] of pricedByProd.entries()) {
+      if (acc.totalKg > 0) weightedPriceByProduct.set(pid, acc.totalCOP / acc.totalKg);
+    }
+    if (farmKg > 0) farmWeightedPriceKg = farmCOP / farmKg;
+  }
 
   // 1. Levante diario (excluyendo borrados lógicos)
   const sortedLevante = [...levanteRecords]
@@ -845,9 +873,14 @@ export function computeLoteAnalytics(
 
     if (rec.valorPorBulto > 0) ultimoValorBultoLevante = rec.valorPorBulto;
 
+    const prodMatch = rec.productoConcentradoId
+      ? concentradoData?.productos.find((p) => p.id === rec.productoConcentradoId)
+      : undefined;
+    const recKgPorBulto = prodMatch?.kgPorBulto && prodMatch.kgPorBulto > 0 ? prodMatch.kgPorBulto : kgPorBulto;
+
     const consumoKg =
-      rec.consumoModo === 'kg' ? rec.consumoCantidad : rec.consumoCantidad * kgPorBulto;
-    const consumoBultos = kgPorBulto > 0 ? consumoKg / kgPorBulto : 0;
+      rec.consumoModo === 'kg' ? rec.consumoCantidad : rec.consumoCantidad * recKgPorBulto;
+    const consumoBultos = recKgPorBulto > 0 ? consumoKg / recKgPorBulto : 0;
     const entradaKg = rec.bultosEntran * kgPorBulto;
     const trasladoKg = rec.bultosTrasladados * kgPorBulto;
 
@@ -861,8 +894,13 @@ export function computeLoteAnalytics(
         ? mlAguaAveDia / gAveDia
         : null;
 
+    const weightedFromWarehouse =
+      (rec.productoConcentradoId ? weightedPriceByProduct.get(rec.productoConcentradoId) : undefined) ??
+      farmWeightedPriceKg;
     const precioKg =
-      kgPorBulto > 0 && ultimoValorBultoLevante > 0
+      weightedFromWarehouse !== null && weightedFromWarehouse !== undefined && weightedFromWarehouse > 0
+        ? weightedFromWarehouse
+        : kgPorBulto > 0 && ultimoValorBultoLevante > 0
         ? ultimoValorBultoLevante / kgPorBulto
         : costosParametros.precioKgAlimentoDefectoCOP;
     const costoAlimentoDiaCOP = consumoKg * precioKg;
@@ -1008,9 +1046,14 @@ export function computeLoteAnalytics(
 
     if (rec.valorPorBulto > 0) ultimoValorBultoProd = rec.valorPorBulto;
 
+    const prodMatch = rec.productoConcentradoId
+      ? concentradoData?.productos.find((p) => p.id === rec.productoConcentradoId)
+      : undefined;
+    const recKgPorBulto = prodMatch?.kgPorBulto && prodMatch.kgPorBulto > 0 ? prodMatch.kgPorBulto : kgPorBulto;
+
     const consumoKg =
-      rec.consumoModo === 'kg' ? rec.consumoCantidad : rec.consumoCantidad * kgPorBulto;
-    const consumoBultos = kgPorBulto > 0 ? consumoKg / kgPorBulto : 0;
+      rec.consumoModo === 'kg' ? rec.consumoCantidad : rec.consumoCantidad * recKgPorBulto;
+    const consumoBultos = recKgPorBulto > 0 ? consumoKg / recKgPorBulto : 0;
     const entradaKg = rec.bultosEntran * kgPorBulto;
     const trasladoKg = rec.bultosTrasladados * kgPorBulto;
 
@@ -1026,8 +1069,13 @@ export function computeLoteAnalytics(
         ? mlAguaAveDia / gAveDia
         : null;
 
+    const weightedFromWarehouse =
+      (rec.productoConcentradoId ? weightedPriceByProduct.get(rec.productoConcentradoId) : undefined) ??
+      farmWeightedPriceKg;
     const precioKg =
-      kgPorBulto > 0 && ultimoValorBultoProd > 0
+      weightedFromWarehouse !== null && weightedFromWarehouse !== undefined && weightedFromWarehouse > 0
+        ? weightedFromWarehouse
+        : kgPorBulto > 0 && ultimoValorBultoProd > 0
         ? ultimoValorBultoProd / kgPorBulto
         : costosParametros.precioKgAlimentoDefectoCOP;
 
@@ -1254,17 +1302,31 @@ export function computeLoteAnalytics(
     clasificacionDias,
     inventarioConfig
   );
+  const gastosAsignadosPorSemana =
+    gastosData && gastosData.gastosGenerales.length > 0
+      ? computeGastosAsignadosALotePorSemana(
+          lote,
+          gastosData.gastosGenerales,
+          gastosData.categoriasConfig ?? DEFAULT_CATEGORIAS_GASTO,
+          gastosData.lotes && gastosData.lotes.length > 0 ? gastosData.lotes : [lote],
+          gastosData.allLevanteRecords ?? levanteRecords,
+          gastosData.allProduccionRecords ?? produccionRecords
+        )
+      : undefined;
+
   const { semanas: costosLevanteCalculados, valorPollonaCOP } = computeCostosLevante(
     levanteSemanas,
     manejosCalculados,
-    costosLevanteManual.filter((c) => c.loteId === lote.id)
+    costosLevanteManual.filter((c) => c.loteId === lote.id),
+    gastosAsignadosPorSemana
   );
   const costosProduccionCalculados = computeCostosProduccion(
     produccionSemanas,
     costosProduccionManual.filter((c) => c.loteId === lote.id),
     valorPollonaCOP,
     avesEncasetadas,
-    costosParametros
+    costosParametros,
+    gastosAsignadosPorSemana
   );
   const ventasYBalance = computeVentasYBalance(
     produccionSemanas,
@@ -1478,10 +1540,14 @@ export function mergeSyncCollection<T extends SyncMeta>(
 
 // --- MÓDULO 10: Ventas por calidad, precios vigentes, inventario por calidad y cobros ---
 
-export function getFactorUnidadVenta(unidad: UnidadVentaHuevo): number {
+export function getFactorUnidadVenta(
+  unidad: UnidadVentaHuevo,
+  huevosPorPanal = 30
+): number {
+  const safePanal = Math.max(1, Math.round(huevosPorPanal || 30));
   switch (unidad) {
     case 'bandejas_30':
-      return 30;
+      return safePanal;
     case 'docenas':
       return 12;
     case 'huevos':
@@ -1490,16 +1556,21 @@ export function getFactorUnidadVenta(unidad: UnidadVentaHuevo): number {
   }
 }
 
-export function convertirUnidadAHuevos(cantidad: number, unidad: UnidadVentaHuevo): number {
+export function convertirUnidadAHuevos(
+  cantidad: number,
+  unidad: UnidadVentaHuevo,
+  huevosPorPanal = 30
+): number {
   const safe = Math.max(0, Number(cantidad) || 0);
-  return Math.round(safe * getFactorUnidadVenta(unidad));
+  return Math.round(safe * getFactorUnidadVenta(unidad, huevosPorPanal));
 }
 
 export function calcularLineaVenta(
   calidad: TipoSalidaHuevo,
   cantidad: number,
   unidad: UnidadVentaHuevo,
-  precioPorUnidadCOP: number
+  precioPorUnidadCOP: number,
+  huevosPorPanal = 30
 ): VentaHuevoDetalle {
   const safeQty = Math.max(0, Number(cantidad) || 0);
   const safePrice = Math.max(0, Number(precioPorUnidadCOP) || 0);
@@ -1507,7 +1578,7 @@ export function calcularLineaVenta(
     calidad,
     cantidad: safeQty,
     unidad,
-    cantidadHuevos: convertirUnidadAHuevos(safeQty, unidad),
+    cantidadHuevos: convertirUnidadAHuevos(safeQty, unidad, huevosPorPanal),
     precioPorUnidadCOP: safePrice,
     subtotalCOP: Math.round(safeQty * safePrice),
   };
@@ -1550,32 +1621,34 @@ export interface PrecioVigenteInfo {
 
 export function buildPreciosPorUnidades(
   precioIngresadoCOP: number,
-  unidad: UnidadVentaHuevo
+  unidad: UnidadVentaHuevo,
+  huevosPorPanal = 30
 ): {
   precioPorHuevoCOP: number;
   precioBandejaCOP: number;
   precioDocenaCOP: number;
 } {
+  const safePanal = Math.max(1, Math.round(huevosPorPanal || 30));
   const safe = Math.max(0, Math.round(Number(precioIngresadoCOP) || 0));
   if (unidad === 'bandejas_30') {
-    const porHuevo = Math.round(safe / 30);
+    const porHuevo = Math.round(safe / safePanal);
     return {
       precioPorHuevoCOP: porHuevo,
       precioBandejaCOP: safe,
-      precioDocenaCOP: Math.round((safe / 30) * 12),
+      precioDocenaCOP: Math.round((safe / safePanal) * 12),
     };
   }
   if (unidad === 'docenas') {
     const porHuevo = Math.round(safe / 12);
     return {
       precioPorHuevoCOP: porHuevo,
-      precioBandejaCOP: Math.round((safe / 12) * 30),
+      precioBandejaCOP: Math.round((safe / 12) * safePanal),
       precioDocenaCOP: safe,
     };
   }
   return {
     precioPorHuevoCOP: safe,
-    precioBandejaCOP: Math.round(safe * 30),
+    precioBandejaCOP: Math.round(safe * safePanal),
     precioDocenaCOP: Math.round(safe * 12),
   };
 }
@@ -1583,22 +1656,27 @@ export function buildPreciosPorUnidades(
 export function convertirPrecioEntreUnidades(
   precioActualCOP: number,
   unidadActual: UnidadVentaHuevo,
-  nuevaUnidad: UnidadVentaHuevo
+  nuevaUnidad: UnidadVentaHuevo,
+  huevosPorPanal = 30
 ): number {
   const safe = Math.max(0, Number(precioActualCOP) || 0);
   if (unidadActual === nuevaUnidad) return Math.round(safe);
-  const factorOrigen = getFactorUnidadVenta(unidadActual);
-  const factorDestino = getFactorUnidadVenta(nuevaUnidad);
+  const factorOrigen = getFactorUnidadVenta(unidadActual, huevosPorPanal);
+  const factorDestino = getFactorUnidadVenta(nuevaUnidad, huevosPorPanal);
   return Math.round((safe / factorOrigen) * factorDestino);
 }
 
 export function getPrecioPorUnidadDesdeVigente(
   vigente: Pick<PrecioVigenteInfo, 'precioPorHuevoCOP' | 'precioBandejaCOP' | 'precioDocenaCOP'>,
-  unidad: UnidadVentaHuevo
+  unidad: UnidadVentaHuevo,
+  huevosPorPanal = 30
 ): number {
+  const safePanal = Math.max(1, Math.round(huevosPorPanal || 30));
   switch (unidad) {
     case 'bandejas_30':
-      return vigente.precioBandejaCOP ?? Math.round(vigente.precioPorHuevoCOP * 30);
+      return safePanal === 30
+        ? vigente.precioBandejaCOP ?? Math.round(vigente.precioPorHuevoCOP * 30)
+        : Math.round(vigente.precioPorHuevoCOP * safePanal);
     case 'docenas':
       return vigente.precioDocenaCOP ?? Math.round(vigente.precioPorHuevoCOP * 12);
     case 'huevos':
@@ -1611,13 +1689,18 @@ export function getPrecioVigentePorCalidad(
   calidad: TipoSalidaHuevo,
   precios: PrecioCalidadHuevo[],
   fechaReferencia = todayISO(),
-  cliente?: ClienteHuevo | null
+  cliente?: ClienteHuevo | null,
+  huevosPorPanal = 30
 ): PrecioVigenteInfo {
+  const safePanal = Math.max(1, Math.round(huevosPorPanal || 30));
   const especial = cliente && !cliente.eliminadoEn ? cliente.preciosEspeciales?.[calidad] : undefined;
   if (especial && especial.precioPorHuevoCOP > 0) {
     return {
       precioPorHuevoCOP: especial.precioPorHuevoCOP,
-      precioBandejaCOP: especial.precioBandejaCOP ?? Math.round(especial.precioPorHuevoCOP * 30),
+      precioBandejaCOP:
+        safePanal === 30
+          ? especial.precioBandejaCOP ?? Math.round(especial.precioPorHuevoCOP * 30)
+          : Math.round(especial.precioPorHuevoCOP * safePanal),
       precioDocenaCOP: especial.precioDocenaCOP ?? Math.round(especial.precioPorHuevoCOP * 12),
       fechaVigencia: especial.fechaVigencia || especial.actualizadoEn.slice(0, 10),
       esPrecioCliente: true,
@@ -1637,7 +1720,10 @@ export function getPrecioVigentePorCalidad(
     const top = activos[0];
     return {
       precioPorHuevoCOP: top.precioPorHuevoCOP,
-      precioBandejaCOP: top.precioBandejaCOP ?? Math.round(top.precioPorHuevoCOP * 30),
+      precioBandejaCOP:
+        safePanal === 30
+          ? top.precioBandejaCOP ?? Math.round(top.precioPorHuevoCOP * 30)
+          : Math.round(top.precioPorHuevoCOP * safePanal),
       precioDocenaCOP: top.precioDocenaCOP ?? Math.round(top.precioPorHuevoCOP * 12),
       fechaVigencia: top.fechaVigencia,
       esPrecioCliente: false,
@@ -1648,7 +1734,7 @@ export function getPrecioVigentePorCalidad(
   const base = DEFAULT_PRECIOS_HUEVO_COP[calidad] ?? 0;
   return {
     precioPorHuevoCOP: base,
-    precioBandejaCOP: Math.round(base * 30),
+    precioBandejaCOP: Math.round(base * safePanal),
     precioDocenaCOP: Math.round(base * 12),
     fechaVigencia: null,
     esPrecioCliente: false,
@@ -2805,14 +2891,21 @@ export function buildCierreWhatsAppText(
     }
   }
 
-  if (bodegaManana && bodegaManana.totalEstimadoMananaHuevos > 0) {
+  if (bodegaManana && bodegaManana.totalDisponibleMananaHuevos > 0) {
     lines.push(
       '',
-      `*Disponible estimado para mañana (${formatDateCO(bodegaManana.fechaManana)}):*`,
-      `• En bodega: ${formatPanalesYHuevos(bodegaManana.totalEnBodegaHuevos, huevosPorPanal)}`,
+      `*Bodega para mañana (${formatDateCO(bodegaManana.fechaManana)}):*`,
+      `• En bodega hoy: ${formatPanalesYHuevos(bodegaManana.totalEnBodegaHuevos, huevosPorPanal)}`,
       `• Producción estimada: ${formatPanalesYHuevos(bodegaManana.totalEstimadoMananaHuevos, huevosPorPanal)}`,
-      `• Total estimado: ${formatPanalesYHuevos(bodegaManana.totalDisponibleMananaHuevos, huevosPorPanal)}`
+      `• *Total estimado:* ${formatPanalesYHuevos(bodegaManana.totalDisponibleMananaHuevos, huevosPorPanal)}`,
+      `*Bodega para mañana por calidad:*`
     );
+    for (const row of bodegaManana.porCalidad) {
+      if (row.totalMananaHuevos <= 0) continue;
+      lines.push(
+        `• ${row.label}: ${formatPanalesYHuevos(row.totalMananaHuevos, huevosPorPanal)} (${formatPanalesYHuevos(row.enBodegaHuevos, huevosPorPanal, 'panales', false)} bodega + ${formatPanalesYHuevos(row.estimadoMananaHuevos, huevosPorPanal, 'panales', false)} estimado)`
+      );
+    }
   }
 
   if (r.totalVendido === 0 && conSaldo.length === 0) {
@@ -2904,7 +2997,15 @@ export function computeFarmWeightedAvgCostCOP(
   costosProduccion: CostoProduccionSemana[],
   guiasCustom: GuiaGeneticaCustom[],
   inventarioConfig: InventarioConfig,
-  costosParametros: CostosParametros
+  costosParametros: CostosParametros,
+  concentradoData?: {
+    productos: ProductoConcentrado[];
+    movimientos: MovimientoConcentrado[];
+  },
+  gastosData?: {
+    gastosGenerales: GastoGeneral[];
+    categoriasConfig?: CategoriaGastoConfig[];
+  }
 ): number | null {
   let totalCostos = 0;
   let totalHuevos = 0;
@@ -2923,7 +3024,20 @@ export function computeFarmWeightedAvgCostCOP(
       [],
       guiasCustom,
       inventarioConfig,
-      costosParametros
+      costosParametros,
+      [],
+      [],
+      undefined,
+      concentradoData,
+      gastosData
+        ? {
+            gastosGenerales: gastosData.gastosGenerales,
+            categoriasConfig: gastosData.categoriasConfig,
+            lotes,
+            allLevanteRecords: registrosLevante,
+            allProduccionRecords: registrosProduccion,
+          }
+        : undefined
     );
     for (const cp of an.costosProduccionCalculados) {
       totalCostos += cp.costoTotalSemanaCOP;
@@ -2932,5 +3046,1124 @@ export function computeFarmWeightedAvgCostCOP(
   }
   return totalHuevos > 0 ? totalCostos / totalHuevos : null;
 }
+
+// --- MÓDULO 11: Bodega única de concentrado (separada de Bodega de huevo) ---
+
+export function getDefaultProductoConcentradoForLote(
+  lote: Lote,
+  diaVida: number,
+  productos: ProductoConcentrado[]
+): ProductoConcentrado | undefined {
+  const activos = productos.filter((p) => !p.eliminadoEn && p.activo);
+  const pool = activos.length > 0 ? activos : productos.filter((p) => !p.eliminadoEn);
+  if (pool.length === 0) return undefined;
+
+  const targetKg = getKgPorBulto(lote.presentacionAlimento);
+  const marcaLower = lote.marcaAlimento.trim().toLowerCase();
+  const isProd = diaVida >= 127;
+
+  const phaseScore = (p: ProductoConcentrado): number => {
+    let score = 0;
+    if (isProd) {
+      if (
+        p.fase === 'postura_1' ||
+        p.fase === 'postura_2' ||
+        p.fase === 'pico' ||
+        p.fase === 'prepostura' ||
+        p.fase.startsWith('postura_')
+      ) {
+        score += 4;
+      }
+    } else {
+      if (p.fase === 'levante' || p.fase === 'iniciador' || p.fase === 'preiniciador') {
+        score += 4;
+      }
+    }
+    if (marcaLower && p.marca.toLowerCase().includes(marcaLower)) score += 2;
+    if (p.kgPorBulto === targetKg) score += 1;
+    return score;
+  };
+
+  return [...pool].sort((a, b) => phaseScore(b) - phaseScore(a))[0];
+}
+
+export interface ConcentradoLedgerEntry {
+  id: string;
+  fecha: string;
+  productoId: string;
+  productoNombre: string;
+  kgPorBulto: number;
+  tipo: 'entrada' | 'consumo' | 'otra_salida' | 'ajuste';
+  deltaBultos: number;
+  deltaKg: number;
+  saldoDespuesBultos: number;
+  saldoDespuesKg: number;
+  loteId?: string;
+  loteNombre?: string;
+  proveedor?: string;
+  numeroFactura?: string;
+  precioPorBultoCOP?: number;
+  totalCOP?: number;
+  precioPendiente?: boolean;
+  formaPago?: string;
+  motivo?: string;
+  notas?: string;
+  sourceRecordId: string;
+}
+
+export interface ConcentradoProductoEstado {
+  producto: ProductoConcentrado;
+  saldoBultos: number;
+  saldoKg: number;
+  entradasBultos: number;
+  entradasKg: number;
+  consumoBultos: number;
+  consumoKg: number;
+  otrasSalidasBultos: number;
+  otrasSalidasKg: number;
+  ajustesBultos: number;
+  ajustesKg: number;
+  consumoDiarioPromedio7dKg: number;
+  diasAutonomia: number | null;
+  costoPromedioPonderadoKgCOP: number | null;
+  costoPromedioPonderadoBultoCOP: number | null;
+  alertaStockMinimo: boolean;
+  alertaPocosDias: boolean;
+  saldoNegativo: boolean;
+  saldoNegativoHistorico: boolean;
+  fechaPrimerNegativo: string | null;
+  comprasPrecioPendiente: number;
+}
+
+export interface ConcentradoBodegaEstado {
+  productos: ConcentradoProductoEstado[];
+  ledger: ConcentradoLedgerEntry[];
+  totalSaldoBultos: number;
+  totalSaldoKg: number;
+  consumoDiarioPromedio7dFarmKg: number;
+  diasAutonomiaFarm: number | null;
+  alertaStockMinimoCount: number;
+  alertaPocosDiasCount: number;
+  alertaFarmPocosDias: boolean;
+  comprasPrecioPendienteTotal: number;
+  productosNegativos: ConcentradoProductoEstado[];
+}
+
+interface RawConcentradoEvent {
+  id: string;
+  fecha: string;
+  creadoEn: string;
+  sortOrder: number; // 0: entrada, 1: consumo, 2: otra_salida, 3: ajuste
+  productoId: string;
+  tipo: 'entrada' | 'consumo' | 'otra_salida' | 'ajuste';
+  deltaKg: number;
+  deltaBultos: number;
+  loteId?: string;
+  loteNombre?: string;
+  proveedor?: string;
+  numeroFactura?: string;
+  precioPorBultoCOP?: number;
+  totalCOP?: number;
+  precioPendiente?: boolean;
+  formaPago?: string;
+  motivo?: string;
+  notas?: string;
+  sourceRecordId: string;
+}
+
+export function computeConcentradoEstado(
+  productos: ProductoConcentrado[],
+  movimientosConcentrado: MovimientoConcentrado[],
+  registrosLevante: RegistroDiarioLevante[],
+  registrosProduccion: RegistroDiarioProduccion[],
+  lotes: Lote[],
+  fechaHasta = '9999-12-31'
+): ConcentradoBodegaEstado {
+  const activeProducts = productos.filter((p) => !p.eliminadoEn);
+  const prodById = new Map(activeProducts.map((p) => [p.id, p]));
+  const loteById = new Map(lotes.filter((l) => !l.eliminadoEn).map((l) => [l.id, l]));
+
+  const events: RawConcentradoEvent[] = [];
+
+  for (const m of movimientosConcentrado) {
+    if (m.eliminadoEn || m.fecha > fechaHasta) continue;
+    const prod = prodById.get(m.productoId);
+    const kgPorBulto = prod?.kgPorBulto || 40;
+    const sign = m.tipo === 'otra_salida' ? -1 : 1;
+    const deltaKg =
+      m.tipo === 'ajuste'
+        ? m.cantidadKg
+        : sign * Math.abs(m.cantidadKg || m.cantidadBultos * kgPorBulto);
+    const deltaBultos = kgPorBulto > 0 ? deltaKg / kgPorBulto : m.cantidadBultos * sign;
+    events.push({
+      id: `mov-${m.id}`,
+      fecha: m.fecha,
+      creadoEn: m.creadoEn,
+      sortOrder: m.tipo === 'entrada' ? 0 : m.tipo === 'otra_salida' ? 2 : 3,
+      productoId: m.productoId,
+      tipo: m.tipo,
+      deltaKg,
+      deltaBultos,
+      proveedor: m.proveedor,
+      numeroFactura: m.numeroFactura,
+      precioPorBultoCOP: m.precioPorBultoCOP,
+      totalCOP: m.totalCOP,
+      precioPendiente: m.precioPendiente,
+      formaPago: m.formaPago,
+      motivo: m.motivo,
+      notas: m.notas,
+      sourceRecordId: m.id,
+    });
+  }
+
+  const pushConsumoEvent = (
+    rec: RegistroDiarioLevante | RegistroDiarioProduccion,
+    etapa: 'Levante' | 'Producción'
+  ) => {
+    if (rec.eliminadoEn || rec.fecha > fechaHasta || rec.consumoCantidad <= 0) return;
+    const lote = loteById.get(rec.loteId);
+    if (!lote) return;
+    const diaVida = getDiaVida(lote.fechaNacimiento, rec.fecha);
+    const targetProd =
+      (rec.productoConcentradoId ? prodById.get(rec.productoConcentradoId) : undefined) ??
+      getDefaultProductoConcentradoForLote(lote, diaVida, activeProducts);
+    if (!targetProd) return;
+    const kgPorBulto = targetProd.kgPorBulto > 0 ? targetProd.kgPorBulto : getKgPorBulto(lote.presentacionAlimento);
+    const consumoKg =
+      rec.consumoModo === 'kg' ? rec.consumoCantidad : rec.consumoCantidad * kgPorBulto;
+    if (consumoKg <= 0) return;
+    events.push({
+      id: `con-${etapa}-${rec.id}`,
+      fecha: rec.fecha,
+      creadoEn: rec.creadoEn,
+      sortOrder: 1,
+      productoId: targetProd.id,
+      tipo: 'consumo',
+      deltaKg: -consumoKg,
+      deltaBultos: kgPorBulto > 0 ? -consumoKg / kgPorBulto : 0,
+      loteId: lote.id,
+      loteNombre: lote.numeroLote,
+      motivo: `Consumo ${etapa}`,
+      notas: rec.observaciones,
+      sourceRecordId: rec.id,
+    });
+  };
+
+  for (const r of registrosLevante) pushConsumoEvent(r, 'Levante');
+  for (const r of registrosProduccion) pushConsumoEvent(r, 'Producción');
+
+  events.sort((a, b) => {
+    if (a.fecha !== b.fecha) return a.fecha.localeCompare(b.fecha);
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    if (a.creadoEn !== b.creadoEn) return a.creadoEn.localeCompare(b.creadoEn);
+    return a.id.localeCompare(b.id);
+  });
+
+  const runningKgByProd = new Map<string, number>();
+  const ledger: ConcentradoLedgerEntry[] = [];
+
+  for (const ev of events) {
+    const prod = prodById.get(ev.productoId);
+    const kgPorBulto = prod?.kgPorBulto || 40;
+    const nextKg = (runningKgByProd.get(ev.productoId) ?? 0) + ev.deltaKg;
+    runningKgByProd.set(ev.productoId, nextKg);
+
+    ledger.push({
+      id: ev.id,
+      fecha: ev.fecha,
+      productoId: ev.productoId,
+      productoNombre: prod ? `${prod.nombre} (${FASE_CONCENTRADO_LABELS[prod.fase]})` : 'Producto eliminado',
+      kgPorBulto,
+      tipo: ev.tipo,
+      deltaBultos: ev.deltaBultos,
+      deltaKg: ev.deltaKg,
+      saldoDespuesBultos: kgPorBulto > 0 ? nextKg / kgPorBulto : 0,
+      saldoDespuesKg: nextKg,
+      loteId: ev.loteId,
+      loteNombre: ev.loteNombre,
+      proveedor: ev.proveedor,
+      numeroFactura: ev.numeroFactura,
+      precioPorBultoCOP: ev.precioPorBultoCOP,
+      totalCOP: ev.totalCOP,
+      precioPendiente: ev.precioPendiente,
+      formaPago: ev.formaPago,
+      motivo: ev.motivo,
+      notas: ev.notas,
+      sourceRecordId: ev.sourceRecordId,
+    });
+  }
+
+  // Ventana de los últimos 7 días de consumo real de todos los lotes
+  const consumoDates = Array.from(
+    new Set(ledger.filter((e) => e.tipo === 'consumo').map((e) => e.fecha))
+  ).sort();
+  const latestConsumoDate = consumoDates.length > 0 ? consumoDates[consumoDates.length - 1] : null;
+  const window7Start = latestConsumoDate ? addDaysISO(latestConsumoDate, -6) : null;
+
+  const productosEstado: ConcentradoProductoEstado[] = activeProducts.map((p) => {
+    const prodEntries = ledger.filter((e) => e.productoId === p.id);
+    let entradasKg = 0;
+    let consumoKg = 0;
+    let otrasSalidasKg = 0;
+    let ajustesKg = 0;
+    let saldoNegativoHistorico = false;
+    let fechaPrimerNegativo: string | null = null;
+    let consumo7dSumKg = 0;
+    const diasConConsumo7d = new Set<string>();
+
+    for (const e of prodEntries) {
+      if (e.tipo === 'entrada') entradasKg += e.deltaKg;
+      else if (e.tipo === 'consumo') {
+        consumoKg += Math.abs(e.deltaKg);
+        if (window7Start && e.fecha >= window7Start) {
+          consumo7dSumKg += Math.abs(e.deltaKg);
+          diasConConsumo7d.add(e.fecha);
+        }
+      } else if (e.tipo === 'otra_salida') otrasSalidasKg += Math.abs(e.deltaKg);
+      else if (e.tipo === 'ajuste') ajustesKg += e.deltaKg;
+
+      if (e.saldoDespuesKg < -0.001 && !saldoNegativoHistorico) {
+        saldoNegativoHistorico = true;
+        fechaPrimerNegativo = e.fecha;
+      }
+    }
+
+    const saldoKg = entradasKg - consumoKg - otrasSalidasKg + ajustesKg;
+    const saldoBultos = p.kgPorBulto > 0 ? saldoKg / p.kgPorBulto : 0;
+
+    const pricedEntradas = movimientosConcentrado.filter(
+      (m) =>
+        !m.eliminadoEn &&
+        m.productoId === p.id &&
+        m.tipo === 'entrada' &&
+        !m.precioPendiente &&
+        m.totalCOP > 0 &&
+        m.cantidadKg > 0 &&
+        m.fecha <= fechaHasta
+    );
+    const totalPricedCOP = pricedEntradas.reduce((a, m) => a + m.totalCOP, 0);
+    const totalPricedKg = pricedEntradas.reduce((a, m) => a + m.cantidadKg, 0);
+    const costoPromedioPonderadoKgCOP = totalPricedKg > 0 ? totalPricedCOP / totalPricedKg : null;
+    const costoPromedioPonderadoBultoCOP =
+      costoPromedioPonderadoKgCOP !== null ? costoPromedioPonderadoKgCOP * p.kgPorBulto : null;
+
+    const comprasPrecioPendiente = movimientosConcentrado.filter(
+      (m) =>
+        !m.eliminadoEn &&
+        m.productoId === p.id &&
+        m.tipo === 'entrada' &&
+        m.precioPendiente &&
+        m.fecha <= fechaHasta
+    ).length;
+
+    const daysDivisor = Math.max(1, diasConConsumo7d.size);
+    const consumoDiarioPromedio7dKg =
+      consumo7dSumKg > 0 ? consumo7dSumKg / daysDivisor : 0;
+    const diasAutonomia =
+      consumoDiarioPromedio7dKg > 0 && saldoKg > 0
+        ? saldoKg / consumoDiarioPromedio7dKg
+        : saldoKg <= 0 && consumoDiarioPromedio7dKg > 0
+        ? 0
+        : null;
+
+    const alertaStockMinimo = p.stockMinimoBultos > 0 && saldoBultos <= p.stockMinimoBultos;
+    const alertaPocosDias = diasAutonomia !== null && diasAutonomia < 3;
+
+    return {
+      producto: p,
+      saldoBultos,
+      saldoKg,
+      entradasBultos: p.kgPorBulto > 0 ? entradasKg / p.kgPorBulto : 0,
+      entradasKg,
+      consumoBultos: p.kgPorBulto > 0 ? consumoKg / p.kgPorBulto : 0,
+      consumoKg,
+      otrasSalidasBultos: p.kgPorBulto > 0 ? otrasSalidasKg / p.kgPorBulto : 0,
+      otrasSalidasKg,
+      ajustesBultos: p.kgPorBulto > 0 ? ajustesKg / p.kgPorBulto : 0,
+      ajustesKg,
+      consumoDiarioPromedio7dKg,
+      diasAutonomia,
+      costoPromedioPonderadoKgCOP,
+      costoPromedioPonderadoBultoCOP,
+      alertaStockMinimo,
+      alertaPocosDias,
+      saldoNegativo: saldoKg < -0.001,
+      saldoNegativoHistorico,
+      fechaPrimerNegativo,
+      comprasPrecioPendiente,
+    };
+  });
+
+  const totalSaldoBultos = productosEstado.reduce((a, p) => a + p.saldoBultos, 0);
+  const totalSaldoKg = productosEstado.reduce((a, p) => a + p.saldoKg, 0);
+
+  const farmConsumoDays7d = new Set<string>();
+  let farm7dKg = 0;
+  if (window7Start) {
+    for (const e of ledger) {
+      if (e.tipo === 'consumo' && e.fecha >= window7Start) {
+        farm7dKg += Math.abs(e.deltaKg);
+        farmConsumoDays7d.add(e.fecha);
+      }
+    }
+  }
+  const farmDaysDiv = Math.max(1, farmConsumoDays7d.size);
+  const consumoDiarioPromedio7dFarmKg = farm7dKg > 0 ? farm7dKg / farmDaysDiv : 0;
+  const diasAutonomiaFarm =
+    consumoDiarioPromedio7dFarmKg > 0 && totalSaldoKg > 0
+      ? totalSaldoKg / consumoDiarioPromedio7dFarmKg
+      : totalSaldoKg <= 0 && consumoDiarioPromedio7dFarmKg > 0
+      ? 0
+      : null;
+
+  return {
+    productos: productosEstado,
+    ledger,
+    totalSaldoBultos,
+    totalSaldoKg,
+    consumoDiarioPromedio7dFarmKg,
+    diasAutonomiaFarm,
+    alertaStockMinimoCount: productosEstado.filter((p) => p.alertaStockMinimo).length,
+    alertaPocosDiasCount: productosEstado.filter((p) => p.alertaPocosDias).length,
+    alertaFarmPocosDias:
+      (diasAutonomiaFarm !== null && diasAutonomiaFarm < 3) ||
+      productosEstado.some((p) => p.alertaPocosDias),
+    comprasPrecioPendienteTotal: productosEstado.reduce(
+      (a, p) => a + p.comprasPrecioPendiente,
+      0
+    ),
+    productosNegativos: productosEstado.filter((p) => p.saldoNegativo || p.saldoNegativoHistorico),
+  };
+}
+
+export interface ValidacionConsumoConcentradoResult {
+  ok: boolean;
+  productoId: string | null;
+  productoNombre: string;
+  disponibleKg: number;
+  disponibleBultos: number;
+  solicitadoKg: number;
+  solicitadoBultos: number;
+  fechaConflicto: string | null;
+  message: string | null;
+}
+
+/**
+ * Regla obligatoria: nunca permite guardar consumo diario ni otras salidas si el saldo acumulado
+ * por producto queda negativo en esa fecha o en cualquier día posterior.
+ */
+export function validateSalidaConcentrado(params: {
+  productoId?: string;
+  fecha: string;
+  nuevoConsumoKg: number;
+  editingConsumoRecordId?: string;
+  editingMovimientoId?: string;
+  productos: ProductoConcentrado[];
+  movimientosConcentrado: MovimientoConcentrado[];
+  registrosLevante: RegistroDiarioLevante[];
+  registrosProduccion: RegistroDiarioProduccion[];
+  lotes: Lote[];
+}): ValidacionConsumoConcentradoResult {
+  const {
+    productoId,
+    fecha,
+    nuevoConsumoKg,
+    editingConsumoRecordId,
+    editingMovimientoId,
+    productos,
+    movimientosConcentrado,
+    registrosLevante,
+    registrosProduccion,
+    lotes,
+  } = params;
+
+  if (nuevoConsumoKg <= 0) {
+    return {
+      ok: true,
+      productoId: productoId ?? null,
+      productoNombre: '',
+      disponibleKg: 0,
+      disponibleBultos: 0,
+      solicitadoKg: 0,
+      solicitadoBultos: 0,
+      fechaConflicto: null,
+      message: null,
+    };
+  }
+
+  const activeProducts = productos.filter((p) => !p.eliminadoEn);
+  const targetProd = productoId
+    ? activeProducts.find((p) => p.id === productoId)
+    : activeProducts[0];
+  const kgPorBulto = targetProd?.kgPorBulto && targetProd.kgPorBulto > 0 ? targetProd.kgPorBulto : 40;
+  const solicitadoBultos = nuevoConsumoKg / kgPorBulto;
+
+  if (!targetProd) {
+    return {
+      ok: false,
+      productoId: null,
+      productoNombre: 'Concentrado',
+      disponibleKg: 0,
+      disponibleBultos: 0,
+      solicitadoKg: nuevoConsumoKg,
+      solicitadoBultos,
+      fechaConflicto: fecha,
+      message: `No hay suficiente concentrado en bodega. Hay 0 bultos y estás registrando ${formatNumber(
+        solicitadoBultos,
+        1
+      )}. Registra primero la entrada de concentrado`,
+    };
+  }
+
+  // Filtramos el registro que se está editando para medir el saldo real disponible sin él
+  const filteredMovs = editingMovimientoId
+    ? movimientosConcentrado.filter((m) => m.id !== editingMovimientoId)
+    : movimientosConcentrado;
+  const filteredLev = editingConsumoRecordId
+    ? registrosLevante.filter((r) => r.id !== editingConsumoRecordId)
+    : registrosLevante;
+  const filteredProd = editingConsumoRecordId
+    ? registrosProduccion.filter((r) => r.id !== editingConsumoRecordId)
+    : registrosProduccion;
+
+  const baseEstado = computeConcentradoEstado(
+    productos,
+    filteredMovs,
+    filteredLev,
+    filteredProd,
+    lotes,
+    '9999-12-31'
+  );
+
+  const prodLedger = baseEstado.ledger.filter((e) => e.productoId === targetProd.id);
+
+  const insertOrder = editingMovimientoId ? 2 : 1;
+
+  // Saldo justo antes de este movimiento y mínimo futuro después de este punto
+  let saldoAntesDeSalidaEnFechaKg = 0;
+  let runningWithoutThis = 0;
+  let minFutureSaldoWithoutThis = Infinity;
+  for (const e of prodLedger) {
+    const eOrder =
+      e.tipo === 'entrada' ? 0 : e.tipo === 'consumo' ? 1 : e.tipo === 'otra_salida' ? 2 : 3;
+    const isBeforeOrSameSlot =
+      e.fecha < fecha || (e.fecha === fecha && eOrder <= insertOrder);
+    runningWithoutThis += e.deltaKg;
+    if (isBeforeOrSameSlot) {
+      saldoAntesDeSalidaEnFechaKg = runningWithoutThis;
+    } else {
+      if (runningWithoutThis < minFutureSaldoWithoutThis) {
+        minFutureSaldoWithoutThis = runningWithoutThis;
+      }
+    }
+  }
+
+  // Simular agregando el nuevo consumo en `fecha` y revisar día por día desde `fecha` en adelante
+  const simulatedEvents: { fecha: string; sortOrder: number; deltaKg: number }[] = prodLedger.map(
+    (e) => ({
+      fecha: e.fecha,
+      sortOrder: e.tipo === 'entrada' ? 0 : e.tipo === 'consumo' ? 1 : e.tipo === 'otra_salida' ? 2 : 3,
+      deltaKg: e.deltaKg,
+    })
+  );
+  simulatedEvents.push({
+    fecha,
+    sortOrder: insertOrder,
+    deltaKg: -nuevoConsumoKg,
+  });
+  simulatedEvents.sort((a, b) =>
+    a.fecha !== b.fecha ? a.fecha.localeCompare(b.fecha) : a.sortOrder - b.sortOrder
+  );
+
+  let running = 0;
+  let fechaConflicto: string | null = null;
+  for (const ev of simulatedEvents) {
+    running += ev.deltaKg;
+    const isAtOrAfter =
+      ev.fecha > fecha || (ev.fecha === fecha && ev.sortOrder >= insertOrder);
+    if (isAtOrAfter && running < -0.001) {
+      fechaConflicto = ev.fecha;
+      break;
+    }
+  }
+
+  if (fechaConflicto) {
+    const capKg = Math.max(
+      0,
+      Math.min(
+        saldoAntesDeSalidaEnFechaKg,
+        minFutureSaldoWithoutThis === Infinity
+          ? saldoAntesDeSalidaEnFechaKg
+          : minFutureSaldoWithoutThis
+      )
+    );
+    const capBultos = kgPorBulto > 0 ? capKg / kgPorBulto : 0;
+    return {
+      ok: false,
+      productoId: targetProd.id,
+      productoNombre: targetProd.nombre,
+      disponibleKg: capKg,
+      disponibleBultos: capBultos,
+      solicitadoKg: nuevoConsumoKg,
+      solicitadoBultos,
+      fechaConflicto,
+      message: `No hay suficiente concentrado en bodega. Hay ${formatNumber(
+        capBultos,
+        1
+      )} bultos y estás registrando ${formatNumber(
+        solicitadoBultos,
+        1
+      )}. Registra primero la entrada de concentrado`,
+    };
+  }
+
+  return {
+    ok: true,
+    productoId: targetProd.id,
+    productoNombre: targetProd.nombre,
+    disponibleKg: Math.max(0, saldoAntesDeSalidaEnFechaKg),
+    disponibleBultos: kgPorBulto > 0 ? Math.max(0, saldoAntesDeSalidaEnFechaKg / kgPorBulto) : 0,
+    solicitadoKg: nuevoConsumoKg,
+    solicitadoBultos,
+    fechaConflicto: null,
+    message: null,
+  };
+}
+
+export interface ConcentradoMigrationResult {
+  productos: ProductoConcentrado[];
+  movimientos: MovimientoConcentrado[];
+  loteToDefaultProductoId: Record<string, string>;
+  preTotalKg: number;
+  postTotalKg: number;
+  diferenciaKg: number;
+  parityOk: boolean;
+}
+
+/**
+ * Migra entradas y traslados de alimento existentes en registros diarios e inventarios legacy
+ * hacia la Bodega única de concentrado sin duplicar ni perder datos.
+ */
+export function buildMigratedConcentradoData(params: {
+  granjaId: string;
+  dispositivoId: string;
+  autor: string;
+  lotes: Lote[];
+  registrosLevante: RegistroDiarioLevante[];
+  registrosProduccion: RegistroDiarioProduccion[];
+  movimientosInventario: MovimientoInventario[];
+  existingProductos?: ProductoConcentrado[];
+}): ConcentradoMigrationResult {
+  const {
+    granjaId,
+    dispositivoId,
+    autor,
+    lotes,
+    registrosLevante,
+    registrosProduccion,
+    movimientosInventario,
+    existingProductos = [],
+  } = params;
+
+  const activeLotes = lotes.filter((l) => !l.eliminadoEn);
+  const productos: ProductoConcentrado[] = existingProductos.filter((p) => !p.eliminadoEn);
+  const byKey = new Map<string, ProductoConcentrado>();
+  for (const p of productos) {
+    byKey.set(`${p.marca.trim().toLowerCase()}::${p.kgPorBulto}`, p);
+  }
+
+  const nowISO = new Date().toISOString();
+  let seq = 0;
+  const makeHlc = () => {
+    seq += 1;
+    return `${String(Date.now() + seq).padStart(13, '0')}-${String(seq).padStart(4, '0')}-${dispositivoId}`;
+  };
+
+  const loteToDefaultProductoId: Record<string, string> = {};
+
+  for (const lote of activeLotes) {
+    const marca = lote.marcaAlimento.trim() || 'Concentrado Granja';
+    const kgPorBulto = getKgPorBulto(lote.presentacionAlimento);
+    const key = `${marca.toLowerCase()}::${kgPorBulto}`;
+    let prod = byKey.get(key);
+    if (!prod) {
+      const hasProd = registrosProduccion.some((r) => !r.eliminadoEn && r.loteId === lote.id);
+      prod = {
+        id: crypto.randomUUID(),
+        granjaId,
+        dispositivoId,
+        creadoEn: nowISO,
+        actualizadoEn: makeHlc(),
+        eliminadoEn: null,
+        autor,
+        nombre: marca,
+        fase: hasProd ? 'postura_1' : 'levante',
+        marca,
+        kgPorBulto,
+        stockMinimoBultos: 15,
+        activo: true,
+      };
+      productos.push(prod);
+      byKey.set(key, prod);
+    }
+    loteToDefaultProductoId[lote.id] = prod.id;
+  }
+
+  if (productos.length === 0) {
+    const fallbackProd: ProductoConcentrado = {
+      id: crypto.randomUUID(),
+      granjaId,
+      dispositivoId,
+      creadoEn: nowISO,
+      actualizadoEn: makeHlc(),
+      eliminadoEn: null,
+      autor,
+      nombre: 'Concentrado Ponedoras 40 kg',
+      fase: 'postura_1',
+      marca: 'Estándar',
+      kgPorBulto: 40,
+      stockMinimoBultos: 15,
+      activo: true,
+    };
+    productos.push(fallbackProd);
+  }
+
+  const movimientos: MovimientoConcentrado[] = [];
+  const mirroredEntradaKeys = new Set<string>();
+  let preTotalKg = 0;
+
+  const processDaily = (
+    rec: RegistroDiarioLevante | RegistroDiarioProduccion,
+    etapa: 'Levante' | 'Producción'
+  ) => {
+    if (rec.eliminadoEn) return;
+    const lote = activeLotes.find((l) => l.id === rec.loteId);
+    if (!lote) return;
+    const prodId = rec.productoConcentradoId ?? loteToDefaultProductoId[lote.id] ?? productos[0].id;
+    const prod = productos.find((p) => p.id === prodId) ?? productos[0];
+    const kgPorBulto = prod.kgPorBulto || getKgPorBulto(lote.presentacionAlimento);
+
+    if (rec.bultosEntran > 0) {
+      const entradaKg = rec.bultosEntran * kgPorBulto;
+      preTotalKg += entradaKg;
+      mirroredEntradaKeys.add(`${rec.loteId}::${rec.fecha}::${rec.bultosEntran}`);
+      const precio = rec.valorPorBulto > 0 ? rec.valorPorBulto : 0;
+      movimientos.push({
+        id: crypto.randomUUID(),
+        granjaId,
+        dispositivoId,
+        creadoEn: rec.creadoEn || nowISO,
+        actualizadoEn: makeHlc(),
+        eliminadoEn: null,
+        autor: rec.autor || autor,
+        fecha: rec.fecha,
+        productoId: prod.id,
+        tipo: 'entrada',
+        cantidadBultos: rec.bultosEntran,
+        cantidadKg: entradaKg,
+        proveedor: prod.marca,
+        numeroFactura: rec.documentoEntradaAlimento || '',
+        precioPorBultoCOP: precio,
+        totalCOP: Math.round(rec.bultosEntran * precio),
+        precioPendiente: precio <= 0,
+        formaPago: 'efectivo',
+        notas: `Migrado desde ${etapa} (${lote.numeroLote})`,
+        origenLegacyKey: `daily-in-${rec.id}`,
+      });
+    }
+
+    const consumoKg =
+      rec.consumoModo === 'kg' ? rec.consumoCantidad : rec.consumoCantidad * kgPorBulto;
+    preTotalKg -= consumoKg;
+
+    if (rec.bultosTrasladados > 0) {
+      const trasKg = rec.bultosTrasladados * kgPorBulto;
+      preTotalKg -= trasKg;
+      movimientos.push({
+        id: crypto.randomUUID(),
+        granjaId,
+        dispositivoId,
+        creadoEn: rec.creadoEn || nowISO,
+        actualizadoEn: makeHlc(),
+        eliminadoEn: null,
+        autor: rec.autor || autor,
+        fecha: rec.fecha,
+        productoId: prod.id,
+        tipo: 'otra_salida',
+        cantidadBultos: rec.bultosTrasladados,
+        cantidadKg: trasKg,
+        proveedor: '',
+        numeroFactura: '',
+        precioPorBultoCOP: 0,
+        totalCOP: 0,
+        precioPendiente: false,
+        formaPago: 'efectivo',
+        motivo: 'traslado_granja',
+        notas: `Traslado migrado desde ${etapa} (${lote.numeroLote})`,
+        origenLegacyKey: `daily-tr-${rec.id}`,
+      });
+    }
+  };
+
+  for (const r of registrosLevante) processDaily(r, 'Levante');
+  for (const r of registrosProduccion) processDaily(r, 'Producción');
+
+  // Revisar movimientosInventario ('alimento_sacos') que no estén ya espejados en bultosEntran
+  for (const m of movimientosInventario) {
+    if (m.eliminadoEn || m.categoria !== 'alimento_sacos' || m.cantidad <= 0) continue;
+    const mirrorKey = `${m.loteId}::${m.fecha}::${m.cantidad}`;
+    if (m.tipoMovimiento === 'entrada' && mirroredEntradaKeys.has(mirrorKey)) {
+      continue;
+    }
+    const prodId = loteToDefaultProductoId[m.loteId] ?? productos[0].id;
+    const prod = productos.find((p) => p.id === prodId) ?? productos[0];
+    const kg = m.cantidad * prod.kgPorBulto;
+
+    if (m.tipoMovimiento === 'salida') {
+      preTotalKg -= kg;
+      movimientos.push({
+        id: crypto.randomUUID(),
+        granjaId,
+        dispositivoId,
+        creadoEn: m.creadoEn || nowISO,
+        actualizadoEn: makeHlc(),
+        eliminadoEn: null,
+        autor: m.autor || autor,
+        fecha: m.fecha,
+        productoId: prod.id,
+        tipo: 'otra_salida',
+        cantidadBultos: m.cantidad,
+        cantidadKg: kg,
+        proveedor: '',
+        numeroFactura: m.numeroDocumento || '',
+        precioPorBultoCOP: 0,
+        totalCOP: 0,
+        precioPendiente: false,
+        formaPago: 'efectivo',
+        motivo: 'otro',
+        notas: m.observaciones || 'Salida migrada de inventario',
+        origenLegacyKey: `inv-${m.id}`,
+      });
+    } else {
+      preTotalKg += kg;
+      movimientos.push({
+        id: crypto.randomUUID(),
+        granjaId,
+        dispositivoId,
+        creadoEn: m.creadoEn || nowISO,
+        actualizadoEn: makeHlc(),
+        eliminadoEn: null,
+        autor: m.autor || autor,
+        fecha: m.fecha,
+        productoId: prod.id,
+        tipo: 'entrada',
+        cantidadBultos: m.cantidad,
+        cantidadKg: kg,
+        proveedor: prod.marca,
+        numeroFactura: m.numeroDocumento || '',
+        precioPorBultoCOP: 0,
+        totalCOP: 0,
+        precioPendiente: true,
+        formaPago: 'efectivo',
+        notas: m.observaciones || 'Entrada migrada de inventario',
+        origenLegacyKey: `inv-${m.id}`,
+      });
+    }
+  }
+
+  // Vincular productoConcentradoId sobre copia para evaluar paridad exacta
+  const levTagged = registrosLevante.map((r) => ({
+    ...r,
+    productoConcentradoId: r.productoConcentradoId ?? loteToDefaultProductoId[r.loteId] ?? productos[0].id,
+  }));
+  const prodTagged = registrosProduccion.map((r) => ({
+    ...r,
+    productoConcentradoId: r.productoConcentradoId ?? loteToDefaultProductoId[r.loteId] ?? productos[0].id,
+  }));
+
+  const postEstado = computeConcentradoEstado(
+    productos,
+    movimientos,
+    levTagged,
+    prodTagged,
+    lotes,
+    '9999-12-31'
+  );
+  const postTotalKg = postEstado.totalSaldoKg;
+  const diferenciaKg = postTotalKg - preTotalKg;
+
+  return {
+    productos,
+    movimientos,
+    loteToDefaultProductoId,
+    preTotalKg,
+    postTotalKg,
+    diferenciaKg,
+    parityOk: Math.abs(diferenciaKg) < 0.01,
+  };
+}
+
+// --- MÓDULO 12: Gastos generales y reparto por aves vivas ---
+
+export const CONCENTRADO_KEYWORDS_ALERTA = [
+  'concentrado',
+  'bulto',
+  'bultos',
+  'purina',
+  'italcol',
+  'solla',
+  'contegral',
+  'finca',
+  'ponedora',
+  'prepostura',
+  'iniciador',
+  'preiniciador',
+];
+
+export function detectaPalabraConcentrado(texto: string): boolean {
+  const norm = texto.toLowerCase();
+  return CONCENTRADO_KEYWORDS_ALERTA.some((kw) => norm.includes(kw));
+}
+
+export function getSaldoAvesEnFecha(
+  lote: Lote,
+  fecha: string,
+  levanteRecords: RegistroDiarioLevante[],
+  produccionRecords: RegistroDiarioProduccion[]
+): number {
+  if (fecha < lote.fechaNacimiento) return 0;
+  let saldo = lote.pollitasRecibidas;
+  const lev = levanteRecords
+    .filter((r) => !r.eliminadoEn && r.loteId === lote.id && r.fecha <= fecha)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  for (const r of lev) {
+    saldo = Math.max(0, saldo - r.mortalidad - r.seleccion - r.avesVendidasTrasladadas);
+  }
+  if (lote.avesEncasetadasManual !== null && lote.avesEncasetadasManual !== undefined && lote.avesEncasetadasManual > 0) {
+    const dia = getDiaVida(lote.fechaNacimiento, fecha);
+    if (dia >= 127) saldo = lote.avesEncasetadasManual;
+  }
+  const prod = produccionRecords
+    .filter((r) => !r.eliminadoEn && r.loteId === lote.id && r.fecha <= fecha)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  for (const r of prod) {
+    saldo = Math.max(0, saldo - r.mortalidad - r.seleccion - r.avesVendidasTrasladadas - r.descarteCantidad);
+  }
+  return saldo;
+}
+
+export interface GastoRepartoLote {
+  loteId: string;
+  numeroLote: string;
+  valorAsignadoCOP: number;
+  porcentaje: number;
+  avesVivasFecha: number;
+}
+
+export function computeRepartoGastoPorLote(
+  gasto: GastoGeneral,
+  lotes: Lote[],
+  levanteRecords: RegistroDiarioLevante[],
+  produccionRecords: RegistroDiarioProduccion[]
+): GastoRepartoLote[] {
+  const activos = lotes.filter((l) => !l.eliminadoEn);
+  if (activos.length === 0 || gasto.valorCOP <= 0) return [];
+
+  const esTodaGranja =
+    gasto.loteIds.length === 0 || gasto.loteIds.includes('GRANJA');
+
+  let seleccionados = esTodaGranja
+    ? activos.filter((l) => l.fechaNacimiento <= gasto.fecha)
+    : activos.filter((l) => gasto.loteIds.includes(l.id));
+
+  if (seleccionados.length === 0 && esTodaGranja) {
+    seleccionados = activos;
+  }
+  if (seleccionados.length === 0) return [];
+
+  const avesList = seleccionados.map((l) => ({
+    lote: l,
+    aves: getSaldoAvesEnFecha(l, gasto.fecha, levanteRecords, produccionRecords),
+  }));
+  const sumAves = avesList.reduce((a, x) => a + x.aves, 0);
+
+  return avesList.map((item) => {
+    const ratio = sumAves > 0 ? item.aves / sumAves : 1 / avesList.length;
+    return {
+      loteId: item.lote.id,
+      numeroLote: item.lote.numeroLote,
+      valorAsignadoCOP: gasto.valorCOP * ratio,
+      porcentaje: ratio * 100,
+      avesVivasFecha: item.aves,
+    };
+  });
+}
+
+export function computeGastosAsignadosALotePorSemana(
+  lote: Lote,
+  gastosGenerales: GastoGeneral[],
+  categoriasConfig: CategoriaGastoConfig[],
+  lotes: Lote[],
+  levanteRecords: RegistroDiarioLevante[],
+  produccionRecords: RegistroDiarioProduccion[]
+): Map<number, Partial<Record<RubroProduccionKey, number>>> {
+  const byWeek = new Map<number, Partial<Record<RubroProduccionKey, number>>>();
+  const catById = new Map(categoriasConfig.map((c) => [c.id, c]));
+
+  for (const g of gastosGenerales) {
+    if (g.eliminadoEn || g.valorCOP <= 0) continue;
+    const reparto = computeRepartoGastoPorLote(g, lotes, levanteRecords, produccionRecords);
+    const mine = reparto.find((r) => r.loteId === lote.id);
+    if (!mine || mine.valorAsignadoCOP <= 0) continue;
+
+    const sem = Math.max(1, getSemanaVida(getDiaVida(lote.fechaNacimiento, g.fecha)));
+    const cat = catById.get(g.categoriaId);
+    const rubro: RubroProduccionKey = cat?.rubroEquivalente ?? 'diversos';
+
+    const cur = byWeek.get(sem) ?? {};
+    cur[rubro] = (cur[rubro] ?? 0) + mine.valorAsignadoCOP;
+    byWeek.set(sem, cur);
+  }
+
+  return byWeek;
+}
+
+export function getNextFechaRecurrente(
+  fechaBase: string,
+  frecuencia: FrecuenciaGastoRecurrente
+): string {
+  if (frecuencia === 'semanal') return addDaysISO(fechaBase, 7);
+  if (frecuencia === 'quincenal') return addDaysISO(fechaBase, 15);
+  // mensual conservando el día si existe en el mes destino
+  const [y, m, d] = fechaBase.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m, 1)); // m es el mes siguiente (0-indexed), día 1 evita desbordamiento
+  const nextY = dt.getUTCFullYear();
+  const nextM = dt.getUTCMonth() + 1;
+  const maxDay = new Date(Date.UTC(nextY, nextM, 0)).getUTCDate();
+  const clampedDay = Math.min(d, maxDay);
+  return `${nextY}-${String(nextM).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+export interface GastosResumenCategoria {
+  categoriaId: string;
+  nombre: string;
+  colorHex: string;
+  rubroEquivalente: RubroProduccionKey;
+  totalCOP: number;
+  cantidad: number;
+  porcentaje: number;
+}
+
+export interface GastosResumenEstado {
+  gastosFiltrados: GastoGeneral[];
+  totalGastosCOP: number;
+  totalIngresosVentasCOP: number;
+  diferenciaNetaCOP: number;
+  porCategoria: GastosResumenCategoria[];
+  pendientesRevisionCount: number;
+  recurrentesVencidos: GastoRecurrente[];
+  totalSemanaActualCOP: number;
+}
+
+export function computeGastosGeneralesEstado(params: {
+  gastos: GastoGeneral[];
+  gastosRecurrentes: GastoRecurrente[];
+  categoriasConfig: CategoriaGastoConfig[];
+  ventasHuevo: VentaHuevo[];
+  desdeFecha?: string;
+  hastaFecha?: string;
+  categoriaId?: string;
+  loteId?: string;
+  hoy?: string;
+}): GastosResumenEstado {
+  const {
+    gastos,
+    gastosRecurrentes,
+    categoriasConfig,
+    ventasHuevo,
+    desdeFecha,
+    hastaFecha,
+    categoriaId,
+    loteId,
+    hoy = todayISO(),
+  } = params;
+
+  const activos = gastos.filter((g) => !g.eliminadoEn);
+  const filtrados = activos
+    .filter((g) => {
+      if (desdeFecha && g.fecha < desdeFecha) return false;
+      if (hastaFecha && g.fecha > hastaFecha) return false;
+      if (categoriaId && categoriaId !== 'TODAS' && g.categoriaId !== categoriaId) return false;
+      if (loteId && loteId !== 'TODOS') {
+        if (loteId === 'GRANJA') {
+          return g.loteIds.length === 0 || g.loteIds.includes('GRANJA');
+        }
+        return (
+          g.loteIds.length === 0 ||
+          g.loteIds.includes('GRANJA') ||
+          g.loteIds.includes(loteId)
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.actualizadoEn.localeCompare(a.actualizadoEn));
+
+  const totalGastosCOP = filtrados.reduce((a, g) => a + g.valorCOP, 0);
+
+  const ventasPeriodo = ventasHuevo.filter((v) => {
+    if (v.eliminadoEn) return false;
+    if (desdeFecha && v.fecha < desdeFecha) return false;
+    if (hastaFecha && v.fecha > hastaFecha) return false;
+    return true;
+  });
+  const totalIngresosVentasCOP = ventasPeriodo.reduce((a, v) => a + v.totalCobrarCOP, 0);
+
+  const catMap = new Map(categoriasConfig.map((c) => [c.id, c]));
+  const sumByCat = new Map<string, { total: number; count: number }>();
+  for (const g of filtrados) {
+    const cur = sumByCat.get(g.categoriaId) ?? { total: 0, count: 0 };
+    cur.total += g.valorCOP;
+    cur.count += 1;
+    sumByCat.set(g.categoriaId, cur);
+  }
+
+  const porCategoria: GastosResumenCategoria[] = Array.from(sumByCat.entries())
+    .map(([cid, info]) => {
+      const cfg = catMap.get(cid);
+      return {
+        categoriaId: cid,
+        nombre: cfg?.nombre ?? cid,
+        colorHex: cfg?.colorHex ?? '#6B4A2E',
+        rubroEquivalente: cfg?.rubroEquivalente ?? 'diversos',
+        totalCOP: info.total,
+        cantidad: info.count,
+        porcentaje: totalGastosCOP > 0 ? (info.total / totalGastosCOP) * 100 : 0,
+      };
+    })
+    .sort((a, b) => b.totalCOP - a.totalCOP);
+
+  const inicioSemana7d = addDaysISO(hoy, -6);
+  const totalSemanaActualCOP = activos
+    .filter((g) => g.fecha >= inicioSemana7d && g.fecha <= hoy)
+    .reduce((a, g) => a + g.valorCOP, 0);
+
+  const pendientesRevisionCount = activos.filter((g) => !g.revisadoPorAdmin).length;
+
+  const recurrentesVencidos = gastosRecurrentes.filter(
+    (r) => !r.eliminadoEn && r.activo && r.proximoVencimiento <= hoy
+  );
+
+  return {
+    gastosFiltrados: filtrados,
+    totalGastosCOP,
+    totalIngresosVentasCOP,
+    diferenciaNetaCOP: totalIngresosVentasCOP - totalGastosCOP,
+    porCategoria,
+    pendientesRevisionCount,
+    recurrentesVencidos,
+    totalSemanaActualCOP,
+  };
+}
+
 
 

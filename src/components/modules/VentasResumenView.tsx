@@ -230,6 +230,12 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
   const totalIngresosLote = ventasYBalance.reduce((a, v) => a + v.ingresoTotalCOP, 0);
   const totalCostosProdLote = ventasYBalance.reduce((a, v) => a + v.costoProduccionCOP, 0);
   const balanceAcumLote = totalIngresosLote - totalCostosProdLote;
+  const mostrarBalanceGranja = loteScope === 'todos' && farmWeightedAvgCostCOP !== null;
+  const balanceMostrado = mostrarBalanceGranja
+    ? resumen.totalVendidoCOP +
+      resumen.totalDescarteCOP -
+      Math.round((farmWeightedAvgCostCOP ?? 0) * resumen.totalHuevosVendidos)
+    : balanceAcumLote;
 
   return (
     <div className="space-y-5">
@@ -357,16 +363,18 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
 
         <div className={`${FARM_UI.card} p-4`}>
           <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
-            Balance acumulado ({activeLote.numeroLote})
+            {mostrarBalanceGranja
+              ? 'Balance estimado (Toda la granja)'
+              : `Balance acumulado (${activeLote.numeroLote})`}
           </p>
           <p
             className={`font-display mt-1 text-2xl font-extrabold tabular-nums-mono ${
-              balanceAcumLote >= 0
+              balanceMostrado >= 0
                 ? 'text-[#3F6B23] dark:text-[#82B95C]'
                 : 'text-[#C8372D] dark:text-[#E66358]'
             }`}
           >
-            {formatCOP(balanceAcumLote)}
+            {formatCOP(balanceMostrado)}
           </p>
           <p className="mt-1 text-xs text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
             Costo prom./huevo:{' '}
@@ -477,10 +485,13 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
 
       {/* Tabla por calidad (con margen por huevo vs costo) */}
       <div className={FARM_UI.card}>
-        <div className="border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
           <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
             Detalle por calidad de huevo
           </h3>
+          <span className="rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-2.5 py-0.5 text-[11px] font-bold text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+            Costeo: {useFarmAvgCost ? 'Promedio ponderado granja' : 'PEPS por lote'}
+          </span>
         </div>
         {resumen.porCalidad.length === 0 ? (
           <div className="flex flex-col items-center p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">

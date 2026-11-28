@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   CierreDiaBodega,
+  DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_EGG_WEIGHTS,
   DEFAULT_INVENTARIO_CONFIG,
+  GastoGeneral,
+  GastoRecurrente,
   Lote,
   ManejoSanitario,
+  MovimientoConcentrado,
+  MovimientoInventario,
   PedidoHuevo,
+  ProductoConcentrado,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   ClasificacionHuevoDiaria,
@@ -19,6 +25,7 @@ import {
 } from '../types/farm';
 import {
   buildCierreWhatsAppText,
+  buildMigratedConcentradoData,
   buildPreciosPorUnidades,
   calcularLineaVenta,
   calcularTotalesVenta,
@@ -28,19 +35,26 @@ import {
   computeCarteraPorCliente,
   computeCierresEstado,
   computeClasificacionDia,
+  computeConcentradoEstado,
   computeCostosLevante,
   computeCostosProduccion,
   computeFarmWeightedAvgCostCOP,
+  computeGastosAsignadosALotePorSemana,
+  computeGastosGeneralesEstado,
   computeLoteAnalytics,
+  computeRepartoGastoPorLote,
   computeResumenDinero,
   computeSaldoHuevosPorCalidad,
   computeVentasEstado,
   convertirPrecioEntreUnidades,
   convertirUnidadAHuevos,
+  detectaPalabraConcentrado,
+  getNextFechaRecurrente,
   getPrecioPorUnidadDesdeVigente,
   getPreciosProgramadosFuturos,
   getPrecioVigentePorCalidad,
   mergeSyncCollection,
+  validateSalidaConcentrado,
   verifyBodegaMigrationParity,
 } from './calculations';
 import { decomposePanalesYHuevos, formatPanalesYHuevos } from './formatters';
@@ -1066,13 +1080,15 @@ describe('Motor de cálculos de Granja Contable', () => {
     const pedidos: PedidoHuevo[] = [
       {
         ...baseMeta('ped-1'),
+        fechaPedido: fechaHoy,
         fechaEntrega: fechaManana,
         clienteId: 'cli-1',
         clienteNombre: 'Cliente Mañana',
         items: [
-          { calidad: 'AAA', cantidadHuevos: 300 },
-          { calidad: 'AA', cantidadHuevos: 2000 },
+          { calidad: 'AAA', cantidad: 300, unidad: 'huevos', cantidadHuevos: 300 },
+          { calidad: 'AA', cantidad: 2000, unidad: 'huevos', cantidadHuevos: 2000 },
         ],
+        totalHuevos: 2300,
         estado: 'pendiente',
         notas: '',
       },
@@ -1234,4 +1250,734 @@ describe('Motor de cálculos de Granja Contable', () => {
     expect(parity.diferenciaHuevos).toBe(0);
     expect(parity.postTotalHuevos).toBe(840 - 120 - 60 - 10);
   });
+
+  it('calcula unidades y precios correctamente con tamaño de panal configurable (ej. 24 huevos)', () => {
+    expect(convertirUnidadAHuevos(3, 'bandejas_30', 24)).toBe(72);
+    const linea = calcularLineaVenta('AA', 2, 'bandejas_30', 12000, 24);
+    expect(linea.cantidadHuevos).toBe(48);
+    expect(linea.subtotalCOP).toBe(24000);
+
+    const units = buildPreciosPorUnidades(12000, 'bandejas_30', 24);
+    expect(units.precioPorHuevoCOP).toBe(500);
+    expect(units.precioBandejaCOP).toBe(12000);
+    expect(units.precioDocenaCOP).toBe(6000);
+
+    expect(convertirPrecioEntreUnidades(500, 'huevos', 'bandejas_30', 24)).toBe(12000);
+    expect(convertirPrecioEntreUnidades(12000, 'bandejas_30', 'docenas', 24)).toBe(6000);
+
+    const precios: PrecioCalidadHuevo[] = [
+      {
+        ...baseMeta('p-24'),
+        calidad: 'AA',
+        precioPorHuevoCOP: 500,
+        precioBandejaCOP: 15000,
+        precioDocenaCOP: 6000,
+        fechaVigencia: '2025-09-01',
+        notas: '',
+      },
+    ];
+    const vig24 = getPrecioVigentePorCalidad('AA', precios, '2025-09-02', null, 24);
+    expect(vig24.precioBandejaCOP).toBe(12000);
+    expect(getPrecioPorUnidadDesdeVigente(vig24, 'bandejas_30', 24)).toBe(12000);
+  });
+
+  it('incluye vendido, ingresado, por cobrar y bodega para mañana por calidad en el texto de WhatsApp', () => {
+    const fechaHoy = '2025-09-12';
+    const loteProd: Lote = { ...loteTest, fechaNacimiento: '2025-03-01' };
+    const clas: ClasificacionHuevoDiaria = {
+      ...baseMeta('c-wa'),
+      loteId: loteProd.id,
+      fecha: fechaHoy,
+      AAAA: 0, AAA: 150, AA: 300, A: 0, B: 0, C: 0, Congolo: 0,
+      revolturaGrande: 0, revolturaMediana: 0, revolturaPequena: 0,
+      problemaColor: 0, problemaCascara: 0, vencido: 0, roto: 0, observaciones: '',
+    };
+    const ventaCred: VentaHuevo = {
+      ...baseMeta('v-wa'),
+      loteId: 'GRANJA',
+      fecha: fechaHoy,
+      clienteId: 'cli-1',
+      clienteNombre: 'Tienda Central',
+      numeroFactura: 'FV-10',
+      items: [calcularLineaVenta('AA', 5, 'bandejas_30', 14000, 30)], // 150 h, $70.000
+      totalHuevos: 150,
+      subtotalVentaCOP: 70000,
+      descuentoCOP: 0,
+      totalCobrarCOP: 70000,
+      formaPago: 'credito',
+      valorPagadoInicialCOP: 30000,
+      notas: '',
+    };
+
+    const bodega = computeBodegaEstado(
+      [loteProd],
+      [clas],
+      [ventaCred],
+      [],
+      [],
+      [],
+      fechaHoy,
+      7,
+      []
+    );
+    const cierre = computeCierresEstado(
+      fechaHoy,
+      bodega,
+      [loteProd],
+      [],
+      [clas],
+      [ventaCred],
+      [],
+      [],
+      fechaHoy
+    );
+    const manana = computeBodegaParaManana(
+      fechaHoy,
+      bodega,
+      [loteProd],
+      [],
+      [],
+      [clas],
+      [],
+      [],
+      'promedio_7_dias',
+      30
+    );
+
+    const waText = buildCierreWhatsAppText('Granja Eco Huevos', cierre, manana, 30);
+    expect(waText).toContain('Vendido: $ 70.000 | Ingresado: $ 30.000 | Por cobrar: $ 40.000');
+    expect(waText).toContain('*Bodega para mañana por calidad:*');
+    expect(waText).toContain('• AA:');
+    expect(waText).toContain('• AAA:');
+  });
+
+  it('suma ventas concurrentes entre dos teléfonos y detecta saldo negativo en bodega tras sincronizar', () => {
+    const clas: ClasificacionHuevoDiaria = {
+      ...baseMeta('c-sync'),
+      loteId: 'lote-1',
+      fecha: '2025-09-15',
+      AAAA: 0, AAA: 0, AA: 120, A: 0, B: 0, C: 0, Congolo: 0,
+      revolturaGrande: 0, revolturaMediana: 0, revolturaPequena: 0,
+      problemaColor: 0, problemaCascara: 0, vencido: 0, roto: 0, observaciones: '',
+    };
+    const ventaTel1: VentaHuevo = {
+      ...baseMeta('v-t1', 'tel-1', '0000000002000-0001-tel-1'),
+      loteId: 'GRANJA',
+      fecha: '2025-09-15',
+      clienteId: 'cli-1',
+      clienteNombre: 'Cliente A',
+      numeroFactura: 'A-1',
+      items: [calcularLineaVenta('AA', 3, 'bandejas_30', 14000)], // 90 h
+      totalHuevos: 90,
+      subtotalVentaCOP: 42000,
+      descuentoCOP: 0,
+      totalCobrarCOP: 42000,
+      formaPago: 'efectivo',
+      valorPagadoInicialCOP: 42000,
+      notas: '',
+    };
+    const ventaTel2: VentaHuevo = {
+      ...baseMeta('v-t2', 'tel-2', '0000000002500-0001-tel-2'),
+      loteId: 'GRANJA',
+      fecha: '2025-09-15',
+      clienteId: 'cli-2',
+      clienteNombre: 'Cliente B',
+      numeroFactura: 'B-1',
+      items: [calcularLineaVenta('AA', 2, 'bandejas_30', 14000)], // 60 h
+      totalHuevos: 60,
+      subtotalVentaCOP: 28000,
+      descuentoCOP: 0,
+      totalCobrarCOP: 28000,
+      formaPago: 'efectivo',
+      valorPagadoInicialCOP: 28000,
+      notas: '',
+    };
+
+    const mergeRes = mergeSyncCollection(
+      'ventasHuevo',
+      [ventaTel1],
+      [ventaTel2],
+      '0000000001000-0001-tel-1'
+    );
+    expect(mergeRes.merged).toHaveLength(2);
+    expect(mergeRes.conflictos).toHaveLength(0);
+
+    // 120 - (90 + 60) = -30 huevos AA -> alerta de saldo negativo post-sync
+    const bodegaPostSync = computeBodegaEstado(
+      [loteTest],
+      [clas],
+      mergeRes.merged as VentaHuevo[],
+      [],
+      [],
+      [],
+      '2025-09-15'
+    );
+    expect(bodegaPostSync.calidadesNegativas).toHaveLength(1);
+    expect(bodegaPostSync.calidadesNegativas[0]).toMatchObject({
+      calidad: 'AA',
+      saldo: -30,
+    });
+  });
+
+  it('calcula saldos por producto, autonomía en días y alertas amarilla/roja en Bodega de concentrado', () => {
+    const prodPonedora: ProductoConcentrado = {
+      ...baseMeta('pc-pon'),
+      nombre: 'Ponedora Fase 1',
+      fase: 'postura_1',
+      marca: 'Italcol',
+      kgPorBulto: 40,
+      stockMinimoBultos: 12,
+      activo: true,
+    };
+    const prodLevante: ProductoConcentrado = {
+      ...baseMeta('pc-lev'),
+      nombre: 'Levante 50 kg',
+      fase: 'levante',
+      marca: 'Solla',
+      kgPorBulto: 50,
+      stockMinimoBultos: 5,
+      activo: true,
+    };
+    const movimientos: MovimientoConcentrado[] = [
+      {
+        ...baseMeta('mc-1'),
+        fecha: '2025-08-18',
+        productoId: 'pc-pon',
+        tipo: 'entrada',
+        cantidadBultos: 15,
+        cantidadKg: 600,
+        proveedor: 'Distrigranjas',
+        numeroFactura: 'FC-100',
+        precioPorBultoCOP: 80000,
+        totalCOP: 1200000,
+        precioPendiente: false,
+        formaPago: 'efectivo',
+        notas: '',
+      },
+      {
+        ...baseMeta('mc-2'),
+        fecha: '2025-08-18',
+        productoId: 'pc-lev',
+        tipo: 'entrada',
+        cantidadBultos: 10,
+        cantidadKg: 500,
+        proveedor: 'Agroinsumos',
+        numeroFactura: 'FC-101',
+        precioPorBultoCOP: 0,
+        totalCOP: 0,
+        precioPendiente: true,
+        formaPago: 'credito',
+        notas: '',
+      },
+    ];
+    const prodRecords: RegistroDiarioProduccion[] = [
+      {
+        ...baseMeta('pr-1'),
+        loteId: 'lote-1',
+        fecha: '2025-08-19',
+        mortalidad: 0,
+        seleccion: 0,
+        avesVendidasTrasladadas: 0,
+        litrosAgua: 180,
+        documentoEntradaAlimento: '',
+        valorPorBulto: 0,
+        bultosEntran: 0,
+        consumoModo: 'bultos',
+        consumoCantidad: 2.5, // 100 kg
+        productoConcentradoId: 'pc-pon',
+        bultosTrasladados: 0,
+        huevosProducidos: 800,
+        descarteCantidad: 0,
+        descartePrecioPromedio: 0,
+        descarteComprador: '',
+        observaciones: '',
+      },
+      {
+        ...baseMeta('pr-2'),
+        loteId: 'lote-1',
+        fecha: '2025-08-20',
+        mortalidad: 0,
+        seleccion: 0,
+        avesVendidasTrasladadas: 0,
+        litrosAgua: 180,
+        documentoEntradaAlimento: '',
+        valorPorBulto: 0,
+        bultosEntran: 0,
+        consumoModo: 'bultos',
+        consumoCantidad: 2.5, // 100 kg
+        productoConcentradoId: 'pc-pon',
+        bultosTrasladados: 0,
+        huevosProducidos: 820,
+        descarteCantidad: 0,
+        descartePrecioPromedio: 0,
+        descarteComprador: '',
+        observaciones: '',
+      },
+    ];
+
+    const estado = computeConcentradoEstado(
+      [prodPonedora, prodLevante],
+      movimientos,
+      [],
+      prodRecords,
+      [loteTest]
+    );
+
+    const pPon = estado.productos.find((p) => p.producto.id === 'pc-pon')!;
+    const pLev = estado.productos.find((p) => p.producto.id === 'pc-lev')!;
+
+    // Entró 15 bultos (600 kg), consumió 5 bultos (200 kg) -> queda 10 bultos (400 kg)
+    expect(pPon.saldoBultos).toBeCloseTo(10, 4);
+    expect(pPon.saldoKg).toBeCloseTo(400, 4);
+    // 10 <= stockMinimoBultos (12) -> alerta amarilla activa
+    expect(pPon.alertaStockMinimo).toBe(true);
+    // Promedio 7d = 200 / 2 días = 100 kg/día -> autonomía = 400 / 100 = 4 días (>= 3)
+    expect(pPon.consumoDiarioPromedio7dKg).toBeCloseTo(100, 4);
+    expect(pPon.diasAutonomia).toBeCloseTo(4, 4);
+    expect(pPon.alertaPocosDias).toBe(false);
+
+    // Si hay otra salida de 4 bultos (160 kg) el 2025-08-20, queda 240 kg / 100 = 2.4 días -> alerta roja (< 3 días)
+    const estadoCritico = computeConcentradoEstado(
+      [prodPonedora, prodLevante],
+      [
+        ...movimientos,
+        {
+          ...baseMeta('mc-out'),
+          fecha: '2025-08-20',
+          productoId: 'pc-pon',
+          tipo: 'otra_salida',
+          cantidadBultos: 4,
+          cantidadKg: 160,
+          proveedor: '',
+          numeroFactura: '',
+          precioPorBultoCOP: 0,
+          totalCOP: 0,
+          precioPendiente: false,
+          formaPago: 'efectivo',
+          motivo: 'traslado_granja',
+          notas: '',
+        },
+      ],
+      [],
+      prodRecords,
+      [loteTest]
+    );
+    const pPonCrit = estadoCritico.productos.find((p) => p.producto.id === 'pc-pon')!;
+    expect(pPonCrit.diasAutonomia).toBeCloseTo(2.4, 4);
+    expect(pPonCrit.alertaPocosDias).toBe(true);
+    expect(estadoCritico.comprasPrecioPendienteTotal).toBe(1);
+    expect(pLev.comprasPrecioPendiente).toBe(1);
+  });
+
+  it('bloquea consumos sin saldo, valida cronológicamente días anteriores y permite editar dentro de capacidad', () => {
+    const prodPonedora: ProductoConcentrado = {
+      ...baseMeta('pc-val'),
+      nombre: 'Ponedora',
+      fase: 'postura_1',
+      marca: 'Italcol',
+      kgPorBulto: 40,
+      stockMinimoBultos: 5,
+      activo: true,
+    };
+
+    // 1. Sin entradas -> bloquea con mensaje exacto
+    const resVacio = validateSalidaConcentrado({
+      productoId: 'pc-val',
+      fecha: '2025-08-19',
+      nuevoConsumoKg: 80, // 2 bultos
+      productos: [prodPonedora],
+      movimientosConcentrado: [],
+      registrosLevante: [],
+      registrosProduccion: [],
+      lotes: [loteTest],
+    });
+    expect(resVacio.ok).toBe(false);
+    expect(resVacio.message).toContain('No hay suficiente concentrado en bodega.');
+    expect(resVacio.message).toContain('Registra primero la entrada de concentrado');
+
+    // 2. Entrada de 10 bultos el 18/08 y consumo existente de 7 bultos el 20/08
+    const movs: MovimientoConcentrado[] = [
+      {
+        ...baseMeta('mv-in'),
+        fecha: '2025-08-18',
+        productoId: 'pc-val',
+        tipo: 'entrada',
+        cantidadBultos: 10,
+        cantidadKg: 400,
+        proveedor: 'Prov',
+        numeroFactura: 'F-1',
+        precioPorBultoCOP: 80000,
+        totalCOP: 800000,
+        precioPendiente: false,
+        formaPago: 'efectivo',
+        notas: '',
+      },
+    ];
+    const prodExistente: RegistroDiarioProduccion[] = [
+      {
+        ...baseMeta('pr-exist'),
+        loteId: 'lote-1',
+        fecha: '2025-08-20',
+        mortalidad: 0,
+        seleccion: 0,
+        avesVendidasTrasladadas: 0,
+        litrosAgua: 180,
+        documentoEntradaAlimento: '',
+        valorPorBulto: 0,
+        bultosEntran: 0,
+        consumoModo: 'bultos',
+        consumoCantidad: 7, // 280 kg
+        productoConcentradoId: 'pc-val',
+        bultosTrasladados: 0,
+        huevosProducidos: 700,
+        descarteCantidad: 0,
+        descartePrecioPromedio: 0,
+        descarteComprador: '',
+        observaciones: '',
+      },
+    ];
+
+    // Intentar registrar 4 bultos el 19/08 haría que el 20/08 quede en -1 bulto -> debe bloquear
+    const resRetroBloqueado = validateSalidaConcentrado({
+      productoId: 'pc-val',
+      fecha: '2025-08-19',
+      nuevoConsumoKg: 160, // 4 bultos > 3 disponibles antes del consumo del 20/08
+      productos: [prodPonedora],
+      movimientosConcentrado: movs,
+      registrosLevante: [],
+      registrosProduccion: prodExistente,
+      lotes: [loteTest],
+    });
+    expect(resRetroBloqueado.ok).toBe(false);
+    expect(resRetroBloqueado.fechaConflicto).toBe('2025-08-20');
+    expect(resRetroBloqueado.disponibleBultos).toBeCloseTo(3, 4);
+
+    // Editar el mismo registro del 20/08 a 9 bultos sí cabe en los 10 bultos totales
+    const resEdicionOk = validateSalidaConcentrado({
+      productoId: 'pc-val',
+      fecha: '2025-08-20',
+      nuevoConsumoKg: 360, // 9 bultos
+      editingConsumoRecordId: 'pr-exist',
+      productos: [prodPonedora],
+      movimientosConcentrado: movs,
+      registrosLevante: [],
+      registrosProduccion: prodExistente,
+      lotes: [loteTest],
+    });
+    expect(resEdicionOk.ok).toBe(true);
+  });
+
+  it('alimenta el costo de alimento por promedio ponderado de compras y migra datos legacy sin pérdidas', () => {
+    const prodPonedora: ProductoConcentrado = {
+      ...baseMeta('pc-cost'),
+      nombre: 'Ponedora Italcol',
+      fase: 'postura_1',
+      marca: 'Italcol',
+      kgPorBulto: 40,
+      stockMinimoBultos: 5,
+      activo: true,
+    };
+    const movs: MovimientoConcentrado[] = [
+      {
+        ...baseMeta('mc-c1'),
+        fecha: '2025-08-17',
+        productoId: 'pc-cost',
+        tipo: 'entrada',
+        cantidadBultos: 10, // 400 kg @ 80.000 = 800.000
+        cantidadKg: 400,
+        proveedor: 'Prov A',
+        numeroFactura: 'F1',
+        precioPorBultoCOP: 80000,
+        totalCOP: 800000,
+        precioPendiente: false,
+        formaPago: 'efectivo',
+        notas: '',
+      },
+      {
+        ...baseMeta('mc-c2'),
+        fecha: '2025-08-18',
+        productoId: 'pc-cost',
+        tipo: 'entrada',
+        cantidadBultos: 10, // 400 kg @ 100.000 = 1.000.000 -> promedio = 90.000/bulto (2.250/kg)
+        cantidadKg: 400,
+        proveedor: 'Prov B',
+        numeroFactura: 'F2',
+        precioPorBultoCOP: 100000,
+        totalCOP: 1000000,
+        precioPendiente: false,
+        formaPago: 'efectivo',
+        notas: '',
+      },
+    ];
+    const prodRecs: RegistroDiarioProduccion[] = [
+      {
+        ...baseMeta('pr-c1'),
+        loteId: 'lote-1',
+        fecha: '2025-08-19', // semana 19
+        mortalidad: 0,
+        seleccion: 0,
+        avesVendidasTrasladadas: 0,
+        litrosAgua: 180,
+        documentoEntradaAlimento: '',
+        valorPorBulto: 0,
+        bultosEntran: 0,
+        consumoModo: 'bultos',
+        consumoCantidad: 4, // 160 kg * 2.250 = 360.000 COP
+        productoConcentradoId: 'pc-cost',
+        bultosTrasladados: 0,
+        huevosProducidos: 900,
+        descarteCantidad: 0,
+        descartePrecioPromedio: 0,
+        descarteComprador: '',
+        observaciones: '',
+      },
+    ];
+
+    const analytics = computeLoteAnalytics(
+      loteTest,
+      [],
+      prodRecs,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      DEFAULT_INVENTARIO_CONFIG,
+      DEFAULT_COSTOS_PARAMETROS,
+      [],
+      [],
+      undefined,
+      { productos: [prodPonedora], movimientos: movs }
+    );
+    expect(analytics.costosProduccionCalculados).toHaveLength(1);
+    expect(analytics.costosProduccionCalculados[0].rubrosCOP.alimento).toBeCloseTo(360000, 2);
+
+    // Migración legacy sin duplicar espejos de alimento_sacos
+    const levLegacy: RegistroDiarioLevante[] = [
+      {
+        ...baseMeta('lev-mig'),
+        loteId: 'lote-1',
+        fecha: '2025-04-15',
+        mortalidad: 0,
+        seleccion: 0,
+        avesVendidasTrasladadas: 0,
+        litrosAgua: 40,
+        documentoEntradaAlimento: 'REM-10',
+        valorPorBulto: 82000,
+        bultosEntran: 10, // 400 kg
+        consumoModo: 'kg',
+        consumoCantidad: 20,
+        bultosTrasladados: 1, // -40 kg
+        pesoPromedioG: 65,
+        uniformidadPct: 85,
+        observaciones: '',
+      },
+    ];
+    const movInvLegacy: MovimientoInventario[] = [
+      // Espejo de lev-mig -> NO debe duplicarse
+      {
+        ...baseMeta('inv-mirror'),
+        loteId: 'lote-1',
+        fecha: '2025-04-15',
+        categoria: 'alimento_sacos',
+        tipoMovimiento: 'entrada',
+        cantidad: 10,
+        numeroDocumento: 'REM-10',
+        valorVentaSacosCOP: 0,
+        observaciones: 'REM-10',
+      },
+      // Entrada adicional directa en inventario -> SÍ debe migrarse (+5 bultos = +200 kg)
+      {
+        ...baseMeta('inv-extra'),
+        loteId: 'lote-1',
+        fecha: '2025-04-16',
+        categoria: 'alimento_sacos',
+        tipoMovimiento: 'entrada',
+        cantidad: 5,
+        numeroDocumento: 'REM-11',
+        valorVentaSacosCOP: 0,
+        observaciones: 'REM-11',
+      },
+    ];
+    const mig = buildMigratedConcentradoData({
+      granjaId: 'ECOHUEV1',
+      dispositivoId: 'dev-a',
+      autor: 'Admin',
+      lotes: [loteTest],
+      registrosLevante: levLegacy,
+      registrosProduccion: [],
+      movimientosInventario: movInvLegacy,
+    });
+    expect(mig.parityOk).toBe(true);
+    expect(Math.abs(mig.diferenciaKg)).toBeLessThan(0.01);
+    // 10*40 (entra) - 20 (consumo) - 1*40 (traslado) + 5*40 (inv extra sin duplicar espejo) = 540 kg
+    expect(mig.postTotalKg).toBeCloseTo(540, 2);
+  });
+
+  it('reparte Gastos generales proporcionalmente por aves vivas, alimenta el costo/huevo, detecta concentrado y calcula recurrencia', () => {
+    const loteA: Lote = { ...loteTest, id: 'lote-a', numeroLote: 'Lote A', fechaNacimiento: '2025-03-01', pollitasRecibidas: 1000 };
+    const loteB: Lote = { ...loteTest, id: 'lote-b', numeroLote: 'Lote B', fechaNacimiento: '2025-03-01', pollitasRecibidas: 500 };
+
+    const prodBajaA: RegistroDiarioProduccion[] = [
+      {
+        ...baseMeta('pa-1'),
+        loteId: 'lote-a',
+        fecha: '2025-08-19',
+        mortalidad: 100, // loteA queda en 900 aves
+        seleccion: 0,
+        avesVendidasTrasladadas: 0,
+        litrosAgua: 200,
+        documentoEntradaAlimento: '',
+        valorPorBulto: 0,
+        bultosEntran: 0,
+        consumoModo: 'kg',
+        consumoCantidad: 0,
+        bultosTrasladados: 0,
+        huevosProducidos: 800,
+        descarteCantidad: 0,
+        descartePrecioPromedio: 0,
+        descarteComprador: '',
+        observaciones: '',
+      },
+      {
+        ...baseMeta('pb-1'),
+        loteId: 'lote-b',
+        fecha: '2025-08-19',
+        mortalidad: 200, // loteB queda en 300 aves -> total granja = 1200 aves (75% / 25%)
+        seleccion: 0,
+        avesVendidasTrasladadas: 0,
+        litrosAgua: 80,
+        documentoEntradaAlimento: '',
+        valorPorBulto: 0,
+        bultosEntran: 0,
+        consumoModo: 'kg',
+        consumoCantidad: 0,
+        bultosTrasladados: 0,
+        huevosProducidos: 200,
+        descarteCantidad: 0,
+        descartePrecioPromedio: 0,
+        descarteComprador: '',
+        observaciones: '',
+      },
+    ];
+
+    const gastoAgua: GastoGeneral = {
+      ...baseMeta('g-agua'),
+      fecha: '2025-08-19',
+      categoriaId: 'agua', // rubroEquivalente: 'serviciosPublicos'
+      descripcion: 'Recibo acueducto granja',
+      valorCOP: 400000,
+      proveedor: 'Empresas Públicas',
+      formaPago: 'transferencia',
+      loteIds: ['GRANJA'],
+      revisadoPorAdmin: true,
+    };
+
+    const reparto = computeRepartoGastoPorLote(gastoAgua, [loteA, loteB], [], prodBajaA);
+    const repA = reparto.find((r) => r.loteId === 'lote-a')!;
+    const repB = reparto.find((r) => r.loteId === 'lote-b')!;
+    expect(repA.avesVivasFecha).toBe(900);
+    expect(repB.avesVivasFecha).toBe(300);
+    expect(repA.porcentaje).toBeCloseTo(75, 4);
+    expect(repA.valorAsignadoCOP).toBeCloseTo(300000, 2);
+    expect(repB.valorAsignadoCOP).toBeCloseTo(100000, 2);
+
+    const porSemA = computeGastosAsignadosALotePorSemana(
+      loteA,
+      [gastoAgua],
+      DEFAULT_CATEGORIAS_GASTO,
+      [loteA, loteB],
+      [],
+      prodBajaA
+    );
+    // loteA nació 2025-03-01, fecha 2025-08-19 => semana 25
+    const sem25 = Array.from(porSemA.values())[0];
+    expect(sem25.serviciosPublicos).toBeCloseTo(300000, 2);
+
+    const analyticsSinGastos = computeLoteAnalytics(loteA, [], prodBajaA, [], []);
+    const analyticsA = computeLoteAnalytics(
+      loteA,
+      [],
+      prodBajaA,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      DEFAULT_INVENTARIO_CONFIG,
+      DEFAULT_COSTOS_PARAMETROS,
+      [],
+      [],
+      undefined,
+      undefined,
+      {
+        gastosGenerales: [gastoAgua],
+        categoriasConfig: DEFAULT_CATEGORIAS_GASTO,
+        lotes: [loteA, loteB],
+        allLevanteRecords: [],
+        allProduccionRecords: prodBajaA,
+      }
+    );
+    expect(analyticsA.costosProduccionCalculados[0].rubrosCOP.serviciosPublicos).toBeCloseTo(
+      300000,
+      2
+    );
+    // Los $300.000 repartidos al Lote A incrementan su costo/huevo exactamente en $375 (300.000 / 800 huevos)
+    expect(analyticsA.costosProduccionCalculados[0].costoPorHuevoCOP).not.toBeNull();
+    expect(
+      (analyticsA.costosProduccionCalculados[0].costoPorHuevoCOP ?? 0) -
+        (analyticsSinGastos.costosProduccionCalculados[0].costoPorHuevoCOP ?? 0)
+    ).toBeCloseTo(300000 / 800, 2);
+
+    // Detección de palabras de concentrado y fechas recurrentes
+    expect(detectaPalabraConcentrado('Compra de 10 bultos de Purina Ponedora')).toBe(true);
+    expect(detectaPalabraConcentrado('Arreglo tubería bebederos')).toBe(false);
+    expect(getNextFechaRecurrente('2025-08-01', 'semanal')).toBe('2025-08-08');
+    expect(getNextFechaRecurrente('2025-08-01', 'quincenal')).toBe('2025-08-16');
+    expect(getNextFechaRecurrente('2025-01-31', 'mensual')).toBe('2025-02-28');
+
+    // Estado general y comparación contra ventas
+    const rec: GastoRecurrente = {
+      ...baseMeta('gr-1'),
+      categoriaId: 'trabajador',
+      descripcion: 'Nómina semanal galponero',
+      valorCOP: 350000,
+      proveedor: 'Pedro',
+      formaPago: 'efectivo',
+      loteIds: ['GRANJA'],
+      frecuencia: 'semanal',
+      proximoVencimiento: '2025-08-19',
+      activo: true,
+    };
+    const estadoGastos = computeGastosGeneralesEstado({
+      gastos: [
+        gastoAgua,
+        {
+          ...baseMeta('g-pend'),
+          fecha: '2025-08-19',
+          categoriaId: 'transporte',
+          descripcion: 'Flete cubetas',
+          valorCOP: 50000,
+          proveedor: 'Transportes',
+          formaPago: 'efectivo',
+          loteIds: ['GRANJA'],
+          revisadoPorAdmin: false,
+        },
+      ],
+      gastosRecurrentes: [rec],
+      categoriasConfig: DEFAULT_CATEGORIAS_GASTO,
+      ventasHuevo: [],
+      hoy: '2025-08-19',
+    });
+    expect(estadoGastos.totalGastosCOP).toBe(450000);
+    expect(estadoGastos.pendientesRevisionCount).toBe(1);
+    expect(estadoGastos.recurrentesVencidos).toHaveLength(1);
+  });
 });
+

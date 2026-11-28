@@ -9,22 +9,32 @@ import {
   ChevronRight,
   Download,
   Egg,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   HelpCircle,
   Layers,
   Moon,
+  Plus,
   RefreshCw,
   Settings,
   ShieldCheck,
   Sun,
+  Tag,
   Upload,
   UserPlus,
   Users,
+  Wheat,
 } from 'lucide-react';
 import {
   AppSettings,
+  CategoriaGastoConfig,
+  DEFAULT_CATEGORIAS_GASTO,
   MetodoCosteoHuevo,
   MetodoProyeccionManana,
+  RUBROS_PRODUCCION_KEYS,
+  RUBROS_PRODUCCION_LABELS,
+  RubroProduccionKey,
   SubVistaMas,
   TamanoLetra,
   UserProfile,
@@ -33,6 +43,7 @@ import { FARM_UI } from '../../theme/farmTheme';
 import { formatDateTimeCO } from '../../utils/formatters';
 import { HelpButton } from '../ui/TutorialModal';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
+import { renderCategoriaGastoIcon } from './NuevoGastoModal';
 
 interface MoreHubViewProps {
   subVista: SubVistaMas;
@@ -45,6 +56,8 @@ interface MoreHubViewProps {
   sanitaryAlertCount: number;
   lowStockCount: number;
   bodegaSaldoLabel?: string;
+  concentradoSaldoLabel?: string;
+  concentradoAlertCount?: number;
   cierrePendiente?: boolean;
   diasSinCierreCount?: number;
   onUpdateSettings: (partial: Partial<AppSettings>) => void;
@@ -69,6 +82,8 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
   sanitaryAlertCount,
   lowStockCount,
   bodegaSaldoLabel,
+  concentradoSaldoLabel,
+  concentradoAlertCount = 0,
   cierrePendiente = false,
   diasSinCierreCount = 0,
   onUpdateSettings,
@@ -87,6 +102,13 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
   const [newRol, setNewRol] = useState<UserProfile['rol']>('Operario');
   const [newPin, setNewPin] = useState('');
   const [userError, setUserError] = useState<string | null>(null);
+
+  // Estado para nueva categoría de Gastos generales (solo Admin en Ajustes)
+  const [newCatNombre, setNewCatNombre] = useState('');
+  const [newCatColor, setNewCatColor] = useState('#2563EB');
+  const [newCatIcono, setNewCatIcono] = useState('tag');
+  const [newCatRubro, setNewCatRubro] = useState<RubroProduccionKey>('diversos');
+  const [newCatOperario, setNewCatOperario] = useState(true);
 
   useEffect(() => {
     if (navigator.storage && navigator.storage.persisted) {
@@ -133,6 +155,17 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       badgeTone: 'green',
     },
     {
+      id: 'concentrado',
+      title: 'Bodega de concentrado',
+      subtitle: 'Saldos por producto, compras, consumos y ajustes',
+      icon: <Wheat className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
+      badge:
+        concentradoAlertCount > 0
+          ? `${concentradoAlertCount} alertas`
+          : concentradoSaldoLabel,
+      badgeTone: concentradoAlertCount > 0 ? 'red' : 'green',
+    },
+    {
       id: 'cierre',
       title: 'Cierre del día',
       subtitle: 'Cuadre diario de bodega, auto-cierre y resumen WhatsApp',
@@ -162,7 +195,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
     {
       id: 'inventarios',
       title: 'Inventarios',
-      subtitle: 'Sacos, bandejas (30 / jumbo) e insumos',
+      subtitle: 'Bandejas (30 / jumbo) e insumos',
       icon: <Boxes className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
       badge: lowStockCount > 0 ? `${lowStockCount} bajos` : undefined,
       badgeTone: 'amber',
@@ -504,6 +537,30 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
               />
             </div>
+
+            <div>
+              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                Huevos por panal / bandeja
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={6}
+                max={60}
+                disabled={!isAdmin}
+                value={settings.inventarioConfig.huevosPorBandejaNormal || 30}
+                onChange={(e) => {
+                  const val = Math.max(6, Math.min(60, Math.round(Number(e.target.value) || 30)));
+                  onUpdateSettings({
+                    inventarioConfig: {
+                      ...settings.inventarioConfig,
+                      huevosPorBandejaNormal: val,
+                    },
+                  });
+                }}
+                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+              />
+            </div>
           </div>
           {!isAdmin && (
             <p className={`mt-2 text-xs ${FARM_UI.mutedText}`}>
@@ -511,6 +568,205 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             </p>
           )}
         </div>
+
+        {/* Categorías de Gastos generales (Admin) */}
+        {isAdmin && (
+          <div className={`p-5 ${FARM_UI.card}`}>
+            <div className="flex items-center gap-2">
+              <Tag className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />
+              <h2 className={`text-base ${FARM_UI.headingText}`}>
+                Categorías de Gastos generales
+              </h2>
+            </div>
+            <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+              Renombra categorías, oculta las que no uses, define cuáles puede registrar el Operario y a qué cuenta contable suman automáticamente.
+            </p>
+
+            {(() => {
+              const categorias: CategoriaGastoConfig[] =
+                settings.categoriasGastoConfig && settings.categoriasGastoConfig.length > 0
+                  ? settings.categoriasGastoConfig
+                  : DEFAULT_CATEGORIAS_GASTO;
+              const updateCat = (id: string, patch: Partial<CategoriaGastoConfig>) => {
+                onUpdateSettings({
+                  categoriasGastoConfig: categorias.map((c) =>
+                    c.id === id ? { ...c, ...patch } : c
+                  ),
+                });
+              };
+              const addCategoria = (e: React.FormEvent) => {
+                e.preventDefault();
+                const nombre = newCatNombre.trim();
+                if (!nombre) return;
+                const slug = `custom-${Date.now().toString(36)}`;
+                onUpdateSettings({
+                  categoriasGastoConfig: [
+                    ...categorias,
+                    {
+                      id: slug,
+                      nombre,
+                      colorHex: newCatColor,
+                      icono: newCatIcono,
+                      rubroEquivalente: newCatRubro,
+                      oculta: false,
+                      operarioPermitido: newCatOperario,
+                    },
+                  ],
+                });
+                setNewCatNombre('');
+              };
+
+              return (
+                <div className="mt-4 space-y-3">
+                  <div className="divide-y divide-[#E5D1B3] rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/60 dark:divide-[#5C402D] dark:border-[#5C402D] dark:bg-[#241710]">
+                    {categorias.map((cat) => (
+                      <div
+                        key={cat.id}
+                        className={`flex flex-wrap items-center justify-between gap-2.5 p-3 ${
+                          cat.oculta ? 'opacity-60' : ''
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <span
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
+                            style={{ backgroundColor: cat.colorHex }}
+                          >
+                            {renderCategoriaGastoIcon(cat.icono, 'h-4 w-4')}
+                          </span>
+                          <input
+                            type="text"
+                            value={cat.nombre}
+                            onChange={(e) => updateCat(cat.id, { nombre: e.target.value })}
+                            className={`${FARM_UI.input} !min-h-[38px] !py-1 text-xs font-bold sm:max-w-[160px]`}
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={cat.rubroEquivalente}
+                            onChange={(e) =>
+                              updateCat(cat.id, {
+                                rubroEquivalente: e.target.value as RubroProduccionKey,
+                              })
+                            }
+                            className={`${FARM_UI.input} !min-h-[38px] !w-auto !px-2.5 !py-1 text-xs`}
+                            title="Rubro en costos de producción"
+                          >
+                            {RUBROS_PRODUCCION_KEYS.map((rk) => (
+                              <option key={rk} value={rk}>
+                                {RUBROS_PRODUCCION_LABELS[rk]}
+                              </option>
+                            ))}
+                          </select>
+
+                          <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-[11px] font-bold dark:border-[#5C402D] dark:bg-[#33231A]">
+                            <input
+                              type="checkbox"
+                              checked={cat.operarioPermitido}
+                              onChange={(e) =>
+                                updateCat(cat.id, { operarioPermitido: e.target.checked })
+                              }
+                              className="h-4 w-4 accent-[#3F6B23]"
+                            />
+                            Operario
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => updateCat(cat.id, { oculta: !cat.oculta })}
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-[11px] font-bold text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#DFC5A6]"
+                          >
+                            {cat.oculta ? (
+                              <>
+                                <EyeOff className="h-3.5 w-3.5" strokeWidth={2.25} />
+                                Oculta
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="h-3.5 w-3.5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                                Visible
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={addCategoria}
+                    className="rounded-2xl border border-dashed border-[#C9A882] bg-[#FFF8EC]/50 p-3.5 dark:border-[#5C402D] dark:bg-[#241710]/60"
+                  >
+                    <p className="text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                      Agregar nueva categoría
+                    </p>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                      <input
+                        type="text"
+                        value={newCatNombre}
+                        onChange={(e) => setNewCatNombre(e.target.value)}
+                        placeholder="Ej: Electricidad / Empaque"
+                        className={`${FARM_UI.input} !min-h-[42px] text-xs`}
+                      />
+                      <select
+                        value={newCatRubro}
+                        onChange={(e) => setNewCatRubro(e.target.value as RubroProduccionKey)}
+                        className={`${FARM_UI.input} !min-h-[42px] text-xs`}
+                      >
+                        {RUBROS_PRODUCCION_KEYS.map((rk) => (
+                          <option key={rk} value={rk}>
+                            Cuenta: {RUBROS_PRODUCCION_LABELS[rk]}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={newCatIcono}
+                          onChange={(e) => setNewCatIcono(e.target.value)}
+                          className={`${FARM_UI.input} !min-h-[42px] flex-1 text-xs`}
+                        >
+                          <option value="tag">Etiqueta</option>
+                          <option value="truck">Camión / Transporte</option>
+                          <option value="droplets">Agua / Servicios</option>
+                          <option value="pill">Medicina</option>
+                          <option value="users">Trabajador</option>
+                          <option value="stethoscope">Veterinario</option>
+                          <option value="wheat">Alimento / Grano</option>
+                        </select>
+                        <input
+                          type="color"
+                          value={newCatColor}
+                          onChange={(e) => setNewCatColor(e.target.value)}
+                          className="h-[42px] w-12 cursor-pointer rounded-xl border border-[#DCC3A1] bg-white p-1 dark:border-[#5C402D]"
+                          title="Color de la categoría"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold">
+                          <input
+                            type="checkbox"
+                            checked={newCatOperario}
+                            onChange={(e) => setNewCatOperario(e.target.checked)}
+                            className="h-4 w-4 accent-[#3F6B23]"
+                          />
+                          Operario
+                        </label>
+                        <button
+                          type="submit"
+                          disabled={!newCatNombre.trim()}
+                          className={`${FARM_UI.btnPrimary} !min-h-[42px] !px-4 text-xs`}
+                        >
+                          <Plus className="h-4 w-4" strokeWidth={2.25} />
+                          Agregar
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+              );
+            })()}
+          </div>
+        )}
 
         {/* Almacenamiento y respaldo semanal */}
         <div className={`p-5 ${FARM_UI.card}`}>

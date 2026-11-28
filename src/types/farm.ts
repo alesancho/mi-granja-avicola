@@ -130,6 +130,7 @@ export interface RegistroDiarioLevante extends SyncMeta {
   bultosEntran: number;
   consumoModo: ConsumoModo;
   consumoCantidad: number;
+  productoConcentradoId?: string;
   bultosTrasladados: number;
   pesoPromedioG?: number | null;
   uniformidadPct?: number | null;
@@ -149,6 +150,7 @@ export interface RegistroDiarioProduccion extends SyncMeta {
   bultosEntran: number;
   consumoModo: ConsumoModo;
   consumoCantidad: number;
+  productoConcentradoId?: string;
   bultosTrasladados: number;
   huevosProducidos: number;
   descarteCantidad: number;
@@ -468,6 +470,8 @@ export interface AjusteBodegaHuevo extends SyncMeta {
 export interface CierreDiaBodega extends SyncMeta {
   fecha: string; // YYYY-MM-DD
   confirmado: boolean;
+  confirmadoPor?: string;
+  confirmadoEn?: string;
   sinVentas: boolean;
   saldoInicialHuevos: number;
   entraHoyHuevos: number;
@@ -502,6 +506,224 @@ export interface PedidoHuevo extends SyncMeta {
   notas: string;
 }
 
+// Módulo 11: Bodega única de concentrado (separada de Bodega de huevo)
+export const FASES_CONCENTRADO = [
+  'preiniciador',
+  'iniciador',
+  'levante',
+  'prepostura',
+  'pico',
+  'postura_1',
+  'postura_2',
+  'postura_3',
+  'postura_4',
+  'postura_5',
+  'medicado',
+] as const;
+
+export type FaseConcentrado = (typeof FASES_CONCENTRADO)[number];
+
+export const FASE_CONCENTRADO_LABELS: Record<FaseConcentrado, string> = {
+  preiniciador: 'Preiniciador',
+  iniciador: 'Iniciador',
+  levante: 'Levante',
+  prepostura: 'Prepostura',
+  pico: 'Pico',
+  postura_1: 'Postura Fase 1',
+  postura_2: 'Postura Fase 2',
+  postura_3: 'Postura Fase 3',
+  postura_4: 'Postura Fase 4',
+  postura_5: 'Postura Fase 5',
+  medicado: 'Medicado',
+};
+
+export interface ProductoConcentrado extends SyncMeta {
+  nombre: string;
+  fase: FaseConcentrado;
+  marca: string;
+  kgPorBulto: number; // 40, 50 o configurable
+  stockMinimoBultos: number;
+  activo: boolean;
+}
+
+export type TipoMovimientoConcentrado = 'entrada' | 'otra_salida' | 'ajuste';
+export type MotivoOtraSalidaConcentrado =
+  | 'traslado_granja'
+  | 'venta_bultos'
+  | 'perdida'
+  | 'dano'
+  | 'otro';
+export type MotivoAjusteConcentrado = 'merma' | 'error_conteo' | 'humedad' | 'otro';
+
+export interface MovimientoConcentrado extends SyncMeta {
+  fecha: string; // YYYY-MM-DD
+  productoId: string;
+  tipo: TipoMovimientoConcentrado;
+  cantidadBultos: number; // + en entrada, >0 en otra_salida, delta con signo en ajuste
+  cantidadKg: number; // + en entrada, >0 en otra_salida, delta con signo en ajuste
+  proveedor: string;
+  numeroFactura: string;
+  precioPorBultoCOP: number;
+  totalCOP: number;
+  precioPendiente: boolean;
+  formaPago: FormaPagoVenta;
+  motivo?: string;
+  conteoFisicoBultos?: number;
+  conteoFisicoKg?: number;
+  valorVentaCOP?: number;
+  notas: string;
+  origenLegacyKey?: string;
+}
+
+// Módulo 12: Gastos generales
+export const RUBROS_PRODUCCION_KEYS = [
+  'alimento',
+  'materiaPrima',
+  'gastosPersonal',
+  'honorarios',
+  'impuestos',
+  'arrendamientos',
+  'serviciosPublicos',
+  'gastosLegales',
+  'mantenimientoReparaciones',
+  'adecuacionInstalaciones',
+  'gastosViaje',
+  'depreciaciones',
+  'amortizacionAves',
+  'vacunasMedicamentos',
+  'bandeja',
+  'mortalidadAves',
+  'diversos',
+] as const;
+
+export type RubroProduccionKey = (typeof RUBROS_PRODUCCION_KEYS)[number];
+
+export const RUBROS_PRODUCCION_LABELS: Record<RubroProduccionKey, string> = {
+  alimento: 'Alimento',
+  materiaPrima: 'Materia prima',
+  gastosPersonal: 'Gastos de personal',
+  honorarios: 'Honorarios',
+  impuestos: 'Impuestos',
+  arrendamientos: 'Arrendamientos',
+  serviciosPublicos: 'Servicios públicos',
+  gastosLegales: 'Gastos legales',
+  mantenimientoReparaciones: 'Mantenimiento y reparaciones',
+  adecuacionInstalaciones: 'Adecuación de instalaciones',
+  gastosViaje: 'Gastos de viaje',
+  depreciaciones: 'Depreciaciones',
+  amortizacionAves: 'Amortización de aves',
+  vacunasMedicamentos: 'Vacunas y medicamentos',
+  bandeja: 'Bandeja',
+  mortalidadAves: 'Mortalidad de aves',
+  diversos: 'Diversos',
+};
+
+export interface CategoriaGastoConfig {
+  id: string;
+  nombre: string;
+  colorHex: string;
+  icono: string;
+  rubroEquivalente: RubroProduccionKey;
+  oculta: boolean;
+  operarioPermitido: boolean;
+}
+
+export const DEFAULT_CATEGORIAS_GASTO: CategoriaGastoConfig[] = [
+  {
+    id: 'transporte',
+    nombre: 'Transporte',
+    colorHex: '#2563EB',
+    icono: 'truck',
+    rubroEquivalente: 'gastosViaje',
+    oculta: false,
+    operarioPermitido: true,
+  },
+  {
+    id: 'alimento',
+    nombre: 'Alimento',
+    colorHex: '#D97706',
+    icono: 'wheat',
+    rubroEquivalente: 'materiaPrima',
+    oculta: false,
+    operarioPermitido: false,
+  },
+  {
+    id: 'agua',
+    nombre: 'Agua',
+    colorHex: '#0284C7',
+    icono: 'droplets',
+    rubroEquivalente: 'serviciosPublicos',
+    oculta: false,
+    operarioPermitido: true,
+  },
+  {
+    id: 'medicina',
+    nombre: 'Medicina',
+    colorHex: '#C8372D',
+    icono: 'pill',
+    rubroEquivalente: 'vacunasMedicamentos',
+    oculta: false,
+    operarioPermitido: false,
+  },
+  {
+    id: 'trabajador',
+    nombre: 'Trabajador',
+    colorHex: '#5B8C3A',
+    icono: 'users',
+    rubroEquivalente: 'gastosPersonal',
+    oculta: false,
+    operarioPermitido: false,
+  },
+  {
+    id: 'veterinario',
+    nombre: 'Veterinario',
+    colorHex: '#7C3AED',
+    icono: 'stethoscope',
+    rubroEquivalente: 'honorarios',
+    oculta: false,
+    operarioPermitido: false,
+  },
+  {
+    id: 'otro',
+    nombre: 'Otro',
+    colorHex: '#6B4A2E',
+    icono: 'tag',
+    rubroEquivalente: 'diversos',
+    oculta: false,
+    operarioPermitido: true,
+  },
+];
+
+export type FrecuenciaGastoRecurrente = 'semanal' | 'quincenal' | 'mensual';
+
+export interface GastoGeneral extends SyncMeta {
+  fecha: string; // YYYY-MM-DD
+  categoriaId: string;
+  nombrePersonalizado?: string;
+  descripcion: string;
+  valorCOP: number;
+  proveedor: string;
+  formaPago: FormaPagoVenta;
+  loteIds: string[]; // ['GRANJA'] para toda la granja o IDs de lotes
+  fotoComprobanteDataUrl?: string | null;
+  revisadoPorAdmin: boolean;
+  recurrenteOrigenId?: string | null;
+}
+
+export interface GastoRecurrente extends SyncMeta {
+  categoriaId: string;
+  nombrePersonalizado?: string;
+  descripcion: string;
+  valorCOP: number;
+  proveedor: string;
+  formaPago: FormaPagoVenta;
+  loteIds: string[];
+  frecuencia: FrecuenciaGastoRecurrente;
+  proximoVencimiento: string; // YYYY-MM-DD
+  ultimaAplicacion?: string | null;
+  activo: boolean;
+}
+
 // Sincronización entre teléfonos y conflictos
 export type SyncTableName =
   | 'lotes'
@@ -522,7 +744,11 @@ export type SyncTableName =
   | 'otrasSalidasHuevo'
   | 'ajustesBodega'
   | 'cierresDia'
-  | 'pedidosHuevo';
+  | 'pedidosHuevo'
+  | 'productosConcentrado'
+  | 'movimientosConcentrado'
+  | 'gastosGenerales'
+  | 'gastosRecurrentes';
 
 export interface SyncConflict {
   id: string;
@@ -564,6 +790,7 @@ export type SubVistaMas =
   | 'manejos'
   | 'inventarios'
   | 'bodega'
+  | 'concentrado'
   | 'cierre'
   | 'guias'
   | 'sincronizar'
@@ -597,4 +824,7 @@ export interface AppSettings {
   modoVistaBodega: ModoVistaBodega;
   inventarioConfig: InventarioConfig;
   costosParametros: CostosParametros;
+  migradoConcentradoV1?: boolean;
+  categoriasGastoConfig?: CategoriaGastoConfig[];
+  sugerenciasGastoOtro?: string[];
 }

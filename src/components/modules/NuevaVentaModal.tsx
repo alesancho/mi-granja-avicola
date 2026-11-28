@@ -61,11 +61,11 @@ interface DraftRow {
   precioEditadoManual: boolean;
 }
 
-const UNIDAD_LABELS: Record<UnidadVentaHuevo, string> = {
+const getUnidadLabels = (huevosPorPanal: number): Record<UnidadVentaHuevo, string> => ({
   huevos: 'Huevos',
-  bandejas_30: 'Bandejas (30)',
+  bandejas_30: `Panales (${huevosPorPanal})`,
   docenas: 'Docenas (12)',
-};
+});
 
 export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   open,
@@ -80,6 +80,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   onSaveCliente,
   onSaveVenta,
 }) => {
+  const UNIDAD_LABELS = getUnidadLabels(huevosPorPanal);
   const isAdmin = activeUser.rol === 'Administrador';
   const hoy = todayISO();
 
@@ -113,8 +114,8 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
         : (['AA', 'A'] as TipoSalidaHuevo[]);
     return baseList.map((calidad) => {
       const unidad: UnidadVentaHuevo = 'bandejas_30';
-      const vigente = getPrecioVigentePorCalidad(calidad, preciosCalidad, refFecha, cli);
-      const precioUnit = getPrecioPorUnidadDesdeVigente(vigente, unidad);
+      const vigente = getPrecioVigentePorCalidad(calidad, preciosCalidad, refFecha, cli, huevosPorPanal);
+      const precioUnit = getPrecioPorUnidadDesdeVigente(vigente, unidad, huevosPorPanal);
       return {
         calidad,
         cantidad: '',
@@ -160,11 +161,14 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
           row.calidad,
           preciosCalidad,
           nextFecha,
-          nextCliente
+          nextCliente,
+          huevosPorPanal
         );
         return {
           ...row,
-          precioPorUnidad: String(getPrecioPorUnidadDesdeVigente(vigente, row.unidad)),
+          precioPorUnidad: String(
+            getPrecioPorUnidadDesdeVigente(vigente, row.unidad, huevosPorPanal)
+          ),
         };
       })
     );
@@ -177,11 +181,17 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
     .filter((r) => Number(r.cantidad) > 0)
     .map((r) => {
       const qty = Math.max(0, Number(r.cantidad) || 0);
-      const vigente = getPrecioVigentePorCalidad(r.calidad, preciosCalidad, fecha, selectedCliente);
+      const vigente = getPrecioVigentePorCalidad(
+        r.calidad,
+        preciosCalidad,
+        fecha,
+        selectedCliente,
+        huevosPorPanal
+      );
       const priceUnit = isAdmin
         ? Math.max(0, Number(r.precioPorUnidad) || 0)
-        : getPrecioPorUnidadDesdeVigente(vigente, r.unidad);
-      return calcularLineaVenta(r.calidad, qty, r.unidad, priceUnit);
+        : getPrecioPorUnidadDesdeVigente(vigente, r.unidad, huevosPorPanal);
+      return calcularLineaVenta(r.calidad, qty, r.unidad, priceUnit, huevosPorPanal);
     });
 
   // Detectar qué calidades tienen un precio modificado respecto al vigente
@@ -193,9 +203,14 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
             r.calidad,
             preciosCalidad,
             fecha,
-            selectedCliente
+            selectedCliente,
+            huevosPorPanal
           );
-          const precioVigenteUnit = getPrecioPorUnidadDesdeVigente(vigente, r.unidad);
+          const precioVigenteUnit = getPrecioPorUnidadDesdeVigente(
+            vigente,
+            r.unidad,
+            huevosPorPanal
+          );
           const precioIngresado = Math.max(0, Math.round(Number(r.precioPorUnidad) || 0));
           return {
             row: r,
@@ -251,15 +266,16 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
               next.calidad,
               preciosCalidad,
               fecha,
-              selectedCliente
+              selectedCliente,
+              huevosPorPanal
             );
             next.precioPorUnidad = String(
-              getPrecioPorUnidadDesdeVigente(vigente, patch.unidad)
+              getPrecioPorUnidadDesdeVigente(vigente, patch.unidad, huevosPorPanal)
             );
           } else {
             const currentVal = Math.max(0, Number(row.precioPorUnidad) || 0);
             next.precioPorUnidad = String(
-              convertirPrecioEntreUnidades(currentVal, row.unidad, patch.unidad)
+              convertirPrecioEntreUnidades(currentVal, row.unidad, patch.unidad, huevosPorPanal)
             );
           }
         }
@@ -270,14 +286,20 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
 
   const handleAddQuality = (calidad: TipoSalidaHuevo) => {
     const unidad: UnidadVentaHuevo = 'bandejas_30';
-    const vigente = getPrecioVigentePorCalidad(calidad, preciosCalidad, fecha, selectedCliente);
+    const vigente = getPrecioVigentePorCalidad(
+      calidad,
+      preciosCalidad,
+      fecha,
+      selectedCliente,
+      huevosPorPanal
+    );
     setRows((prev) => [
       ...prev,
       {
         calidad,
         cantidad: '',
         unidad,
-        precioPorUnidad: String(getPrecioPorUnidadDesdeVigente(vigente, unidad)),
+        precioPorUnidad: String(getPrecioPorUnidadDesdeVigente(vigente, unidad, huevosPorPanal)),
         precioEditadoManual: false,
       },
     ]);
@@ -357,15 +379,21 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
     }
 
     if (exceededQualities.length > 0) {
+      const detalleStock = exceededQualities
+        .map(
+          (x) =>
+            `${x.label}: pides ${formatPanalesYHuevos(x.solicitado, huevosPorPanal)}, en bodega hay ${formatPanalesYHuevos(x.disponible, huevosPorPanal)}`
+        )
+        .join(' · ');
       if (!isAdmin) {
         setErrorMsg(
-          'La cantidad supera el saldo en granja. Pide al Administrador que autorice esta venta.'
+          `Saldo insuficiente en bodega (${detalleStock}). Pide al Administrador que autorice esta venta.`
         );
         return;
       }
       if (!confirmStockOverride) {
         setErrorMsg(
-          'La cantidad supera el saldo disponible en granja. Marca la confirmación de Administrador abajo para continuar.'
+          `Saldo insuficiente en bodega (${detalleStock}). Marca la confirmación de Administrador abajo para continuar.`
         );
         return;
       }
@@ -407,7 +435,11 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
         let touchedClienteEspecial = false;
 
         for (const ch of changedPricesSummary) {
-          const preciosUnidad = buildPreciosPorUnidades(ch.precioIngresado, ch.row.unidad);
+          const preciosUnidad = buildPreciosPorUnidades(
+            ch.precioIngresado,
+            ch.row.unidad,
+            huevosPorPanal
+          );
           if (ch.vigente.esPrecioCliente && resolvedClienteObj) {
             nextEspeciales[ch.row.calidad] = {
               ...preciosUnidad,
@@ -652,7 +684,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
               {rows.map((row, idx) => {
                 const saldoDisp = saldoMap.get(row.calidad) ?? 0;
                 const qtyNum = Math.max(0, Number(row.cantidad) || 0);
-                const huevosConv = convertirUnidadAHuevos(qtyNum, row.unidad);
+                const huevosConv = convertirUnidadAHuevos(qtyNum, row.unidad, huevosPorPanal);
                 const precioNum = Math.max(0, Number(row.precioPorUnidad) || 0);
                 const subtotal = Math.round(qtyNum * precioNum);
                 const superaSaldo = huevosConv > saldoDisp;
@@ -660,9 +692,14 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                   row.calidad,
                   preciosCalidad,
                   fecha,
-                  selectedCliente
+                  selectedCliente,
+                  huevosPorPanal
                 );
-                const precioVigenteUnit = getPrecioPorUnidadDesdeVigente(vigente, row.unidad);
+                const precioVigenteUnit = getPrecioPorUnidadDesdeVigente(
+                  vigente,
+                  row.unidad,
+                  huevosPorPanal
+                );
                 const fueModificado =
                   isAdmin && Math.round(precioNum) !== Math.round(precioVigenteUnit);
 

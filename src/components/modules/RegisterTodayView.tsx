@@ -6,8 +6,10 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  PackagePlus,
   Save,
   ShoppingBag,
+  Wheat,
 } from 'lucide-react';
 import { getGuiaLevanteForWeek, getGuiaProduccionForWeek } from '../../data/isaBrownGuide';
 import { FARM_UI } from '../../theme/farmTheme';
@@ -15,9 +17,12 @@ import {
   ClasificacionHuevoDiaria,
   ConsumoModo,
   EggWeightConfig,
+  FASE_CONCENTRADO_LABELS,
   GuiaGeneticaCustom,
   Lote,
+  MovimientoConcentrado,
   OtraSalidaHuevo,
+  ProductoConcentrado,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   UserProfile,
@@ -28,11 +33,14 @@ import {
   CATEGORIAS_NO_CONFORME,
   CATEGORIAS_REVOLTURA,
   computeClasificacionDia,
+  computeConcentradoEstado,
   getCalidadLabel,
+  getDefaultProductoConcentradoForLote,
   getDiaVida,
   getSemanaVida,
   LevanteDiaCalculado,
   ProduccionDiaCalculado,
+  validateSalidaConcentrado,
 } from '../../utils/calculations';
 import {
   addDaysISO,
@@ -53,27 +61,34 @@ import { HelpButton } from '../ui/TutorialModal';
 
 interface RegisterTodayViewProps {
   lote: Lote;
+  lotes: Lote[];
   granjaId: string;
   dispositivoId: string;
   activeUser: UserProfile;
   avesEncasetadas: number;
   levanteDias: LevanteDiaCalculado[];
   produccionDias: ProduccionDiaCalculado[];
+  allLevanteRaw: RegistroDiarioLevante[];
+  allProduccionRaw: RegistroDiarioProduccion[];
   clasificacionRecords: ClasificacionHuevoDiaria[];
   ventasHuevo: VentaHuevo[];
   otrasSalidasHuevo: OtraSalidaHuevo[];
   guiasCustom: GuiaGeneticaCustom[];
+  productosConcentrado: ProductoConcentrado[];
+  movimientosConcentrado: MovimientoConcentrado[];
   onSaveLevante: (rec: RegistroDiarioLevante, silent?: boolean) => Promise<void>;
   onSaveProduccion: (rec: RegistroDiarioProduccion, silent?: boolean) => Promise<void>;
   onSaveClasificacion: (rec: ClasificacionHuevoDiaria, silent?: boolean) => Promise<void>;
   onOpenNuevaVenta: () => void;
   onOpenOtraSalida: () => void;
+  onOpenNuevaEntradaConcentrado: (productoId?: string | null) => void;
 }
 
 interface DailyDraft {
   mortalidad: string;
   seleccion: string;
   huevosProducidos: string;
+  productoConcentradoId: string;
   consumoModo: ConsumoModo;
   consumoCantidad: string;
   litrosAgua: string;
@@ -108,31 +123,38 @@ const emptyClasif = (): Record<keyof EggWeightConfig, string> => ({
 
 export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   lote,
+  lotes,
   granjaId,
   dispositivoId,
   activeUser,
   avesEncasetadas,
   levanteDias,
   produccionDias,
+  allLevanteRaw,
+  allProduccionRaw,
   clasificacionRecords,
   ventasHuevo,
   otrasSalidasHuevo,
   guiasCustom,
+  productosConcentrado,
+  movimientosConcentrado,
   onSaveLevante,
   onSaveProduccion,
   onSaveClasificacion,
   onOpenNuevaVenta,
   onOpenOtraSalida,
+  onOpenNuevaEntradaConcentrado,
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
   const hoy = todayISO();
-  const kgPorBulto = getKgPorBulto(lote.presentacionAlimento);
+  const baseKgPorBulto = getKgPorBulto(lote.presentacionAlimento);
 
   const [fecha, setFecha] = useState<string>(hoy >= lote.fechaNacimiento ? hoy : lote.fechaNacimiento);
   const [showClasificacion, setShowClasificacion] = useState(false);
   const [showExtrasAlimento, setShowExtrasAlimento] = useState(false);
   const [showExtrasAves, setShowExtrasAves] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [blockedConcentradoProdId, setBlockedConcentradoProdId] = useState<string | null>(null);
   const [autosaveStatus, setAutosaveStatus] = useState<string | null>(null);
   const [resultadosDia, setResultadosDia] = useState<{
     pctProduccion: number | null;
@@ -147,12 +169,36 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   const semana = getSemanaVida(diaVida);
   const esProduccion = diaVida >= 127;
 
+  const activeConcentradoProducts = useMemo(
+    () => productosConcentrado.filter((p) => !p.eliminadoEn && p.activo),
+    [productosConcentrado]
+  );
+
+  const defaultProdForDay = useMemo(
+    () => getDefaultProductoConcentradoForLote(lote, diaVida, productosConcentrado),
+    [lote, diaVida, productosConcentrado]
+  );
+
+  const concentradoEstadoHoy = useMemo(
+    () =>
+      computeConcentradoEstado(
+        productosConcentrado,
+        movimientosConcentrado,
+        allLevanteRaw,
+        allProduccionRaw,
+        lotes,
+        '9999-12-31'
+      ),
+    [productosConcentrado, movimientosConcentrado, allLevanteRaw, allProduccionRaw, lotes]
+  );
+
   const draftKey = `granja_draft_${lote.id}_${fecha}`;
 
   const [draft, setDraft] = useState<DailyDraft>({
     mortalidad: '0',
     seleccion: '0',
     huevosProducidos: '',
+    productoConcentradoId: defaultProdForDay?.id ?? '',
     consumoModo: lote.presentacionAlimento === 'kilos' ? 'kg' : 'bultos',
     consumoCantidad: '',
     litrosAgua: '',
@@ -170,6 +216,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
 
   useEffect(() => {
     setErrorMsg(null);
+    setBlockedConcentradoProdId(null);
     setResultadosDia(null);
     setAutosaveStatus(null);
 
@@ -177,7 +224,10 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       const savedDraftRaw = localStorage.getItem(draftKey);
       if (savedDraftRaw) {
         const parsed = JSON.parse(savedDraftRaw) as DailyDraft;
-        setDraft(parsed);
+        setDraft({
+          ...parsed,
+          productoConcentradoId: parsed.productoConcentradoId || defaultProdForDay?.id || '',
+        });
         return;
       }
     } catch {
@@ -196,6 +246,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       mortalidad: source ? String(source.mortalidad) : '0',
       seleccion: source ? String(source.seleccion) : '0',
       huevosProducidos: existingProd ? String(existingProd.huevosProducidos) : '',
+      productoConcentradoId: source?.productoConcentradoId || defaultProdForDay?.id || '',
       consumoModo: source
         ? source.consumoModo
         : lote.presentacionAlimento === 'kilos'
@@ -237,7 +288,17 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
           }
         : emptyClasif(),
     });
-  }, [draftKey, fecha, esProduccion, levanteDias, produccionDias, clasificacionRecords, lote.id, lote.presentacionAlimento]);
+  }, [
+    draftKey,
+    fecha,
+    esProduccion,
+    levanteDias,
+    produccionDias,
+    clasificacionRecords,
+    lote.id,
+    lote.presentacionAlimento,
+    defaultProdForDay?.id,
+  ]);
 
   const updateDraft = (patch: Partial<DailyDraft>) => {
     setDraft((prev) => {
@@ -291,6 +352,31 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     return computeClasificacionDia(mock, lote, huevos);
   }, [draft.clasif, draft.huevosProducidos, lote, fecha, granjaId, dispositivoId]);
 
+  const selectedProductoId =
+    draft.productoConcentradoId ||
+    defaultProdForDay?.id ||
+    activeConcentradoProducts[0]?.id ||
+    '';
+
+  const selectedProducto = useMemo(
+    () =>
+      productosConcentrado.find((p) => !p.eliminadoEn && p.id === selectedProductoId) ??
+      defaultProdForDay ??
+      activeConcentradoProducts[0],
+    [productosConcentrado, selectedProductoId, defaultProdForDay, activeConcentradoProducts]
+  );
+
+  const kgPorBulto =
+    selectedProducto?.kgPorBulto && selectedProducto.kgPorBulto > 0
+      ? selectedProducto.kgPorBulto
+      : baseKgPorBulto;
+
+  const selectedProductoEstado = useMemo(
+    () =>
+      concentradoEstadoHoy.productos.find((p) => p.producto.id === selectedProducto?.id) ?? null,
+    [concentradoEstadoHoy.productos, selectedProducto?.id]
+  );
+
   const validateAndCommit = async (silent: boolean) => {
     if (fecha > hoy) {
       if (!silent) setErrorMsg('No puedes registrar una fecha futura. Elige hoy o un día anterior.');
@@ -339,6 +425,37 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       return false;
     }
 
+    const existing = esProduccion
+      ? produccionDias.find((p) => p.raw.fecha === fecha)?.raw
+      : levanteDias.find((l) => l.raw.fecha === fecha)?.raw;
+
+    // REGLA OBLIGATORIA: nunca permitir guardar si el consumo supera el saldo en Bodega de concentrado
+    const consumoKgCheck =
+      draft.consumoModo === 'kg' ? consumoCant : consumoCant * kgPorBulto;
+    if (consumoKgCheck > 0) {
+      const valStock = validateSalidaConcentrado({
+        productoId: selectedProducto?.id,
+        fecha,
+        nuevoConsumoKg: consumoKgCheck,
+        editingConsumoRecordId: existing?.id,
+        productos: productosConcentrado,
+        movimientosConcentrado,
+        registrosLevante: allLevanteRaw,
+        registrosProduccion: allProduccionRaw,
+        lotes,
+      });
+      if (!valStock.ok) {
+        setAutosaveStatus(null);
+        setBlockedConcentradoProdId(selectedProducto?.id ?? null);
+        setErrorMsg(
+          valStock.message ??
+            'No hay suficiente concentrado en bodega. Registra primero la entrada de concentrado.'
+        );
+        return false;
+      }
+    }
+    setBlockedConcentradoProdId(null);
+
     const nowISO = new Date().toISOString();
     const hlc = nextHlc(dispositivoId);
     const autor = `${activeUser.nombre} (${activeUser.rol})`;
@@ -346,12 +463,12 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     const unif = draft.uniformidadPct === '' ? null : Number(draft.uniformidadPct);
 
     if (esProduccion) {
-      const existing = produccionDias.find((p) => p.raw.fecha === fecha)?.raw;
+      const existingProd = existing as RegistroDiarioProduccion | undefined;
       const rec: RegistroDiarioProduccion = {
-        id: existing ? existing.id : crypto.randomUUID(),
+        id: existingProd ? existingProd.id : crypto.randomUUID(),
         granjaId,
         dispositivoId,
-        creadoEn: existing ? existing.creadoEn : nowISO,
+        creadoEn: existingProd ? existingProd.creadoEn : nowISO,
         actualizadoEn: hlc,
         eliminadoEn: null,
         autor,
@@ -359,14 +476,15 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
         fecha,
         mortalidad: Math.round(mort),
         seleccion: Math.round(sel),
-        avesVendidasTrasladadas: existing?.avesVendidasTrasladadas ?? 0,
+        avesVendidasTrasladadas: existingProd?.avesVendidasTrasladadas ?? 0,
         litrosAgua: agua,
-        documentoEntradaAlimento: draft.documentoEntrada.trim(),
-        valorPorBulto: Math.round(Number(draft.valorPorBulto || 0)),
-        bultosEntran: Number(draft.bultosEntran || 0),
+        documentoEntradaAlimento: existingProd?.documentoEntradaAlimento ?? '',
+        valorPorBulto: existingProd?.valorPorBulto ?? 0,
+        bultosEntran: existingProd?.bultosEntran ?? 0,
+        productoConcentradoId: selectedProducto?.id,
         consumoModo: draft.consumoModo,
         consumoCantidad: consumoCant,
-        bultosTrasladados: existing?.bultosTrasladados ?? 0,
+        bultosTrasladados: existingProd?.bultosTrasladados ?? 0,
         huevosProducidos: Math.round(huevos),
         descarteCantidad: Math.round(descCant),
         descartePrecioPromedio: Math.round(Number(draft.descartePrecioPromedio || 0)),
@@ -410,12 +528,12 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
         await onSaveClasificacion(clasRec, silent);
       }
     } else {
-      const existing = levanteDias.find((l) => l.raw.fecha === fecha)?.raw;
+      const existingLev = existing as RegistroDiarioLevante | undefined;
       const rec: RegistroDiarioLevante = {
-        id: existing ? existing.id : crypto.randomUUID(),
+        id: existingLev ? existingLev.id : crypto.randomUUID(),
         granjaId,
         dispositivoId,
-        creadoEn: existing ? existing.creadoEn : nowISO,
+        creadoEn: existingLev ? existingLev.creadoEn : nowISO,
         actualizadoEn: hlc,
         eliminadoEn: null,
         autor,
@@ -423,14 +541,15 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
         fecha,
         mortalidad: Math.round(mort),
         seleccion: Math.round(sel),
-        avesVendidasTrasladadas: existing?.avesVendidasTrasladadas ?? 0,
+        avesVendidasTrasladadas: existingLev?.avesVendidasTrasladadas ?? 0,
         litrosAgua: agua,
-        documentoEntradaAlimento: draft.documentoEntrada.trim(),
-        valorPorBulto: Math.round(Number(draft.valorPorBulto || 0)),
-        bultosEntran: Number(draft.bultosEntran || 0),
+        documentoEntradaAlimento: existingLev?.documentoEntradaAlimento ?? '',
+        valorPorBulto: existingLev?.valorPorBulto ?? 0,
+        bultosEntran: existingLev?.bultosEntran ?? 0,
+        productoConcentradoId: selectedProducto?.id,
         consumoModo: draft.consumoModo,
         consumoCantidad: consumoCant,
-        bultosTrasladados: existing?.bultosTrasladados ?? 0,
+        bultosTrasladados: existingLev?.bultosTrasladados ?? 0,
         pesoPromedioG: peso,
         uniformidadPct: unif,
         observaciones: draft.observaciones.trim(),
@@ -439,6 +558,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     }
 
     if (silent) {
+      setErrorMsg(null);
       setAutosaveStatus('Autoguardado en este teléfono');
       return true;
     }
@@ -504,7 +624,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     <form onSubmit={handleSubmit} className="space-y-4">
       {/* Encabezado y selector de fecha con flechas */}
       <div className={`${FARM_UI.card} p-4`}>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
               Registrar hoy
@@ -513,10 +633,27 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
               {lote.numeroLote} · Día {diaVida} · Sem. {semana} ({esProduccion ? 'Producción' : 'Levante'})
             </p>
           </div>
-          <HelpButton
-            title="Cómo registrar el día"
-            body="Anota solo las aves muertas o seleccionadas, los huevos recogidos (si está en postura), el alimento y el agua. Cada campo se autoguarda al salir. Al tocar Guardar verás de inmediato el % de producción, consumo por ave y saldo de aves."
-          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenNuevaEntradaConcentrado(selectedProducto?.id)}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3 text-xs font-extrabold tabular-nums-mono transition-colors ${
+                concentradoEstadoHoy.alertaFarmPocosDias || concentradoEstadoHoy.totalSaldoBultos <= 0
+                  ? 'border-[#C8372D] bg-[#FDECEA] text-[#8E211A] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]'
+                  : concentradoEstadoHoy.alertaStockMinimoCount > 0
+                  ? 'border-[#F2A81D] bg-[#FEF4DA] text-[#6B4200] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FCE09A]'
+                  : 'border-[#5B8C3A]/50 bg-[#EDF5E6] text-[#2A4B16] dark:border-[#82B95C]/50 dark:bg-[#233818] dark:text-[#B9E29A]'
+              }`}
+              title="Saldo actual en Bodega de concentrado"
+            >
+              <Wheat className="h-3.5 w-3.5" strokeWidth={2.25} />
+              Bodega: {formatNumber(concentradoEstadoHoy.totalSaldoBultos, 1)} bultos
+            </button>
+            <HelpButton
+              title="Cómo registrar el día"
+              body="Anota solo las aves muertas o seleccionadas, los huevos recogidos (si está en postura), el concentrado y el agua. El consumo se descuenta automáticamente de la Bodega de concentrado y se bloquea si no hay stock suficiente."
+            />
+          </div>
         </div>
 
         <div className="mt-3 flex items-center gap-2">
@@ -573,12 +710,33 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
           >
             Otra salida
           </button>
+          <button
+            type="button"
+            onClick={() => onOpenNuevaEntradaConcentrado(selectedProducto?.id)}
+            className={FARM_UI.btnSecondary}
+          >
+            <PackagePlus className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+            Entrada concentrado
+          </button>
         </div>
       </div>
 
       {errorMsg && (
-        <div className="rounded-2xl border border-[#C8372D] bg-[#FDECEA] p-4 text-sm font-bold text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
-          {errorMsg}
+        <div className="space-y-3 rounded-2xl border-2 border-[#C8372D] bg-[#FDECEA] p-4 text-sm font-bold text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2.25} />
+            <span>{errorMsg}</span>
+          </div>
+          {blockedConcentradoProdId !== null && (
+            <button
+              type="button"
+              onClick={() => onOpenNuevaEntradaConcentrado(blockedConcentradoProdId)}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#3F6B23] px-4 text-xs font-extrabold text-white hover:bg-[#32571B]"
+            >
+              <PackagePlus className="h-4 w-4" strokeWidth={2.25} />
+              Nueva entrada de concentrado
+            </button>
+          )}
         </div>
       )}
 
@@ -630,20 +788,22 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                   onChange={(v) => updateDraft({ descarteCantidad: v })}
                   onBlurSave={handleFieldBlur}
                 />
-                <div>
-                  <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                    Precio prom. (COP)
-                  </label>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    value={draft.descartePrecioPromedio}
-                    onChange={(e) => updateDraft({ descartePrecioPromedio: e.target.value })}
-                    onBlur={handleFieldBlur}
-                    className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
-                  />
-                </div>
+                {isAdmin && (
+                  <div>
+                    <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                      Precio prom. (COP)
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      value={draft.descartePrecioPromedio}
+                      onChange={(e) => updateDraft({ descartePrecioPromedio: e.target.value })}
+                      onBlur={handleFieldBlur}
+                      className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
                     Comprador
@@ -818,33 +978,85 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
 
       {/* Tarjeta 3: ALIMENTO Y AGUA */}
       <section className={`${FARM_UI.card} p-4`}>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
             3. Alimento y agua
           </h2>
-          {lote.presentacionAlimento !== 'kilos' && (
-            <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
-              <button
-                type="button"
-                onClick={() => updateDraft({ consumoModo: 'bultos' })}
-                className={`min-h-[38px] rounded-full px-3.5 text-xs font-bold ${
-                  draft.consumoModo === 'bultos'
-                    ? 'bg-[#C8372D] text-white'
-                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+          <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+            <button
+              type="button"
+              onClick={() => updateDraft({ consumoModo: 'bultos' })}
+              className={`min-h-[38px] rounded-full px-3.5 text-xs font-bold ${
+                draft.consumoModo === 'bultos'
+                  ? 'bg-[#C8372D] text-white'
+                  : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+              }`}
+            >
+              Bultos
+            </button>
+            <button
+              type="button"
+              onClick={() => updateDraft({ consumoModo: 'kg' })}
+              className={`min-h-[38px] rounded-full px-3.5 text-xs font-bold ${
+                draft.consumoModo === 'kg'
+                  ? 'bg-[#C8372D] text-white'
+                  : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+              }`}
+            >
+              Kilos
+            </button>
+          </div>
+        </div>
+
+        {/* Selector de producto de concentrado y saldo disponible */}
+        <div className="mt-3 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              Concentrado consumido de Bodega:
+            </label>
+            {selectedProductoEstado && (
+              <span
+                className={`text-xs font-extrabold tabular-nums-mono ${
+                  selectedProductoEstado.saldoBultos <= 0
+                    ? 'text-[#C8372D] dark:text-[#E66358]'
+                    : 'text-[#3F6B23] dark:text-[#82B95C]'
                 }`}
               >
-                Bultos
-              </button>
+                Saldo: {formatNumber(selectedProductoEstado.saldoBultos, 1)} bultos (
+                {formatNumber(selectedProductoEstado.saldoKg, 0)} kg)
+              </span>
+            )}
+          </div>
+          {activeConcentradoProducts.length > 0 ? (
+            <select
+              value={selectedProducto?.id ?? ''}
+              onChange={(e) => {
+                updateDraft({ productoConcentradoId: e.target.value });
+                setBlockedConcentradoProdId(null);
+              }}
+              className={`${FARM_UI.input} mt-1.5 !min-h-[44px] !text-sm font-bold`}
+            >
+              {activeConcentradoProducts.map((p) => {
+                const st = concentradoEstadoHoy.productos.find((x) => x.producto.id === p.id);
+                return (
+                  <option key={p.id} value={p.id}>
+                    {p.nombre} ({FASE_CONCENTRADO_LABELS[p.fase]}) · {p.kgPorBulto} kg — Hay{' '}
+                    {formatNumber(st?.saldoBultos ?? 0, 1)} bultos
+                  </option>
+                );
+              })}
+            </select>
+          ) : (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#C8372D] dark:text-[#E66358]">
+              <span className="font-bold">
+                No hay productos en la Bodega de concentrado.
+              </span>
               <button
                 type="button"
-                onClick={() => updateDraft({ consumoModo: 'kg' })}
-                className={`min-h-[38px] rounded-full px-3.5 text-xs font-bold ${
-                  draft.consumoModo === 'kg'
-                    ? 'bg-[#C8372D] text-white'
-                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
-                }`}
+                onClick={() => onOpenNuevaEntradaConcentrado(null)}
+                className="rounded-full bg-[#3F6B23] px-3 py-1.5 font-bold text-white"
               >
-                Kilos
+                Nueva entrada de concentrado
               </button>
             </div>
           )}
@@ -858,7 +1070,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
             onBlurSave={handleFieldBlur}
             step={draft.consumoModo === 'bultos' ? 0.5 : 5}
             allowDecimal
-            helperText={`Equivalente: ${formatNumber(consumoKgPreview, 1)} kg`}
+            helperText={`Equivalente: ${formatNumber(consumoKgPreview, 1)} kg (${kgPorBulto} kg/bulto)`}
           />
 
           <StepperNumberInput
@@ -877,7 +1089,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
             onClick={() => setShowExtrasAlimento((v) => !v)}
             className="flex min-h-[44px] w-full items-center justify-between text-left text-sm font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]"
           >
-            <span>Entrada de alimento a bodega o pesaje semanal (opcional)</span>
+            <span>Pesaje semanal de aves o compra de concentrado (opcional)</span>
             {showExtrasAlimento ? (
               <ChevronUp className="h-4 w-4" strokeWidth={2.25} />
             ) : (
@@ -886,72 +1098,52 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
           </button>
 
           {showExtrasAlimento && (
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <StepperNumberInput
-                label="Bultos que entran"
-                value={draft.bultosEntran}
-                onChange={(v) => updateDraft({ bultosEntran: v })}
-                onBlurSave={handleFieldBlur}
-                allowDecimal
-              />
-              <div>
-                <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                  Valor $ bulto (COP)
-                </label>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={draft.valorPorBulto}
-                  onChange={(e) => updateDraft({ valorPorBulto: e.target.value })}
-                  onBlur={handleFieldBlur}
-                  placeholder="Ej. 86000"
-                  className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
-                />
+            <div className="mt-3 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 text-xs dark:border-[#5C402D] dark:bg-[#241710]">
+                <span className="font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  ¿Llegó concentrado nuevo a la bodega?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onOpenNuevaEntradaConcentrado(selectedProducto?.id)}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#3F6B23] px-3.5 text-xs font-bold text-white hover:bg-[#32571B]"
+                >
+                  <PackagePlus className="h-3.5 w-3.5" strokeWidth={2.25} />
+                  Nueva entrada de concentrado
+                </button>
               </div>
-              <div>
-                <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                  Doc. entrada
-                </label>
-                <input
-                  type="text"
-                  value={draft.documentoEntrada}
-                  onChange={(e) => updateDraft({ documentoEntrada: e.target.value })}
-                  onBlur={handleFieldBlur}
-                  placeholder="Remisión / factura"
-                  className={`${FARM_UI.input} mt-1.5`}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                  Peso muestra ave (g)
-                </label>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  value={draft.pesoPromedioG}
-                  onChange={(e) => updateDraft({ pesoPromedioG: e.target.value })}
-                  onBlur={handleFieldBlur}
-                  placeholder="Opcional"
-                  className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                  Uniformidad (%)
-                </label>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  max={100}
-                  value={draft.uniformidadPct}
-                  onChange={(e) => updateDraft({ uniformidadPct: e.target.value })}
-                  onBlur={handleFieldBlur}
-                  placeholder="Opcional"
-                  className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
-                />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    Peso muestra ave (g)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    value={draft.pesoPromedioG}
+                    onChange={(e) => updateDraft({ pesoPromedioG: e.target.value })}
+                    onBlur={handleFieldBlur}
+                    placeholder="Opcional"
+                    className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    Uniformidad (%)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    max={100}
+                    value={draft.uniformidadPct}
+                    onChange={(e) => updateDraft({ uniformidadPct: e.target.value })}
+                    onBlur={handleFieldBlur}
+                    placeholder="Opcional"
+                    className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
+                  />
+                </div>
               </div>
             </div>
           )}

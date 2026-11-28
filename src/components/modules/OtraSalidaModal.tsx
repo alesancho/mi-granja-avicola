@@ -72,7 +72,7 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
   if (!open) return null;
 
   const qtyNum = Math.max(0, Number(cantidad) || 0);
-  const huevosConv = convertirUnidadAHuevos(qtyNum, unidad);
+  const huevosConv = convertirUnidadAHuevos(qtyNum, unidad, huevosPorPanal);
   const saldoDisp = saldoMap.get(calidad) ?? 0;
   const superaSaldo = huevosConv > saldoDisp;
 
@@ -88,12 +88,17 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
       return;
     }
     if (superaSaldo) {
+      const detalle = `${getCalidadLabel(calidad)}: salen ${formatPanalesYHuevos(huevosConv, huevosPorPanal)}, en bodega hay ${formatPanalesYHuevos(saldoDisp, huevosPorPanal)}`;
       if (!isAdmin) {
-        setErrorMsg('La salida supera el saldo disponible. Solo un Administrador puede autorizarla.');
+        setErrorMsg(
+          `Saldo insuficiente en bodega (${detalle}). Solo un Administrador puede autorizarla.`
+        );
         return;
       }
       if (!confirmOverride) {
-        setErrorMsg('Marca la confirmación de Administrador para guardar superando el saldo.');
+        setErrorMsg(
+          `Saldo insuficiente en bodega (${detalle}). Marca la confirmación de Administrador para guardar.`
+        );
         return;
       }
     }
@@ -242,7 +247,7 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
                 className={`${FARM_UI.input} mt-1`}
               >
                 <option value="huevos">Huevos</option>
-                <option value="bandejas_30">Bandejas (30)</option>
+                <option value="bandejas_30">Panales ({huevosPorPanal})</option>
                 <option value="docenas">Docenas</option>
               </select>
             </div>

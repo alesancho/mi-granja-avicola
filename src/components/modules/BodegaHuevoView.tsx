@@ -613,13 +613,13 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
                           </div>
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums-mono">
-                          {r.saldoInicial === 0 ? '0' : fmt(r.saldoInicial, false)}
+                          {r.saldoInicial === 0 ? '0' : fmt(r.saldoInicial)}
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums-mono">
                           {r.entraHoy > 0 ? (
                             <div className="inline-flex flex-col items-end">
                               <span className="font-bold text-[#3F6B23] dark:text-[#82B95C]">
-                                +{fmt(r.entraHoy, false)}
+                                +{fmt(r.entraHoy)}
                               </span>
                               {r.detallePorLote.length > 0 && (
                                 <button
@@ -643,10 +643,10 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
                           )}
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums-mono">
-                          {r.vendidoHoy > 0 ? fmt(r.vendidoHoy, false) : '0'}
+                          {r.vendidoHoy > 0 ? fmt(r.vendidoHoy) : '0'}
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums-mono">
-                          {r.otrasSalidasHoy > 0 ? fmt(r.otrasSalidasHoy, false) : '0'}
+                          {r.otrasSalidasHoy > 0 ? fmt(r.otrasSalidasHoy) : '0'}
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums-mono">
                           {r.ajustesHoy !== 0 ? (
@@ -658,7 +658,7 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
                               }
                             >
                               {r.ajustesHoy > 0 ? '+' : ''}
-                              {fmt(r.ajustesHoy, false)}
+                              {fmt(r.ajustesHoy)}
                             </span>
                           ) : (
                             '0'

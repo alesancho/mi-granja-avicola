@@ -11,8 +11,10 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
+import { BodegaConcentradoView } from './components/modules/BodegaConcentradoView';
 import { BodegaHuevoView } from './components/modules/BodegaHuevoView';
 import { CierreDiaView } from './components/modules/CierreDiaView';
+import { ConcentradoModalMode, ConcentradoMovModal } from './components/modules/ConcentradoMovModal';
 import { DashboardView } from './components/modules/DashboardView';
 import { ExcelExportModal } from './components/modules/ExcelExportModal';
 import { GuiasView } from './components/modules/GuiasView';
@@ -22,6 +24,7 @@ import { ManejosView } from './components/modules/ManejosView';
 import { MoneyView } from './components/modules/MoneyView';
 import { MoreHubView } from './components/modules/MoreHubView';
 import { NuevaVentaModal } from './components/modules/NuevaVentaModal';
+import { NuevoGastoModal } from './components/modules/NuevoGastoModal';
 import { OtraSalidaModal } from './components/modules/OtraSalidaModal';
 import { RegisterTodayView } from './components/modules/RegisterTodayView';
 import { SyncView } from './components/modules/SyncView';
@@ -43,6 +46,7 @@ import {
   migrateLegacySalidasHuevo,
   requestPersistentStorage,
   saveSettings,
+  verifyAndMigrateBodegaConcentrado,
   verifyAndMigrateBodegaUnica,
 } from './db/dexieDb';
 import {
@@ -63,17 +67,22 @@ import {
   CostoLevanteSemana,
   CostoProduccionSemana,
   CostosParametros,
+  DEFAULT_CATEGORIAS_GASTO,
   EggWeightConfig,
+  GastoGeneral,
+  GastoRecurrente,
   GuiaGeneticaCustom,
   InventarioConfig,
   LinkedDevice,
   Lote,
   ManejoSanitario,
+  MovimientoConcentrado,
   MovimientoInventario,
   NavTabPrincipal,
   OtraSalidaHuevo,
   PedidoHuevo,
   PrecioCalidadHuevo,
+  ProductoConcentrado,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   SalidaHuevo,
@@ -90,13 +99,16 @@ import {
   computeBodegaParaManana,
   computeCarteraPorCliente,
   computeCierresEstado,
+  computeConcentradoEstado,
   computeFarmWeightedAvgCostCOP,
+  computeGastosGeneralesEstado,
   computeLoteAnalytics,
   computeVentasEstado,
   getCalidadLabel,
   getDiaVida,
+  getNextFechaRecurrente,
 } from './utils/calculations';
-import { addDaysISO, formatCOP, formatPanalesYHuevos, todayISO } from './utils/formatters';
+import { addDaysISO, formatCOP, formatNumber, formatPanalesYHuevos, todayISO } from './utils/formatters';
 import { generateUUID, nextHlc } from './utils/hlc';
 
 interface UndoExtraOp {
@@ -136,6 +148,10 @@ export default function App() {
   const [ajustesBodega, setAjustesBodega] = useState<AjusteBodegaHuevo[]>([]);
   const [cierresDia, setCierresDia] = useState<CierreDiaBodega[]>([]);
   const [pedidosHuevo, setPedidosHuevo] = useState<PedidoHuevo[]>([]);
+  const [productosConcentrado, setProductosConcentrado] = useState<ProductoConcentrado[]>([]);
+  const [movimientosConcentrado, setMovimientosConcentrado] = useState<MovimientoConcentrado[]>([]);
+  const [gastosGenerales, setGastosGenerales] = useState<GastoGeneral[]>([]);
+  const [gastosRecurrentes, setGastosRecurrentes] = useState<GastoRecurrente[]>([]);
   const [conflictos, setConflictos] = useState<SyncConflict[]>([]);
   const [linkedDevices, setLinkedDevices] = useState<LinkedDevice[]>([]);
   const [usuarios, setUsuarios] = useState<UserProfile[]>(DEFAULT_USERS);
@@ -143,6 +159,18 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavTabPrincipal>('inicio');
   const [subVistaMas, setSubVistaMas] = useState<SubVistaMas>('menu');
+  const [moneyInitialTab, setMoneyInitialTab] = useState<
+    'ventas' | 'cobros' | 'precios' | 'gastos' | 'costos_prod' | 'costos_lev' | 'parametros' | undefined
+  >(undefined);
+  const [concentradoModal, setConcentradoModal] = useState<{
+    mode: ConcentradoModalMode;
+    productoId?: string | null;
+    editingMov?: MovimientoConcentrado | null;
+  } | null>(null);
+  const [gastoModal, setGastoModal] = useState<{
+    editing?: GastoGeneral | null;
+    fromRecurrente?: GastoRecurrente | null;
+  } | null>(null);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [showNuevaVenta, setShowNuevaVenta] = useState(false);
@@ -180,6 +208,10 @@ export default function App() {
       ajustesRows,
       cierresRows,
       pedidosRows,
+      prodConcRows,
+      movConcRows,
+      gastosRows,
+      gastosRecRows,
       conflictRows,
       deviceRows,
       userRows,
@@ -203,6 +235,10 @@ export default function App() {
       db.ajustesBodega.toArray(),
       db.cierresDia.toArray(),
       db.pedidosHuevo.toArray(),
+      db.productosConcentrado.toArray(),
+      db.movimientosConcentrado.toArray(),
+      db.gastosGenerales.toArray(),
+      db.gastosRecurrentes.toArray(),
       db.conflictos.toArray(),
       db.dispositivosVinculados.toArray(),
       db.usuarios.toArray(),
@@ -243,13 +279,17 @@ export default function App() {
     setAjustesBodega(ajustesRows);
     setCierresDia(cierresRows);
     setPedidosHuevo(pedidosRows);
+    setProductosConcentrado(prodConcRows);
+    setMovimientosConcentrado(movConcRows);
+    setGastosGenerales(gastosRows);
+    setGastosRecurrentes(gastosRecRows);
     setConflictos(conflictRows);
     setLinkedDevices(deviceRows);
     setUsuarios(activeUsers);
     setUnsyncedCount(await countUnsyncedChanges(nextCfg));
   }, []);
 
-  // Arranque inicial desde Dexie + solicitud de almacenamiento persistente + precios base + migración Bodega Única
+  // Arranque inicial desde Dexie + almacenamiento persistente + precios base + migraciones Bodega Única y Concentrado
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -257,6 +297,7 @@ export default function App() {
       await requestPersistentStorage();
       await migrateLegacySalidasHuevo(cfg);
       await verifyAndMigrateBodegaUnica(cfg);
+      await verifyAndMigrateBodegaConcentrado(cfg);
       await ensureBasePreciosCalidad(cfg);
       if (!mounted) return;
       await reloadAllFromDexie(cfg);
@@ -406,6 +447,60 @@ export default function App() {
     ]
   );
 
+  const categoriasGastoConfig = useMemo(
+    () =>
+      settings.categoriasGastoConfig && settings.categoriasGastoConfig.length > 0
+        ? settings.categoriasGastoConfig
+        : DEFAULT_CATEGORIAS_GASTO,
+    [settings.categoriasGastoConfig]
+  );
+
+  // Estado único de Bodega de concentrado de toda la granja (completamente separada de Bodega de huevo)
+  const concentradoEstado = useMemo(
+    () =>
+      computeConcentradoEstado(
+        productosConcentrado,
+        movimientosConcentrado,
+        registrosLevante,
+        registrosProduccion,
+        lotes,
+        todayISO()
+      ),
+    [productosConcentrado, movimientosConcentrado, registrosLevante, registrosProduccion, lotes]
+  );
+
+  // Estado resumen de Gastos Generales y recordatorios recurrentes
+  const gastosEstado = useMemo(
+    () =>
+      computeGastosGeneralesEstado({
+        gastos: gastosGenerales,
+        gastosRecurrentes,
+        categoriasConfig: categoriasGastoConfig,
+        ventasHuevo,
+        hoy: todayISO(),
+      }),
+    [gastosGenerales, gastosRecurrentes, categoriasGastoConfig, ventasHuevo]
+  );
+
+  const concentradoDataMemo = useMemo(
+    () => ({
+      productos: productosConcentrado,
+      movimientos: movimientosConcentrado,
+    }),
+    [productosConcentrado, movimientosConcentrado]
+  );
+
+  const gastosDataMemo = useMemo(
+    () => ({
+      gastosGenerales,
+      categoriasConfig: categoriasGastoConfig,
+      lotes,
+      allLevanteRecords: registrosLevante,
+      allProduccionRecords: registrosProduccion,
+    }),
+    [gastosGenerales, categoriasGastoConfig, lotes, registrosLevante, registrosProduccion]
+  );
+
   const farmWeightedAvgCostCOP = useMemo(
     () =>
       computeFarmWeightedAvgCostCOP(
@@ -420,7 +515,9 @@ export default function App() {
         costosProduccion,
         guiasCustom,
         settings.inventarioConfig,
-        settings.costosParametros
+        settings.costosParametros,
+        concentradoDataMemo,
+        gastosDataMemo
       ),
     [
       lotes,
@@ -435,10 +532,12 @@ export default function App() {
       guiasCustom,
       settings.inventarioConfig,
       settings.costosParametros,
+      concentradoDataMemo,
+      gastosDataMemo,
     ]
   );
 
-  // Analítica del lote activo (recalculada desde registros primarios + ventas PEPS)
+  // Analítica del lote activo (recalculada desde registros primarios + ventas PEPS + concentrado + gastos generales)
   const activeAnalytics = useMemo(() => {
     if (!activeLote) return null;
     return computeLoteAnalytics(
@@ -457,7 +556,9 @@ export default function App() {
       settings.costosParametros,
       ventasHuevo,
       otrasSalidasHuevo,
-      bodegaEstado.pepsSalesByLote[activeLote.id] ?? []
+      bodegaEstado.pepsSalesByLote[activeLote.id] ?? [],
+      concentradoDataMemo,
+      gastosDataMemo
     );
   }, [
     activeLote,
@@ -476,6 +577,8 @@ export default function App() {
     ventasHuevo,
     otrasSalidasHuevo,
     bodegaEstado.pepsSalesByLote,
+    concentradoDataMemo,
+    gastosDataMemo,
   ]);
 
   const dashboardSalesKpis = useMemo(() => {
@@ -612,6 +715,10 @@ export default function App() {
         db.ventasHuevo,
         db.cobrosAbono,
         db.otrasSalidasHuevo,
+        db.productosConcentrado,
+        db.movimientosConcentrado,
+        db.gastosGenerales,
+        db.gastosRecurrentes,
       ],
       async () => {
         await db.lotes.bulkPut(bundle.lotes);
@@ -629,8 +736,16 @@ export default function App() {
         await db.ventasHuevo.bulkPut(bundle.ventasHuevo);
         await db.cobrosAbono.bulkPut(bundle.cobrosAbono);
         await db.otrasSalidasHuevo.bulkPut(bundle.otrasSalidasHuevo);
+        await db.productosConcentrado.bulkPut(bundle.productosConcentrado);
+        await db.movimientosConcentrado.bulkPut(bundle.movimientosConcentrado);
+        await db.gastosGenerales.bulkPut(bundle.gastosGenerales);
+        await db.gastosRecurrentes.bulkPut(bundle.gastosRecurrentes);
       }
     );
+    await db.appMeta.put({
+      key: 'bodega_concentrado_migrated_v1',
+      value: { verifiedAt: new Date().toISOString(), granjaId: settings.granjaId, exampleSeed: true },
+    });
     const next = {
       ...settings,
       granjaNombre: 'Granja Eco Huevos',
@@ -646,7 +761,7 @@ export default function App() {
   const handleExportJSON = async () => {
     const payload = {
       app: 'Granja Contable',
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       settings,
       usuarios,
@@ -669,6 +784,10 @@ export default function App() {
       ajustesBodega: await db.ajustesBodega.toArray(),
       cierresDia: await db.cierresDia.toArray(),
       pedidosHuevo: await db.pedidosHuevo.toArray(),
+      productosConcentrado: await db.productosConcentrado.toArray(),
+      movimientosConcentrado: await db.movimientosConcentrado.toArray(),
+      gastosGenerales: await db.gastosGenerales.toArray(),
+      gastosRecurrentes: await db.gastosRecurrentes.toArray(),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -712,6 +831,10 @@ export default function App() {
           db.ajustesBodega,
           db.cierresDia,
           db.pedidosHuevo,
+          db.productosConcentrado,
+          db.movimientosConcentrado,
+          db.gastosGenerales,
+          db.gastosRecurrentes,
         ],
         async () => {
           if (Array.isArray(data.lotes)) await db.lotes.bulkPut(data.lotes as Lote[]);
@@ -751,8 +874,20 @@ export default function App() {
             await db.cierresDia.bulkPut(data.cierresDia as CierreDiaBodega[]);
           if (Array.isArray(data.pedidosHuevo))
             await db.pedidosHuevo.bulkPut(data.pedidosHuevo as PedidoHuevo[]);
+          if (Array.isArray(data.productosConcentrado))
+            await db.productosConcentrado.bulkPut(data.productosConcentrado as ProductoConcentrado[]);
+          if (Array.isArray(data.movimientosConcentrado))
+            await db.movimientosConcentrado.bulkPut(data.movimientosConcentrado as MovimientoConcentrado[]);
+          if (Array.isArray(data.gastosGenerales))
+            await db.gastosGenerales.bulkPut(data.gastosGenerales as GastoGeneral[]);
+          if (Array.isArray(data.gastosRecurrentes))
+            await db.gastosRecurrentes.bulkPut(data.gastosRecurrentes as GastoRecurrente[]);
         }
       );
+      if (!Array.isArray(data.movimientosConcentrado)) {
+        await db.appMeta.delete('bodega_concentrado_migrated_v1');
+        await verifyAndMigrateBodegaConcentrado(settings);
+      }
       await reloadAllFromDexie(settings);
       showToast('Respaldo JSON restaurado en este teléfono.');
     } catch {
@@ -785,6 +920,10 @@ export default function App() {
         ajustesBodega,
         cierresDia,
         pedidosHuevo,
+        productosConcentrado,
+        movimientosConcentrado,
+        gastosGenerales,
+        categoriasGastoConfig,
       },
       opts
     );
@@ -912,6 +1051,8 @@ export default function App() {
   };
 
   const activeConflictsCount = conflictos.filter((c) => !c.resueltoEn).length;
+  const concentradoAlertCount =
+    concentradoEstado.alertaStockMinimoCount + (concentradoEstado.alertaFarmPocosDias ? 1 : 0);
   const sanitaryAlertCount = activeAnalytics
     ? activeAnalytics.manejosCalculados.filter(
         (m) => m.estado === 'vencida' || m.estado === 'alerta_2dias'
@@ -924,9 +1065,25 @@ export default function App() {
 
   const goToTab = (tab: NavTabPrincipal, subMas?: SubVistaMas) => {
     setActiveTab(tab);
+    if (tab !== 'dinero') {
+      setMoneyInitialTab(undefined);
+    }
     if (tab === 'mas') {
       setSubVistaMas(subMas ?? 'menu');
     }
+  };
+
+  const openNuevaEntradaConcentrado = (productoId?: string | null) => {
+    setConcentradoModal({
+      mode: 'entrada',
+      productoId: productoId ?? null,
+      editingMov: null,
+    });
+  };
+
+  const openGastosEnDinero = () => {
+    setMoneyInitialTab('gastos');
+    setActiveTab('dinero');
   };
 
   if (!ready) {
@@ -965,6 +1122,8 @@ export default function App() {
             settings.modoVistaBodega,
             false
           )}
+          concentradoSaldoLabel={`${formatNumber(concentradoEstado.totalSaldoBultos, 1)} bultos`}
+          concentradoAlertCount={concentradoAlertCount}
           cierrePendiente={!cierreEstadoHoy.cierreGuardado?.confirmado}
           diasSinCierreCount={cierreEstadoHoy.diasSinCierreConfirmado.length}
           onUpdateSettings={handleUpdateSettings}
@@ -1084,17 +1243,54 @@ export default function App() {
             />
           )}
 
+          {subVistaMas === 'concentrado' && (
+            <BodegaConcentradoView
+              granjaId={settings.granjaId}
+              dispositivoId={settings.dispositivoId}
+              activeUser={activeUser}
+              lotes={lotes}
+              productos={productosConcentrado}
+              movimientos={movimientosConcentrado}
+              registrosLevante={registrosLevante}
+              registrosProduccion={registrosProduccion}
+              onSaveProducto={(prod) =>
+                putSyncRecord(
+                  'productosConcentrado',
+                  prod,
+                  `Producto de concentrado "${prod.nombre}" guardado.`
+                )
+              }
+              onDeleteMovimiento={(id) =>
+                softDeleteSyncRecord(
+                  'movimientosConcentrado',
+                  id,
+                  'Movimiento de concentrado eliminado.'
+                )
+              }
+              onOpenMovModal={(mode, prodId, editingMov) =>
+                setConcentradoModal({
+                  mode,
+                  productoId: prodId ?? null,
+                  editingMov: editingMov ?? null,
+                })
+              }
+            />
+          )}
+
           {subVistaMas === 'inventarios' && activeLote && activeAnalytics && (
             <InventariosView
               lote={activeLote}
+              lotes={lotes}
               granjaId={settings.granjaId}
               dispositivoId={settings.dispositivoId}
               activeUser={activeUser}
               inventarioResumen={activeAnalytics.inventarioResumen}
-              saldoHuevosPorCalidad={bodegaEstado.saldoActualPorCalidad}
               movimientos={movimientosInventario}
               config={settings.inventarioConfig}
-              huevosPorPanal={huevosPorPanal}
+              productosConcentrado={productosConcentrado}
+              movimientosConcentrado={movimientosConcentrado}
+              registrosLevante={registrosLevante}
+              registrosProduccion={registrosProduccion}
               onSaveMovimiento={(rec) =>
                 putSyncRecord('movimientosInventario', rec, 'Movimiento de inventario guardado.')
               }
@@ -1104,8 +1300,27 @@ export default function App() {
               onUpdateConfig={(next: InventarioConfig) =>
                 handleUpdateSettings({ inventarioConfig: next })
               }
-              onOpenNuevaVenta={() => setShowNuevaVenta(true)}
-              onOpenOtraSalida={() => setShowOtraSalida(true)}
+              onSaveProductoConcentrado={(prod) =>
+                putSyncRecord(
+                  'productosConcentrado',
+                  prod,
+                  `Producto de concentrado "${prod.nombre}" guardado.`
+                )
+              }
+              onDeleteMovimientoConcentrado={(id) =>
+                softDeleteSyncRecord(
+                  'movimientosConcentrado',
+                  id,
+                  'Movimiento de concentrado eliminado.'
+                )
+              }
+              onOpenConcentradoModal={(mode, prodId, editingMov) =>
+                setConcentradoModal({
+                  mode,
+                  productoId: prodId ?? null,
+                  editingMov: editingMov ?? null,
+                })
+              }
               onOpenBodega={() => setSubVistaMas('bodega')}
             />
           )}
@@ -1140,6 +1355,7 @@ export default function App() {
               }}
               onDataChanged={() => reloadAllFromDexie(settings)}
               onOpenBodega={() => setSubVistaMas('bodega')}
+              onOpenConcentrado={() => setSubVistaMas('concentrado')}
             />
           )}
         </MoreHubView>
@@ -1208,6 +1424,16 @@ export default function App() {
           clasificacionesConAlertaNegativa={activeAnalytics.clasificacionesConAlertaNegativa}
           conflictCount={activeConflictsCount}
           backupDue={backupDue}
+          concentradoEstado={concentradoEstado}
+          gastosSemanaCOP={gastosEstado.totalSemanaActualCOP}
+          pendientesRevisionGastosCount={gastosEstado.pendientesRevisionCount}
+          gastosRecurrentesVencidos={gastosEstado.recurrentesVencidos}
+          categoriasGastoConfig={categoriasGastoConfig}
+          onOpenNuevaEntradaConcentrado={openNuevaEntradaConcentrado}
+          onRegistrarGastoRecurrente={(rec) =>
+            setGastoModal({ editing: null, fromRecurrente: rec })
+          }
+          onOpenGastos={openGastosEnDinero}
           onGoToTab={goToTab}
           onDownloadExcel={() => setShowExcelModal(true)}
         />
@@ -1218,16 +1444,21 @@ export default function App() {
       return (
         <RegisterTodayView
           lote={activeLote}
+          lotes={lotes}
           granjaId={settings.granjaId}
           dispositivoId={settings.dispositivoId}
           activeUser={activeUser}
           avesEncasetadas={activeAnalytics.avesEncasetadas}
           levanteDias={activeAnalytics.levanteDias}
           produccionDias={activeAnalytics.produccionDias}
+          allLevanteRaw={registrosLevante}
+          allProduccionRaw={registrosProduccion}
           clasificacionRecords={clasificacionesHuevo}
           ventasHuevo={ventasHuevo}
           otrasSalidasHuevo={otrasSalidasHuevo}
           guiasCustom={guiasCustom}
+          productosConcentrado={productosConcentrado}
+          movimientosConcentrado={movimientosConcentrado}
           onSaveLevante={async (rec, silent) => {
             await putSyncRecord(
               'registrosLevante',
@@ -1257,6 +1488,7 @@ export default function App() {
           }}
           onOpenNuevaVenta={() => setShowNuevaVenta(true)}
           onOpenOtraSalida={() => setShowOtraSalida(true)}
+          onOpenNuevaEntradaConcentrado={openNuevaEntradaConcentrado}
         />
       );
     }
@@ -1326,6 +1558,7 @@ export default function App() {
         costosProduccionManual={costosProduccion}
         ventasYBalance={activeAnalytics.ventasYBalance}
         produccionDias={activeAnalytics.produccionDias}
+        allLevanteRaw={registrosLevante}
         allProduccionRaw={registrosProduccion}
         costosParametros={settings.costosParametros}
         ventasHuevo={ventasHuevo}
@@ -1334,9 +1567,14 @@ export default function App() {
         preciosCalidad={preciosCalidad}
         otrasSalidasHuevo={otrasSalidasHuevo}
         diasAlertaCobro={settings.diasAlertaCobro}
+        huevosPorPanal={huevosPorPanal}
         metodoCosteoHuevo={settings.metodoCosteoHuevo}
         farmWeightedAvgCostCOP={farmWeightedAvgCostCOP}
         asignacionesPorVentaId={bodegaEstado.asignacionesPorVentaId}
+        gastosGenerales={gastosGenerales}
+        gastosRecurrentes={gastosRecurrentes}
+        categoriasGastoConfig={categoriasGastoConfig}
+        initialTab={moneyInitialTab}
         onSaveCostoLevante={(rec) =>
           putSyncRecord('costosLevante', rec, `Costos semana ${rec.semana} guardados.`)
         }
@@ -1379,6 +1617,41 @@ export default function App() {
         }
         onDeleteVentaHuevo={(id) =>
           softDeleteSyncRecord('ventasHuevo', id, 'Venta de huevo eliminada.')
+        }
+        onOpenNuevoGasto={(editing, fromRecurrente) =>
+          setGastoModal({ editing: editing ?? null, fromRecurrente: fromRecurrente ?? null })
+        }
+        onDeleteGasto={(id) =>
+          softDeleteSyncRecord('gastosGenerales', id, 'Gasto eliminado.')
+        }
+        onAprobarGasto={(gasto) =>
+          putSyncRecord(
+            'gastosGenerales',
+            {
+              ...gasto,
+              revisadoPorAdmin: true,
+              actualizadoEn: nextHlc(settings.dispositivoId),
+              dispositivoId: settings.dispositivoId,
+              autor: `${activeUser.nombre} (${activeUser.rol})`,
+            },
+            'Gasto aprobado por Administrador.'
+          )
+        }
+        onToggleRecurrente={(rec) =>
+          putSyncRecord(
+            'gastosRecurrentes',
+            {
+              ...rec,
+              activo: !rec.activo,
+              actualizadoEn: nextHlc(settings.dispositivoId),
+              dispositivoId: settings.dispositivoId,
+              autor: `${activeUser.nombre} (${activeUser.rol})`,
+            },
+            !rec.activo ? 'Recordatorio activado.' : 'Recordatorio pausado.'
+          )
+        }
+        onDeleteRecurrente={(id) =>
+          softDeleteSyncRecord('gastosRecurrentes', id, 'Gasto recurrente eliminado.')
         }
         onOpenNuevaVenta={() => setShowNuevaVenta(true)}
         onOpenOtraSalida={() => setShowOtraSalida(true)}
@@ -1562,9 +1835,10 @@ export default function App() {
               >
                 {item.icon}
                 <span>{item.label}</span>
-                {item.id === 'mas' && (activeConflictsCount > 0 || sanitaryAlertCount > 0) && (
-                  <span className="absolute right-3 top-2 h-2.5 w-2.5 rounded-full border border-[#FFFDF7] bg-[#C8372D]" />
-                )}
+                {item.id === 'mas' &&
+                  (activeConflictsCount > 0 || sanitaryAlertCount > 0 || concentradoAlertCount > 0) && (
+                    <span className="absolute right-3 top-2 h-2.5 w-2.5 rounded-full border border-[#FFFDF7] bg-[#C8372D]" />
+                  )}
               </button>
             );
           })}
@@ -1755,6 +2029,125 @@ export default function App() {
           onSaveOtraSalida={(rec) =>
             putSyncRecord('otrasSalidasHuevo', rec, 'Salida de bodega registrada.')
           }
+        />
+      )}
+
+      {concentradoModal && (
+        <ConcentradoMovModal
+          open={Boolean(concentradoModal)}
+          mode={concentradoModal.mode}
+          initialProductoId={concentradoModal.productoId}
+          editingMovimiento={concentradoModal.editingMov}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          productos={productosConcentrado}
+          movimientos={movimientosConcentrado}
+          registrosLevante={registrosLevante}
+          registrosProduccion={registrosProduccion}
+          lotes={lotes}
+          onClose={() => setConcentradoModal(null)}
+          onSaveProducto={(prod) =>
+            putSyncRecord(
+              'productosConcentrado',
+              prod,
+              `Producto "${prod.nombre}" guardado.`
+            )
+          }
+          onSaveMovimiento={async (mov) => {
+            const label =
+              mov.tipo === 'entrada'
+                ? mov.precioPendiente
+                  ? 'Entrada de concentrado guardada (Precio pendiente).'
+                  : 'Compra de concentrado registrada.'
+                : mov.tipo === 'otra_salida'
+                ? 'Salida de concentrado registrada.'
+                : 'Ajuste físico de concentrado guardado.';
+            await putSyncRecord('movimientosConcentrado', mov, label);
+          }}
+        />
+      )}
+
+      {gastoModal && (
+        <NuevoGastoModal
+          open={Boolean(gastoModal)}
+          editingGasto={gastoModal.editing ?? null}
+          prefillFromRecurrente={gastoModal.fromRecurrente ?? null}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          lotes={lotes}
+          registrosLevante={registrosLevante}
+          registrosProduccion={registrosProduccion}
+          categoriasConfig={categoriasGastoConfig}
+          sugerenciasOtro={settings.sugerenciasGastoOtro ?? []}
+          onClose={() => setGastoModal(null)}
+          onOpenEntradaConcentrado={() => {
+            setGastoModal(null);
+            openNuevaEntradaConcentrado();
+          }}
+          onSaveGasto={async (gasto, recurrente, nuevaSugerenciaOtro) => {
+            const prevGasto = (await db.gastosGenerales.get(gasto.id)) as
+              | (SyncMeta & Record<string, unknown>)
+              | undefined;
+            const extraOps: UndoExtraOp[] = [];
+            await db.gastosGenerales.put(gasto);
+
+            if (recurrente) {
+              const prevRec = (await db.gastosRecurrentes.get(recurrente.id)) as
+                | (SyncMeta & Record<string, unknown>)
+                | undefined;
+              extraOps.push({
+                tabla: 'gastosRecurrentes',
+                prevRecord: prevRec ?? null,
+                newRecordId: recurrente.id,
+              });
+              await db.gastosRecurrentes.put(recurrente);
+            } else if (gasto.recurrenteOrigenId) {
+              const origRec = await db.gastosRecurrentes.get(gasto.recurrenteOrigenId);
+              if (origRec) {
+                extraOps.push({
+                  tabla: 'gastosRecurrentes',
+                  prevRecord: origRec as unknown as SyncMeta & Record<string, unknown>,
+                  newRecordId: origRec.id,
+                });
+                const baseFecha =
+                  gasto.fecha > origRec.proximoVencimiento
+                    ? gasto.fecha
+                    : origRec.proximoVencimiento;
+                await db.gastosRecurrentes.put({
+                  ...origRec,
+                  ultimaAplicacion: gasto.fecha,
+                  proximoVencimiento: getNextFechaRecurrente(baseFecha, origRec.frecuencia),
+                  actualizadoEn: nextHlc(settings.dispositivoId),
+                  dispositivoId: settings.dispositivoId,
+                  autor: `${activeUser.nombre} (${activeUser.rol})`,
+                });
+              }
+            }
+
+            if (nuevaSugerenciaOtro && nuevaSugerenciaOtro.trim()) {
+              const clean = nuevaSugerenciaOtro.trim();
+              const prevSug = settings.sugerenciasGastoOtro ?? [];
+              if (!prevSug.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+                await handleUpdateSettings({
+                  sugerenciasGastoOtro: [clean, ...prevSug].slice(0, 15),
+                });
+              }
+            }
+
+            await reloadAllFromDexie(settings);
+            const msg = gasto.revisadoPorAdmin
+              ? 'Gasto general guardado.'
+              : 'Gasto registrado (Pendiente de revisión por Admin).';
+            showToast(msg, {
+              tabla: 'gastosGenerales',
+              prevRecord: prevGasto ?? null,
+              newRecordId: gasto.id,
+              label: msg,
+              extraOps,
+            });
+          }}
         />
       )}
     </div>

@@ -1,8 +1,22 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, CalendarCheck, CheckCircle2, Clock, Egg, FileSpreadsheet } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CalendarCheck,
+  CheckCircle2,
+  Clock,
+  Egg,
+  FileSpreadsheet,
+  PackagePlus,
+  Repeat,
+  Wheat,
+} from 'lucide-react';
 import { FARM_CHART_COLORS, FARM_UI } from '../../theme/farmTheme';
 import {
+  CategoriaGastoConfig,
   ClienteHuevo,
+  FASE_CONCENTRADO_LABELS,
+  GastoRecurrente,
   Lote,
   NavTabPrincipal,
   PedidoHuevo,
@@ -13,6 +27,7 @@ import {
   BodegaMananaResumen,
   CierreEstadoResult,
   ClasificacionDiaCalculada,
+  ConcentradoBodegaEstado,
   CostoProduccionCalculado,
   HuevoEnvejecidoAlerta,
   LevanteSemanaResumen,
@@ -50,8 +65,8 @@ interface DashboardViewProps {
   edadSemanasHoy: number;
   avesEncasetadas: number;
   saldoAvesActual: number;
-  saldoAlimentoActualKg: number;
-  saldoAlimentoActualBultos: number;
+  saldoAlimentoActualKg?: number;
+  saldoAlimentoActualBultos?: number;
   huevosPorPanal?: number;
   bodegaSaldoTotalHuevos: number;
   huevosEnvejecidos: HuevoEnvejecidoAlerta[];
@@ -77,6 +92,14 @@ interface DashboardViewProps {
   clasificacionesConAlertaNegativa: ClasificacionDiaCalculada[];
   conflictCount: number;
   backupDue: boolean;
+  concentradoEstado: ConcentradoBodegaEstado;
+  gastosSemanaCOP: number;
+  pendientesRevisionGastosCount: number;
+  gastosRecurrentesVencidos: GastoRecurrente[];
+  categoriasGastoConfig: CategoriaGastoConfig[];
+  onOpenNuevaEntradaConcentrado: (productoId?: string | null) => void;
+  onRegistrarGastoRecurrente: (rec: GastoRecurrente) => void;
+  onOpenGastos: () => void;
   onGoToTab: (tab: NavTabPrincipal, subMas?: SubVistaMas) => void;
   onDownloadExcel: () => void;
 }
@@ -90,8 +113,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   edadSemanasHoy,
   avesEncasetadas,
   saldoAvesActual,
-  saldoAlimentoActualKg,
-  saldoAlimentoActualBultos,
   huevosPorPanal = 30,
   bodegaSaldoTotalHuevos,
   huevosEnvejecidos,
@@ -117,6 +138,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   clasificacionesConAlertaNegativa,
   conflictCount,
   backupDue,
+  concentradoEstado,
+  gastosSemanaCOP,
+  pendientesRevisionGastosCount,
+  gastosRecurrentesVencidos,
+  categoriasGastoConfig,
+  onOpenNuevaEntradaConcentrado,
+  onRegistrarGastoRecurrente,
+  onOpenGastos,
   onGoToTab,
   onDownloadExcel,
 }) => {
@@ -342,7 +371,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className={cierreConfirmadoHoy ? `${FARM_UI.btnSecondary} min-h-[42px] px-4 text-xs` : `${FARM_UI.btnYolk} min-h-[42px] px-4 text-xs`}
         >
           <CalendarCheck className="h-4 w-4" strokeWidth={2.25} />
-          {cierreConfirmadoHoy ? 'Ver cierre y WhatsApp' : 'Hacer Cierre del día'}
+          {isAdmin
+            ? cierreConfirmadoHoy
+              ? 'Ver cierre y WhatsApp'
+              : 'Hacer Cierre del día'
+            : cierreConfirmadoHoy
+            ? 'Ver resumen del día'
+            : 'Ver cuadre de bodega'}
         </button>
       </div>
 
@@ -373,6 +408,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Alertas accionables */}
       {(conflictCount > 0 ||
         cierreEstadoHoy.diasSinCierreConfirmado.length > 0 ||
+        concentradoEstado.alertaFarmPocosDias ||
+        concentradoEstado.alertaStockMinimoCount > 0 ||
+        (isAdmin && concentradoEstado.comprasPrecioPendienteTotal > 0) ||
+        (isAdmin && gastosRecurrentesVencidos.length > 0) ||
         huevosEnvejecidos.length > 0 ||
         sanitariasUrgentes.length > 0 ||
         stockAlertas.length > 0 ||
@@ -381,6 +420,106 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         missingProduccionDates.length > 0 ||
         backupDue) && (
         <div className="space-y-2">
+          {concentradoEstado.alertaFarmPocosDias && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C8372D] bg-[#FDECEA] px-4 py-3 text-xs text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+              <div className="flex items-center gap-2 font-bold">
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+                ¡Alerta crítica! Concentrado alcanza para{' '}
+                {formatNumber(concentradoEstado.diasAutonomiaFarm ?? 0, 1)} días (&lt; 3 días)
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onGoToTab('mas', 'concentrado')}
+                  className="min-h-[36px] font-extrabold underline"
+                >
+                  Ver Bodega de concentrado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenNuevaEntradaConcentrado()}
+                  className="min-h-[36px] rounded-full bg-[#C8372D] px-3 py-1 font-extrabold text-white"
+                >
+                  Nueva entrada
+                </button>
+              </div>
+            </div>
+          )}
+
+          {concentradoEstado.alertaStockMinimoCount > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
+              <div className="flex items-center gap-2 font-bold">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                Concentrado bajo el mínimo:{' '}
+                {concentradoEstado.productos
+                  .filter((p) => p.alertaStockMinimo)
+                  .map((p) => `${p.producto.nombre} (${formatNumber(p.saldoBultos, 1)} bultos)`)
+                  .join(' · ')}
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenNuevaEntradaConcentrado()}
+                className="min-h-[36px] font-extrabold underline"
+              >
+                Registrar entrada
+              </button>
+            </div>
+          )}
+
+          {isAdmin && concentradoEstado.comprasPrecioPendienteTotal > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D99110]/60 bg-[#FFF8EC] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F2A81D]/50 dark:bg-[#3B2B18] dark:text-[#FFF4E2]">
+              <div className="flex items-center gap-2 font-bold">
+                <Clock className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                {concentradoEstado.comprasPrecioPendienteTotal} compra(s) de concentrado con Precio pendiente
+              </div>
+              <button
+                type="button"
+                onClick={() => onGoToTab('mas', 'concentrado')}
+                className="min-h-[36px] font-extrabold underline"
+              >
+                Completar precio
+              </button>
+            </div>
+          )}
+
+          {isAdmin && gastosRecurrentesVencidos.length > 0 && (
+            <div className="space-y-2">
+              {gastosRecurrentesVencidos.map((rec) => {
+                const catNombre =
+                  categoriasGastoConfig.find((c) => c.id === rec.categoriaId)?.nombre ??
+                  rec.categoriaId;
+                return (
+                  <div
+                    key={rec.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]"
+                  >
+                    <div className="flex items-center gap-2 font-bold">
+                      <Repeat className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                      Gasto recurrente pendiente ({catNombre}):{' '}
+                      {rec.descripcion || rec.nombrePersonalizado || catNombre} ·{' '}
+                      <span className="tabular-nums-mono">{formatCOP(rec.valorCOP)}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={onOpenGastos}
+                        className="min-h-[36px] font-bold underline"
+                      >
+                        Ver gastos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRegistrarGastoRecurrente(rec)}
+                        className="min-h-[36px] rounded-full bg-[#C8372D] px-3 py-1 font-extrabold text-white"
+                      >
+                        Registrar ahora
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {cierreEstadoHoy.diasSinCierreConfirmado.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
               <div className="flex items-center gap-2 font-bold">
@@ -527,6 +666,107 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onDeletePedido={onDeletePedido}
         onOpenBodega={() => onGoToTab('mas', 'bodega')}
       />
+
+      {/* Tarjeta fija: Concentrado en bodega (separada de Bodega de huevo, visible para Operario y Admin sin precios) */}
+      <div className={`${FARM_UI.card} p-4 sm:p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#82B95C]">
+              <Wheat className="h-5 w-5" strokeWidth={2.25} />
+            </div>
+            <div>
+              <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                Concentrado en bodega
+              </h2>
+              <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+                Saldo total granja:{' '}
+                <strong className="tabular-nums-mono text-[#3B2314] dark:text-[#FFF4E2]">
+                  {formatNumber(concentradoEstado.totalSaldoBultos, 1)} bultos
+                </strong>{' '}
+                ({formatNumber(concentradoEstado.totalSaldoKg, 0)} kg)
+                {concentradoEstado.diasAutonomiaFarm !== null && (
+                  <>
+                    {' · '}
+                    <span
+                      className={`font-extrabold ${
+                        concentradoEstado.diasAutonomiaFarm < 3
+                          ? 'text-[#C8372D] dark:text-[#FF8A80]'
+                          : 'text-[#3F6B23] dark:text-[#82B95C]'
+                      }`}
+                    >
+                      alcanza para {formatNumber(concentradoEstado.diasAutonomiaFarm, 1)} días
+                    </span>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onGoToTab('mas', 'concentrado')}
+              className={`${FARM_UI.btnSecondary} min-h-[42px] px-4 text-xs`}
+            >
+              <Wheat className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+              Bodega de concentrado
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenNuevaEntradaConcentrado()}
+              className={`${FARM_UI.btnPrimary} min-h-[42px] px-4 text-xs`}
+            >
+              <PackagePlus className="h-4 w-4" strokeWidth={2.25} />
+              Nueva entrada
+            </button>
+          </div>
+        </div>
+
+        {concentradoEstado.productos.length === 0 ? (
+          <p className="mt-3 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+            Aún no hay productos de concentrado creados. Toca &ldquo;Bodega de concentrado&rdquo; o &ldquo;Nueva entrada&rdquo; para comenzar.
+          </p>
+        ) : (
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {concentradoEstado.productos.map((item) => {
+              const dotColor = item.alertaPocosDias || item.saldoNegativo
+                ? 'bg-[#C8372D]'
+                : item.alertaStockMinimo
+                ? 'bg-[#F2A81D]'
+                : 'bg-[#5B8C3A]';
+              return (
+                <div
+                  key={item.producto.id}
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/80 px-3.5 py-2.5 dark:border-[#5C402D] dark:bg-[#241710]"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dotColor}`} />
+                      <p className="truncate text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                        {item.producto.nombre}
+                      </p>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                      {FASE_CONCENTRADO_LABELS[item.producto.fase]} · {item.producto.kgPorBulto} kg/bulto
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="tabular-nums-mono text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                      {formatNumber(item.saldoBultos, 1)} bultos
+                    </p>
+                    <p className="tabular-nums-mono text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                      {formatNumber(item.saldoKg, 0)} kg
+                      {item.diasAutonomia !== null
+                        ? ` · ${formatNumber(item.diasAutonomia, 1)} d.`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {availableWeeks.length === 0 ? (
         <div className={`${FARM_UI.card} flex flex-col items-center p-8 text-center`}>
@@ -699,14 +939,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       : '-'
                   }
                 />
+
+                <MetricCard
+                  title="Gastos de la semana"
+                  value={formatCOP(gastosSemanaCOP)}
+                  subtitle={
+                    pendientesRevisionGastosCount > 0
+                      ? `${pendientesRevisionGastosCount} pendiente(s) de revisión`
+                      : 'Últimos 7 días · Toda la granja'
+                  }
+                  guideLine="Ver detalle en Dinero → Gastos"
+                />
               </>
             )}
 
             <MetricCard
               title="Bodega de huevo"
               value={formatPanalesYHuevos(bodegaSaldoTotalHuevos, huevosPorPanal, 'panales', false)}
-              subtitle={`${formatInteger(bodegaSaldoTotalHuevos)} huevos · Alim: ${formatNumber(saldoAlimentoActualKg, 0)} kg`}
-              guideLine={`Alimento: ${formatNumber(saldoAlimentoActualBultos, 1)} bultos disp.`}
+              subtitle={`${formatInteger(bodegaSaldoTotalHuevos)} huevos · Bodega única`}
+              guideLine="Ver detalle en Más → Bodega de huevo"
             />
           </div>
 

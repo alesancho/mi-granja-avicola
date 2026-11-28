@@ -83,7 +83,7 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
       calidad,
       cantidad: qty,
       unidad,
-      cantidadHuevos: convertirUnidadAHuevos(qty, unidad),
+      cantidadHuevos: convertirUnidadAHuevos(qty, unidad, huevosPorPanal),
     };
     setExtraItems((prev) => [...prev, item]);
     setCantidad('');
@@ -101,7 +101,7 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
               calidad,
               cantidad: qty,
               unidad,
-              cantidadHuevos: convertirUnidadAHuevos(qty, unidad),
+              cantidadHuevos: convertirUnidadAHuevos(qty, unidad, huevosPorPanal),
             },
           ]
         : []),
@@ -128,6 +128,7 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
       actualizadoEn: nextHlc(dispositivoId),
       eliminadoEn: null,
       autor: `${activeUser.nombre} (${activeUser.rol})`,
+      fechaPedido: bodegaManana.fechaHoy,
       fechaEntrega: bodegaManana.fechaManana,
       clienteId: cliObj?.id ?? '',
       clienteNombre: nombre,
@@ -304,7 +305,7 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
               onChange={(e) => setUnidad(e.target.value as UnidadVentaHuevo)}
               className={FARM_UI.input}
             >
-              <option value="bandejas_30">Panales (30)</option>
+              <option value="bandejas_30">Panales ({huevosPorPanal})</option>
               <option value="huevos">Huevos</option>
               <option value="docenas">Docenas</option>
             </select>
@@ -371,20 +372,20 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
                     <QualityEggChip calidad={r.calidad} compact />
                   </td>
                   <td className="px-3 py-2.5 text-right font-bold tabular-nums-mono">
-                    {formatPanalesYHuevos(r.enBodegaHuevos, huevosPorPanal, 'panales', false)}
+                    {formatPanalesYHuevos(r.enBodegaHuevos, huevosPorPanal)}
                   </td>
                   <td className="px-3 py-2.5 text-right text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
-                    +{formatPanalesYHuevos(r.estimadoMananaHuevos, huevosPorPanal, 'panales', false)}{' '}
+                    +{formatPanalesYHuevos(r.estimadoMananaHuevos, huevosPorPanal)}{' '}
                     <span className="ml-1 rounded bg-[#EDF5E6] px-1.5 py-0.5 text-[10px] font-bold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
                       estimado
                     </span>
                   </td>
                   <td className="px-3 py-2.5 text-right font-extrabold tabular-nums-mono">
-                    {formatPanalesYHuevos(r.totalMananaHuevos, huevosPorPanal, 'panales', false)}
+                    {formatPanalesYHuevos(r.totalMananaHuevos, huevosPorPanal)}
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums-mono">
                     {r.pedidoMananaHuevos > 0
-                      ? formatPanalesYHuevos(r.pedidoMananaHuevos, huevosPorPanal, 'panales', false)
+                      ? formatPanalesYHuevos(r.pedidoMananaHuevos, huevosPorPanal)
                       : '—'}
                   </td>
                   <td className="px-3 py-2.5 text-right">

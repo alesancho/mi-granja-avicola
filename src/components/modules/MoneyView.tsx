@@ -1,16 +1,20 @@
-import React, { useMemo, useState } from 'react';
-import { FileSpreadsheet, Lock, ShoppingBag } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { FileSpreadsheet, Lock, Receipt, ShoppingBag } from 'lucide-react';
 import { FARM_UI } from '../../theme/farmTheme';
 import {
+  CategoriaGastoConfig,
   ClienteHuevo,
   CobroAbono,
   CostoLevanteSemana,
   CostoProduccionSemana,
   CostosParametros,
+  GastoGeneral,
+  GastoRecurrente,
   Lote,
   MetodoCosteoHuevo,
   OtraSalidaHuevo,
   PrecioCalidadHuevo,
+  RegistroDiarioLevante,
   RegistroDiarioProduccion,
   UserProfile,
   VentaHuevo,
@@ -31,6 +35,7 @@ import { nextHlc } from '../../utils/hlc';
 import { HenNestIllustration } from '../ui/FarmIllustrations';
 import { HelpButton } from '../ui/TutorialModal';
 import { CobrosView } from './CobrosView';
+import { GastosView } from './GastosView';
 import { PreciosView } from './PreciosView';
 import { VentasResumenView } from './VentasResumenView';
 
@@ -47,6 +52,7 @@ interface MoneyViewProps {
   costosProduccionManual: CostoProduccionSemana[];
   ventasYBalance: VentaSemanaResumen[];
   produccionDias: ProduccionDiaCalculado[];
+  allLevanteRaw: RegistroDiarioLevante[];
   allProduccionRaw: RegistroDiarioProduccion[];
   costosParametros: CostosParametros;
   ventasHuevo: VentaHuevo[];
@@ -55,9 +61,21 @@ interface MoneyViewProps {
   preciosCalidad: PrecioCalidadHuevo[];
   otrasSalidasHuevo: OtraSalidaHuevo[];
   diasAlertaCobro: number;
+  huevosPorPanal?: number;
   metodoCosteoHuevo?: MetodoCosteoHuevo;
   farmWeightedAvgCostCOP?: number | null;
   asignacionesPorVentaId?: Record<string, VentaLoteAsignacion[]>;
+  gastosGenerales: GastoGeneral[];
+  gastosRecurrentes: GastoRecurrente[];
+  categoriasGastoConfig: CategoriaGastoConfig[];
+  initialTab?:
+    | 'ventas'
+    | 'cobros'
+    | 'precios'
+    | 'gastos'
+    | 'costos_prod'
+    | 'costos_lev'
+    | 'parametros';
   onSaveCostoLevante: (rec: CostoLevanteSemana) => void;
   onSaveCostoProduccion: (rec: CostoProduccionSemana) => void;
   onSaveVentaSemanal: (rec: VentaSemanal) => void;
@@ -70,6 +88,11 @@ interface MoneyViewProps {
   onSaveAbono: (abono: CobroAbono) => Promise<void>;
   onDeleteAbono: (id: string) => Promise<void>;
   onDeleteVentaHuevo: (id: string) => void;
+  onOpenNuevoGasto: (editing?: GastoGeneral | null, fromRecurrente?: GastoRecurrente | null) => void;
+  onDeleteGasto: (id: string) => void;
+  onAprobarGasto: (gasto: GastoGeneral) => Promise<void>;
+  onToggleRecurrente: (rec: GastoRecurrente) => Promise<void>;
+  onDeleteRecurrente: (id: string) => void;
   onOpenNuevaVenta: () => void;
   onOpenOtraSalida: () => void;
   onDownloadExcel: () => void;
@@ -89,6 +112,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   costosProduccionManual,
   ventasYBalance,
   produccionDias,
+  allLevanteRaw,
   allProduccionRaw,
   costosParametros,
   ventasHuevo,
@@ -97,9 +121,14 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   preciosCalidad,
   otrasSalidasHuevo,
   diasAlertaCobro,
+  huevosPorPanal = 30,
   metodoCosteoHuevo = 'peps_lote',
   farmWeightedAvgCostCOP = null,
   asignacionesPorVentaId,
+  gastosGenerales,
+  gastosRecurrentes,
+  categoriasGastoConfig,
+  initialTab,
   onSaveCostoLevante,
   onSaveCostoProduccion,
   onUpdateCostosParametros,
@@ -111,14 +140,22 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   onSaveAbono,
   onDeleteAbono,
   onDeleteVentaHuevo,
+  onOpenNuevoGasto,
+  onDeleteGasto,
+  onAprobarGasto,
+  onToggleRecurrente,
+  onDeleteRecurrente,
   onOpenNuevaVenta,
   onOpenOtraSalida,
   onDownloadExcel,
   onOpenUserSwitch,
 }) => {
   const [tab, setTab] = useState<
-    'ventas' | 'cobros' | 'precios' | 'costos_prod' | 'costos_lev' | 'parametros'
-  >('ventas');
+    'ventas' | 'cobros' | 'precios' | 'gastos' | 'costos_prod' | 'costos_lev' | 'parametros'
+  >(initialTab ?? 'ventas');
+  const [operarioSubTab, setOperarioSubTab] = useState<'despachos' | 'gastos'>(
+    initialTab === 'gastos' ? 'gastos' : 'despachos'
+  );
   const [selectedWeekProd, setSelectedWeekProd] = useState<number>(
     costosProduccionCalculados.length > 0
       ? costosProduccionCalculados[costosProduccionCalculados.length - 1].semana
@@ -127,7 +164,19 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   const [selectedWeekLev, setSelectedWeekLev] = useState<number>(1);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
-  // Permisos: Operario puede registrar venta/otra salida SIN ver precios, cobros, costos ni balances
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab);
+      if (initialTab === 'gastos') setOperarioSubTab('gastos');
+    }
+  }, [initialTab]);
+
+  const pendientesRevisionGastos = useMemo(
+    () => gastosGenerales.filter((g) => !g.eliminadoEn && !g.revisadoPorAdmin).length,
+    [gastosGenerales]
+  );
+
+  // Permisos: Operario puede registrar venta/otra salida o gastos simples SIN ver precios, cobros, costos ni totales de dinero
   if (activeUser.rol !== 'Administrador') {
     const despachosOperario = ventasHuevo
       .filter((v) => !v.eliminadoEn)
@@ -136,63 +185,110 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
 
     return (
       <div className="space-y-4">
-        <div className={`${FARM_UI.card} p-5`}>
-          <h1 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-            Despachos y salidas de huevo
-          </h1>
-          <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-            Registra entregas a clientes usando los precios vigentes de la granja o salidas sin venta.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              onClick={onOpenNuevaVenta}
-              className={`${FARM_UI.btnPrimary} min-h-[52px] flex-1 text-base`}
-            >
-              <ShoppingBag className="h-5 w-5" strokeWidth={2.25} />
-              Nueva venta
-            </button>
-            <button
-              type="button"
-              onClick={onOpenOtraSalida}
-              className={`${FARM_UI.btnSecondary} min-h-[52px]`}
-            >
-              Otra salida
-            </button>
-          </div>
+        <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFFDF7] p-1 dark:border-[#5C402D] dark:bg-[#33231A]">
+          <button
+            type="button"
+            onClick={() => setOperarioSubTab('despachos')}
+            className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full px-4 text-xs font-bold transition-colors ${
+              operarioSubTab === 'despachos'
+                ? 'bg-[#C8372D] text-white'
+                : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+            }`}
+          >
+            <ShoppingBag className="h-4 w-4" strokeWidth={2.25} />
+            Despachos
+          </button>
+          <button
+            type="button"
+            onClick={() => setOperarioSubTab('gastos')}
+            className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full px-4 text-xs font-bold transition-colors ${
+              operarioSubTab === 'gastos'
+                ? 'bg-[#C8372D] text-white'
+                : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+            }`}
+          >
+            <Receipt className="h-4 w-4" strokeWidth={2.25} />
+            Gastos
+          </button>
         </div>
 
-        <div className={FARM_UI.card}>
-          <div className="border-b border-[#DCC3A1] px-4 py-3 text-sm font-bold dark:border-[#5C402D]">
-            Últimos despachos de la granja ({despachosOperario.length})
-          </div>
-          {despachosOperario.length === 0 ? (
-            <div className="flex flex-col items-center p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-              <HenNestIllustration className="h-24 w-32" />
-              <p className="mt-2 font-semibold">Aún no hay entregas registradas.</p>
+        {operarioSubTab === 'gastos' ? (
+          <GastosView
+            activeUser={activeUser}
+            lotes={lotes}
+            registrosLevante={allLevanteRaw}
+            registrosProduccion={allProduccionRaw}
+            gastos={gastosGenerales}
+            gastosRecurrentes={gastosRecurrentes}
+            ventasHuevo={ventasHuevo}
+            categoriasConfig={categoriasGastoConfig}
+            onOpenNuevoGasto={onOpenNuevoGasto}
+            onDeleteGasto={onDeleteGasto}
+            onAprobarGasto={onAprobarGasto}
+            onToggleRecurrente={onToggleRecurrente}
+            onDeleteRecurrente={onDeleteRecurrente}
+          />
+        ) : (
+          <>
+            <div className={`${FARM_UI.card} p-5`}>
+              <h1 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                Despachos y salidas de huevo
+              </h1>
+              <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+                Registra entregas a clientes usando los precios vigentes de la granja o salidas sin venta.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={onOpenNuevaVenta}
+                  className={`${FARM_UI.btnPrimary} min-h-[52px] flex-1 text-base`}
+                >
+                  <ShoppingBag className="h-5 w-5" strokeWidth={2.25} />
+                  Nueva venta
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenOtraSalida}
+                  className={`${FARM_UI.btnSecondary} min-h-[52px]`}
+                >
+                  Otra salida
+                </button>
+              </div>
             </div>
-          ) : (
-            <div className="divide-y divide-[#E8D6BC] px-4 dark:divide-[#5C402D]">
-              {despachosOperario.map((v) => (
-                <div key={v.id} className="flex items-center justify-between gap-2 py-3 text-xs">
-                  <div className="min-w-0">
-                    <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                      {formatDateCO(v.fecha)} · {v.clienteNombre}
-                    </p>
-                    <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">
-                      {v.items
-                        .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} h.`)
-                        .join(' · ')}
-                    </p>
-                  </div>
-                  <span className="shrink-0 font-bold tabular-nums-mono">
-                    {formatInteger(v.totalHuevos)} h.
-                  </span>
+
+            <div className={FARM_UI.card}>
+              <div className="border-b border-[#DCC3A1] px-4 py-3 text-sm font-bold dark:border-[#5C402D]">
+                Últimos despachos de la granja ({despachosOperario.length})
+              </div>
+              {despachosOperario.length === 0 ? (
+                <div className="flex flex-col items-center p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <HenNestIllustration className="h-24 w-32" />
+                  <p className="mt-2 font-semibold">Aún no hay entregas registradas.</p>
                 </div>
-              ))}
+              ) : (
+                <div className="divide-y divide-[#E8D6BC] px-4 dark:divide-[#5C402D]">
+                  {despachosOperario.map((v) => (
+                    <div key={v.id} className="flex items-center justify-between gap-2 py-3 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                          {formatDateCO(v.fecha)} · {v.clienteNombre}
+                        </p>
+                        <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">
+                          {v.items
+                            .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} h.`)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-bold tabular-nums-mono">
+                        {formatInteger(v.totalHuevos)} h.
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </>
+        )}
 
         <div className={`${FARM_UI.card} p-6 text-center`}>
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#F7EBD5] text-[#6B4A2E] dark:bg-[#241710] dark:text-[#F7BC46]">
@@ -384,6 +480,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
             ['ventas', 'Ventas'],
             ['cobros', 'Cobros'],
             ['precios', 'Precios'],
+            ['gastos', 'Gastos'],
             ['costos_prod', 'Costos prod.'],
             ['costos_lev', 'Costos lev.'],
             ['parametros', 'Parámetros'],
@@ -396,13 +493,24 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
               setTab(id);
               setSavedMsg(null);
             }}
-            className={`min-h-[42px] rounded-full px-3.5 text-xs font-bold whitespace-nowrap transition-colors ${
+            className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full px-3.5 text-xs font-bold whitespace-nowrap transition-colors ${
               tab === id
                 ? 'bg-[#C8372D] text-white'
                 : 'text-[#6B4A2E] hover:bg-[#F7EBD5]/70 dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]'
             }`}
           >
             {label}
+            {id === 'gastos' && pendientesRevisionGastos > 0 && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                  tab === 'gastos'
+                    ? 'bg-white text-[#C8372D]'
+                    : 'bg-[#F2A81D] text-[#3B2314]'
+                }`}
+              >
+                {pendientesRevisionGastos}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -452,10 +560,30 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           activeUser={activeUser}
           preciosCalidad={preciosCalidad}
           clientesHuevo={clientesHuevo}
+          huevosPorPanal={huevosPorPanal}
           onSavePrecio={onSavePrecioCalidad}
           onSavePreciosBulk={onSavePreciosBulk}
           onSaveCliente={onSaveCliente}
           onDeletePrecio={onDeletePrecioCalidad}
+        />
+      )}
+
+      {/* TAB GASTOS GENERALES */}
+      {tab === 'gastos' && (
+        <GastosView
+          activeUser={activeUser}
+          lotes={lotes}
+          registrosLevante={allLevanteRaw}
+          registrosProduccion={allProduccionRaw}
+          gastos={gastosGenerales}
+          gastosRecurrentes={gastosRecurrentes}
+          ventasHuevo={ventasHuevo}
+          categoriasConfig={categoriasGastoConfig}
+          onOpenNuevoGasto={onOpenNuevoGasto}
+          onDeleteGasto={onDeleteGasto}
+          onAprobarGasto={onAprobarGasto}
+          onToggleRecurrente={onToggleRecurrente}
+          onDeleteRecurrente={onDeleteRecurrente}
         />
       )}
 
@@ -479,8 +607,18 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                 <p className="mt-1 tabular-nums-mono text-lg font-extrabold">{formatCOP(currentProdCalc.costoPorDocenaCOP)}</p>
               </div>
               <div className={`${FARM_UI.card} p-3.5`}>
-                <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">Costo por bandeja (30)</p>
-                <p className="mt-1 tabular-nums-mono text-lg font-extrabold">{formatCOP(currentProdCalc.costoPorBandejaCOP)}</p>
+                <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  Costo por panal ({huevosPorPanal})
+                </p>
+                <p className="mt-1 tabular-nums-mono text-lg font-extrabold">
+                  {formatCOP(
+                    huevosPorPanal === 30
+                      ? currentProdCalc.costoPorBandejaCOP
+                      : currentProdCalc.costoPorHuevoCOP !== null
+                      ? Math.round(currentProdCalc.costoPorHuevoCOP * huevosPorPanal)
+                      : null
+                  )}
+                </p>
               </div>
             </div>
           )}

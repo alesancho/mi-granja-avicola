@@ -30,17 +30,18 @@ interface PreciosViewProps {
   activeUser: UserProfile;
   preciosCalidad: PrecioCalidadHuevo[];
   clientesHuevo?: ClienteHuevo[];
+  huevosPorPanal?: number;
   onSavePrecio: (rec: PrecioCalidadHuevo) => Promise<void>;
   onSavePreciosBulk?: (recs: PrecioCalidadHuevo[]) => Promise<void>;
   onSaveCliente?: (cli: ClienteHuevo) => Promise<void>;
   onDeletePrecio: (id: string) => Promise<void>;
 }
 
-const UNIDAD_LABELS: Record<UnidadVentaHuevo, string> = {
+const getUnidadLabels = (huevosPorPanal: number): Record<UnidadVentaHuevo, string> => ({
   huevos: 'Por huevo',
-  bandejas_30: 'Bandeja (30)',
+  bandejas_30: `Panal (${huevosPorPanal})`,
   docenas: 'Docena (12)',
-};
+});
 
 export const PreciosView: React.FC<PreciosViewProps> = ({
   granjaId,
@@ -48,11 +49,13 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
   activeUser,
   preciosCalidad,
   clientesHuevo = [],
+  huevosPorPanal = 30,
   onSavePrecio,
   onSavePreciosBulk,
   onSaveCliente,
   onDeletePrecio,
 }) => {
+  const UNIDAD_LABELS = getUnidadLabels(huevosPorPanal);
   const hoy = todayISO();
   const [editingCalidad, setEditingCalidad] = useState<TipoSalidaHuevo | null>(null);
   const [precioUnidadInput, setPrecioUnidadInput] = useState('');
@@ -103,7 +106,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
   );
 
   const startEdit = (calidad: TipoSalidaHuevo) => {
-    const vigente = getPrecioVigentePorCalidad(calidad, preciosCalidad, hoy);
+    const vigente = getPrecioVigentePorCalidad(calidad, preciosCalidad, hoy, null, huevosPorPanal);
     setBulkMode(false);
     setEditingCalidad(calidad);
     setModoPrecio('huevos');
@@ -120,8 +123,8 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
     setBulkNotas('');
     const drafts: Record<string, string> = {};
     for (const cat of CALIDADES_VENTA_HUEVO) {
-      const vig = getPrecioVigentePorCalidad(cat.key, preciosCalidad, hoy);
-      drafts[cat.key] = String(getPrecioPorUnidadDesdeVigente(vig, unidad));
+      const vig = getPrecioVigentePorCalidad(cat.key, preciosCalidad, hoy, null, huevosPorPanal);
+      drafts[cat.key] = String(getPrecioPorUnidadDesdeVigente(vig, unidad, huevosPorPanal));
     }
     setBulkDrafts(drafts);
     setBulkMode(true);
@@ -133,7 +136,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
       const next: Record<string, string> = {};
       for (const cat of CALIDADES_VENTA_HUEVO) {
         const cur = Number(prev[cat.key] ?? 0);
-        next[cat.key] = String(convertirPrecioEntreUnidades(cur, bulkUnidad, nextUnidad));
+        next[cat.key] = String(convertirPrecioEntreUnidades(cur, bulkUnidad, nextUnidad, huevosPorPanal));
       }
       return next;
     });
@@ -144,8 +147,14 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
     e.preventDefault();
     if (!editingCalidad) return;
     const rawVal = Math.max(0, Number(precioUnidadInput) || 0);
-    const preciosUnit = buildPreciosPorUnidades(rawVal, modoPrecio);
-    const vigenteActual = getPrecioVigentePorCalidad(editingCalidad, preciosCalidad, hoy);
+    const preciosUnit = buildPreciosPorUnidades(rawVal, modoPrecio, huevosPorPanal);
+    const vigenteActual = getPrecioVigentePorCalidad(
+      editingCalidad,
+      preciosCalidad,
+      hoy,
+      null,
+      huevosPorPanal
+    );
 
     const rec: PrecioCalidadHuevo = {
       id: generateUUID(),
@@ -175,12 +184,12 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
     const toSave: PrecioCalidadHuevo[] = [];
 
     for (const cat of CALIDADES_VENTA_HUEVO) {
-      const vig = getPrecioVigentePorCalidad(cat.key, preciosCalidad, hoy);
-      const currentUnitVal = getPrecioPorUnidadDesdeVigente(vig, bulkUnidad);
+      const vig = getPrecioVigentePorCalidad(cat.key, preciosCalidad, hoy, null, huevosPorPanal);
+      const currentUnitVal = getPrecioPorUnidadDesdeVigente(vig, bulkUnidad, huevosPorPanal);
       const enteredVal = Math.max(0, Math.round(Number(bulkDrafts[cat.key]) || 0));
       if (enteredVal !== currentUnitVal || bulkFecha > hoy) {
         if (enteredVal <= 0) continue;
-        const unitSet = buildPreciosPorUnidades(enteredVal, bulkUnidad);
+        const unitSet = buildPreciosPorUnidades(enteredVal, bulkUnidad, huevosPorPanal);
         if (unitSet.precioPorHuevoCOP === vig.precioPorHuevoCOP && bulkFecha <= hoy) continue;
         toSave.push({
           id: generateUUID(),
@@ -223,7 +232,11 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
     for (const cat of CALIDADES_VENTA_HUEVO) {
       const esp = cli.preciosEspeciales?.[cat.key];
       nextDrafts[cat.key] = esp
-        ? String(esp.precioBandejaCOP ?? Math.round(esp.precioPorHuevoCOP * 30))
+        ? String(
+            huevosPorPanal === 30
+              ? esp.precioBandejaCOP ?? Math.round(esp.precioPorHuevoCOP * 30)
+              : Math.round(esp.precioPorHuevoCOP * huevosPorPanal)
+          )
         : '';
     }
     setClientDrafts(nextDrafts);
@@ -236,7 +249,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
     for (const cat of CALIDADES_VENTA_HUEVO) {
       const val = Math.round(Number(clientDrafts[cat.key]) || 0);
       if (val > 0) {
-        const unitSet = buildPreciosPorUnidades(val, 'bandejas_30');
+        const unitSet = buildPreciosPorUnidades(val, 'bandejas_30', huevosPorPanal);
         nextEspeciales[cat.key] = {
           ...unitSet,
           fechaVigencia: hoy,
@@ -261,7 +274,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
             Precios por calidad
           </h2>
           <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-            Cada calidad guarda su precio por huevo, bandeja (30) y docena (12)
+            Cada calidad guarda su precio por huevo, panal ({huevosPorPanal}) y docena (12)
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -340,7 +353,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
           <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {CALIDADES_VENTA_HUEVO.map((cat) => {
               const rawVal = Math.max(0, Math.round(Number(bulkDrafts[cat.key]) || 0));
-              const unitSet = buildPreciosPorUnidades(rawVal, bulkUnidad);
+              const unitSet = buildPreciosPorUnidades(rawVal, bulkUnidad, huevosPorPanal);
               return (
                 <div
                   key={cat.key}
@@ -403,7 +416,9 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                   type="button"
                   onClick={() => {
                     const v = Number(precioUnidadInput) || 0;
-                    setPrecioUnidadInput(String(convertirPrecioEntreUnidades(v, modoPrecio, u)));
+                    setPrecioUnidadInput(
+                      String(convertirPrecioEntreUnidades(v, modoPrecio, u, huevosPorPanal))
+                    );
                     setModoPrecio(u);
                   }}
                   className={`min-h-[36px] rounded-full px-3 text-xs font-bold ${
@@ -492,7 +507,13 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <QualityEggChip calidad={p.calidad} compact />
                   <span className="font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
-                    {formatCOP(p.precioPorHuevoCOP)}/h · {formatCOP(p.precioBandejaCOP ?? p.precioPorHuevoCOP * 30)} band.
+                    {formatCOP(p.precioPorHuevoCOP)}/h ·{' '}
+                    {formatCOP(
+                      huevosPorPanal === 30
+                        ? p.precioBandejaCOP ?? p.precioPorHuevoCOP * 30
+                        : Math.round(p.precioPorHuevoCOP * huevosPorPanal)
+                    )}{' '}
+                    panal
                   </span>
                   <span className="font-semibold text-[#B45309] dark:text-[#F7BC46]">
                     Inicia el {formatDateCO(p.fechaVigencia)}
@@ -526,7 +547,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
               <tr className="border-b border-[#E5D1B3] bg-[#FFF8EC] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
                 <th className="px-3 py-3 font-bold">Calidad</th>
                 <th className="px-3 py-3 text-right font-bold">Por huevo</th>
-                <th className="px-3 py-3 text-right font-bold">Bandeja (30)</th>
+                <th className="px-3 py-3 text-right font-bold">Panal ({huevosPorPanal})</th>
                 <th className="px-3 py-3 text-right font-bold">Docena (12)</th>
                 <th className="px-3 py-3 font-bold">Desde</th>
                 <th className="px-3 py-3 text-right font-bold">Cambiar</th>
@@ -534,7 +555,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
             </thead>
             <tbody className="divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
               {CALIDADES_VENTA_HUEVO.map((cat) => {
-                const vig = getPrecioVigentePorCalidad(cat.key, preciosCalidad, hoy);
+                const vig = getPrecioVigentePorCalidad(cat.key, preciosCalidad, hoy, null, huevosPorPanal);
                 return (
                   <tr key={cat.key}>
                     <td className="px-3 py-3">
@@ -598,7 +619,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
           {selectedClient && (
             <form onSubmit={handleSaveClientSpecials} className="mt-3 space-y-3">
               <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-                Escribe el valor por <strong>bandeja de 30</strong> para {selectedClient.nombre}. Déjalo vacío para usar el precio general.
+                Escribe el valor por <strong>panal de {huevosPorPanal}</strong> para {selectedClient.nombre}. Déjalo vacío para usar el precio general.
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {CALIDADES_VENTA_HUEVO.slice(0, 8).map((cat) => (
@@ -647,7 +668,10 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
         ) : (
           <div className="divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
             {historialOrdenado.slice(0, 60).map((p) => {
-              const bandeja = p.precioBandejaCOP ?? p.precioPorHuevoCOP * 30;
+              const bandeja =
+                huevosPorPanal === 30
+                  ? p.precioBandejaCOP ?? p.precioPorHuevoCOP * 30
+                  : Math.round(p.precioPorHuevoCOP * huevosPorPanal);
               const esFuturo = p.fechaVigencia > hoy;
               return (
                 <div
@@ -666,7 +690,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                         {formatCOP(p.precioPorHuevoCOP)}/huevo
                       </span>
                       <span className="text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
-                        ({formatCOP(bandeja)} bandeja)
+                        ({formatCOP(bandeja)} panal)
                       </span>
                       {esFuturo && (
                         <span className="rounded-full bg-[#F2A81D] px-2 py-0.5 text-[10px] font-extrabold text-[#3B2314]">

@@ -7,18 +7,24 @@ import {
 } from '../data/isaBrownGuide';
 import {
   AjusteBodegaHuevo,
+  CategoriaGastoConfig,
   CierreDiaBodega,
   ClienteHuevo,
   CobroAbono,
   CostosParametros,
+  DEFAULT_CATEGORIAS_GASTO,
+  FASE_CONCENTRADO_LABELS,
+  GastoGeneral,
   GuiaGeneticaCustom,
   InventarioConfig,
   Lote,
   ManejoSanitario,
+  MovimientoConcentrado,
   MovimientoInventario,
   OtraSalidaHuevo,
   PedidoHuevo,
   PrecioCalidadHuevo,
+  ProductoConcentrado,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   ClasificacionHuevoDiaria,
@@ -31,6 +37,7 @@ import {
 import {
   CALIDADES_VENTA_HUEVO,
   computeBodegaEstado,
+  computeConcentradoEstado,
   computeLoteAnalytics,
   computeVentasEstado,
   getCalidadLabel,
@@ -119,6 +126,10 @@ export function buildExcelWorkbook(
     ajustesBodega?: AjusteBodegaHuevo[];
     cierresDia?: CierreDiaBodega[];
     pedidosHuevo?: PedidoHuevo[];
+    productosConcentrado?: ProductoConcentrado[];
+    movimientosConcentrado?: MovimientoConcentrado[];
+    gastosGenerales?: GastoGeneral[];
+    categoriasGastoConfig?: CategoriaGastoConfig[];
   },
   options: ExcelExportOptions
 ): XLSX.WorkBook {
@@ -134,6 +145,30 @@ export function buildExcelWorkbook(
     if (options.hastaFecha && fecha > options.hastaFecha) return false;
     return true;
   };
+
+  const concentradoDataArg =
+    allData.productosConcentrado || allData.movimientosConcentrado
+      ? {
+          productos: allData.productosConcentrado ?? [],
+          movimientos: allData.movimientosConcentrado ?? [],
+        }
+      : undefined;
+
+  const categoriasGastoCfg =
+    allData.categoriasGastoConfig && allData.categoriasGastoConfig.length > 0
+      ? allData.categoriasGastoConfig
+      : DEFAULT_CATEGORIAS_GASTO;
+
+  const gastosDataArg =
+    allData.gastosGenerales && allData.gastosGenerales.length > 0
+      ? {
+          gastosGenerales: allData.gastosGenerales,
+          categoriasConfig: categoriasGastoCfg,
+          lotes: allData.lotes,
+          allLevanteRecords: allData.registrosLevante,
+          allProduccionRecords: allData.registrosProduccion,
+        }
+      : undefined;
 
   // 1. Hoja: Iniciar (Ficha técnica de lotes)
   const iniciarHeaders = [
@@ -172,7 +207,10 @@ export function buildExcelWorkbook(
       allData.inventarioConfig,
       allData.costosParametros,
       allData.ventasHuevo ?? [],
-      allData.otrasSalidasHuevo ?? []
+      allData.otrasSalidasHuevo ?? [],
+      undefined,
+      concentradoDataArg,
+      gastosDataArg
     );
     return [
       l.razonSocial,
@@ -224,7 +262,10 @@ export function buildExcelWorkbook(
       allData.inventarioConfig,
       allData.costosParametros,
       (allData.ventasHuevo ?? []).filter((v) => inDateRange(v.fecha)),
-      (allData.otrasSalidasHuevo ?? []).filter((o) => inDateRange(o.fecha))
+      (allData.otrasSalidasHuevo ?? []).filter((o) => inDateRange(o.fecha)),
+      undefined,
+      concentradoDataArg,
+      gastosDataArg
     );
 
     // 2. Manejos
@@ -535,6 +576,8 @@ export function buildExcelWorkbook(
   styleSheet(wsGuias, guiaHeaders, guiaRows.length);
   XLSX.utils.book_append_sheet(wb, wsGuias, 'Guías');
 
+  const hpp = allData.inventarioConfig.huevosPorBandejaNormal || 30;
+
   // 10. VENTAS (1 fila por venta + calidad con fórmulas de totales; incluye ventas de Bodega Granja)
   const targetLoteIds = new Set(targetLotes.map((l) => l.id));
   const loteNameById = new Map(allData.lotes.map((l) => [l.id, l.numeroLote]));
@@ -559,7 +602,7 @@ export function buildExcelWorkbook(
         v.numeroFactura || '',
         getCalidadLabel(it.calidad),
         it.cantidad,
-        it.unidad === 'bandejas_30' ? 'Bandejas (30)' : it.unidad === 'docenas' ? 'Docenas' : 'Huevos',
+        it.unidad === 'bandejas_30' ? `Panales (${hpp})` : it.unidad === 'docenas' ? 'Docenas' : 'Huevos',
         it.cantidadHuevos,
         it.precioPorUnidadCOP,
         { f: `F${rowNum}*I${rowNum}` },
@@ -636,7 +679,7 @@ export function buildExcelWorkbook(
   const hoyISO = new Date().toISOString().slice(0, 10);
   const preciosRows: unknown[][] = [];
   for (const cat of CALIDADES_VENTA_HUEVO) {
-    const vig = getPrecioVigentePorCalidad(cat.key, preciosList, hoyISO);
+    const vig = getPrecioVigentePorCalidad(cat.key, preciosList, hoyISO, null, hpp);
     preciosRows.push([
       vig.fechaVigencia ? toExcelDate(vig.fechaVigencia) : 'Base',
       cat.label,
@@ -656,7 +699,7 @@ export function buildExcelWorkbook(
       getCalidadLabel(p.calidad),
       p.precioAnteriorPorHuevoCOP ?? null,
       p.precioPorHuevoCOP,
-      p.precioBandejaCOP ?? p.precioPorHuevoCOP * 30,
+      hpp === 30 ? p.precioBandejaCOP ?? p.precioPorHuevoCOP * 30 : Math.round(p.precioPorHuevoCOP * hpp),
       p.precioDocenaCOP ?? p.precioPorHuevoCOP * 12,
       p.fechaVigencia > hoyISO ? 'Programado' : 'Historial',
       [p.notas, p.autor].filter(Boolean).join(' · '),
@@ -667,7 +710,7 @@ export function buildExcelWorkbook(
     'Calidad',
     'Precio anterior huevo COP',
     'Precio huevo COP',
-    'Bandeja (30) COP',
+    `Panal (${hpp}) COP`,
     'Docena (12) COP',
     'Estado',
     'Notas y quién cambió',
@@ -676,8 +719,7 @@ export function buildExcelWorkbook(
   styleSheet(wsPrecios, preciosHeaders, preciosRows.length, [2, 3, 4, 5], [0]);
   XLSX.utils.book_append_sheet(wb, wsPrecios, 'PRECIOS');
 
-  // 13. BODEGA (Movimientos diarios por calidad en Bodega Única de toda la granja)
-  const hpp = allData.inventarioConfig.huevosPorBandejaNormal || 30;
+  // 13. BODEGA (Movimientos diarios por calidad en Bodega Única de toda la granja, en huevos y panales)
   const bodegaCalc = computeBodegaEstado(
     allData.lotes,
     allData.clasificacionesHuevo,
@@ -707,9 +749,13 @@ export function buildExcelWorkbook(
         toExcelDate(dia.fecha),
         c.label,
         c.saldoInicial,
+        formatPanalesYHuevos(c.saldoInicial, hpp, 'panales', false),
         c.entraHoy,
+        formatPanalesYHuevos(c.entraHoy, hpp, 'panales', false),
         c.vendidoHoy,
+        formatPanalesYHuevos(c.vendidoHoy, hpp, 'panales', false),
         c.otrasSalidasHoy,
+        formatPanalesYHuevos(c.otrasSalidasHoy, hpp, 'panales', false),
         c.ajustesHoy,
         c.saldoFinal,
         formatPanalesYHuevos(c.saldoFinal, hpp, 'panales', false),
@@ -720,12 +766,16 @@ export function buildExcelWorkbook(
     'Fecha',
     'Calidad',
     'Saldo inicial (h.)',
+    `Saldo inicial (panales ${hpp})`,
     'Entra (h.)',
+    `Entra (panales ${hpp})`,
     'Vendido (h.)',
+    `Vendido (panales ${hpp})`,
     'Otras salidas (h.)',
+    `Otras salidas (panales ${hpp})`,
     'Ajustes (h.)',
     'Saldo final (h.)',
-    `Panales (${hpp}) y sueltos`,
+    `Saldo final (panales ${hpp})`,
   ];
   const wsBodega = XLSX.utils.aoa_to_sheet([bodegaHeaders, ...bodegaRows], { cellDates: true });
   styleSheet(wsBodega, bodegaHeaders, bodegaRows.length, [], [0]);
@@ -781,6 +831,261 @@ export function buildExcelWorkbook(
   const wsCierres = XLSX.utils.aoa_to_sheet([cierresHeaders, ...cierresRows], { cellDates: true });
   styleSheet(wsCierres, cierresHeaders, cierresRows.length, [9, 10, 11], [0]);
   XLSX.utils.book_append_sheet(wb, wsCierres, 'CIERRES');
+
+  // 15. CONCENTRADO (Saldos por producto + Movimientos cronológicos)
+  const productosConc = allData.productosConcentrado ?? [];
+  const movimientosConc = allData.movimientosConcentrado ?? [];
+  const concEstado = computeConcentradoEstado(
+    productosConc,
+    movimientosConc,
+    allData.registrosLevante,
+    allData.registrosProduccion,
+    allData.lotes,
+    options.scope === 'rango' && options.hastaFecha ? options.hastaFecha : '9999-12-31'
+  );
+
+  const concSaldosHeaders = [
+    'Producto',
+    'Fase',
+    'Marca',
+    'Kg/bulto',
+    'Entradas (bultos)',
+    'Consumo (bultos)',
+    'Otras salidas (bultos)',
+    'Ajustes (bultos)',
+    'Saldo actual (bultos)',
+    'Saldo actual (kg)',
+    'Consumo prom. 7d (kg)',
+    'Días autonomía',
+    'Costo prom. COP/bulto',
+  ];
+  const concSaldosRows = concEstado.productos.map((p) => [
+    p.producto.nombre,
+    FASE_CONCENTRADO_LABELS[p.producto.fase],
+    p.producto.marca,
+    p.producto.kgPorBulto,
+    Number(p.entradasBultos.toFixed(2)),
+    Number(p.consumoBultos.toFixed(2)),
+    Number(p.otrasSalidasBultos.toFixed(2)),
+    Number(p.ajustesBultos.toFixed(2)),
+    Number(p.saldoBultos.toFixed(2)),
+    Number(p.saldoKg.toFixed(1)),
+    Number(p.consumoDiarioPromedio7dKg.toFixed(1)),
+    p.diasAutonomia !== null ? Number(p.diasAutonomia.toFixed(1)) : null,
+    p.costoPromedioPonderadoBultoCOP !== null ? Math.round(p.costoPromedioPonderadoBultoCOP) : null,
+  ]);
+
+  const concMovHeaders = [
+    'Fecha',
+    'Producto',
+    'Tipo',
+    'Lote / Motivo',
+    'Delta bultos',
+    'Delta kg',
+    'Saldo después bultos',
+    'Saldo después kg',
+    'Notas',
+  ];
+  const concMovRows: unknown[][] = [];
+  for (const e of concEstado.ledger) {
+    if (!inDateRange(e.fecha)) continue;
+    if (options.scope === 'lote' && e.loteId && !targetLoteIds.has(e.loteId)) continue;
+    const tipoLabel =
+      e.tipo === 'entrada'
+        ? 'Entrada (compra)'
+        : e.tipo === 'consumo'
+        ? 'Consumo lote'
+        : e.tipo === 'otra_salida'
+        ? 'Otra salida'
+        : 'Ajuste físico';
+    const loteMotivo = [e.loteNombre, e.motivo, e.proveedor].filter(Boolean).join(' · ');
+    concMovRows.push([
+      toExcelDate(e.fecha),
+      e.productoNombre,
+      tipoLabel,
+      loteMotivo,
+      Number(e.deltaBultos.toFixed(2)),
+      Number(e.deltaKg.toFixed(1)),
+      Number(e.saldoDespuesBultos.toFixed(2)),
+      Number(e.saldoDespuesKg.toFixed(1)),
+      e.notas ?? '',
+    ]);
+  }
+
+  const concAoa: unknown[][] = [
+    concSaldosHeaders,
+    ...concSaldosRows,
+    [],
+    concMovHeaders,
+    ...concMovRows,
+  ];
+  const wsConc = XLSX.utils.aoa_to_sheet(concAoa, { cellDates: true });
+  styleSheet(wsConc, concSaldosHeaders, concSaldosRows.length, [12], []);
+  const movHeaderRowIdx = concSaldosRows.length + 2;
+  for (let c = 0; c < concMovHeaders.length; c++) {
+    const addr = XLSX.utils.encode_cell({ r: movHeaderRowIdx, c });
+    if (wsConc[addr]) wsConc[addr].s = { font: { bold: true } };
+  }
+  for (let i = 0; i < concMovRows.length; i++) {
+    const addr = XLSX.utils.encode_cell({ r: movHeaderRowIdx + 1 + i, c: 0 });
+    if (wsConc[addr]) wsConc[addr].z = 'dd/mm/yyyy';
+  }
+  XLSX.utils.book_append_sheet(wb, wsConc, 'CONCENTRADO');
+
+  // 16. COMPRAS (Entradas / compras de concentrado)
+  const prodConcById = new Map(productosConc.map((p) => [p.id, p]));
+  const comprasHeaders = [
+    'Fecha',
+    'Producto',
+    'Proveedor',
+    'Factura / Remisión',
+    'Bultos recibidos',
+    'Kilos',
+    'Precio/bulto COP',
+    'Total COP',
+    'Forma pago',
+    'Estado',
+    'Notas',
+  ];
+  const comprasRows: unknown[][] = [];
+  for (const m of movimientosConc
+    .filter((x) => !x.eliminadoEn && x.tipo === 'entrada' && inDateRange(x.fecha))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha))) {
+    const p = prodConcById.get(m.productoId);
+    const kg = m.cantidadKg || m.cantidadBultos * (p?.kgPorBulto ?? 40);
+    comprasRows.push([
+      toExcelDate(m.fecha),
+      p ? `${p.nombre} (${FASE_CONCENTRADO_LABELS[p.fase]})` : 'Producto',
+      m.proveedor || '',
+      m.numeroFactura || '',
+      Number(m.cantidadBultos.toFixed(2)),
+      Number(kg.toFixed(1)),
+      m.precioPendiente ? 0 : m.precioPorBultoCOP,
+      m.precioPendiente ? 0 : m.totalCOP,
+      m.formaPago,
+      m.precioPendiente ? 'Precio pendiente' : 'Registrado',
+      m.notas || '',
+    ]);
+  }
+  if (comprasRows.length > 0) {
+    const last = comprasRows.length + 1;
+    comprasRows.push([
+      'TOTAL',
+      '',
+      '',
+      '',
+      { f: `SUM(E2:E${last})` },
+      { f: `SUM(F2:F${last})` },
+      '',
+      { f: `SUM(H2:H${last})` },
+      '',
+      '',
+      '',
+    ]);
+  }
+  const wsCompras = XLSX.utils.aoa_to_sheet([comprasHeaders, ...comprasRows], { cellDates: true });
+  styleSheet(wsCompras, comprasHeaders, comprasRows.length, [6, 7], [0]);
+  XLSX.utils.book_append_sheet(wb, wsCompras, 'COMPRAS');
+
+  // 17. GASTOS (Gastos generales de toda la granja y por categoría)
+  const gastosList = (allData.gastosGenerales ?? [])
+    .filter((g) => !g.eliminadoEn && inDateRange(g.fecha))
+    .filter((g) => {
+      if (options.scope !== 'lote') return true;
+      return g.loteIds.length === 0 || g.loteIds.includes('GRANJA') || g.loteIds.some((id) => targetLoteIds.has(id));
+    })
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const catGastoById = new Map(categoriasGastoCfg.map((c) => [c.id, c]));
+  const gastosHeaders = [
+    'Fecha',
+    'Categoría',
+    'Personalizado',
+    'Descripción',
+    'Valor COP',
+    'Proveedor',
+    'Forma pago',
+    'Lote / Granja',
+    'Rubro contable',
+    'Revisado Admin',
+  ];
+  const gastosRows: unknown[][] = [];
+  const totalPorCat = new Map<string, { nombre: string; total: number; cantidad: number }>();
+
+  for (const g of gastosList) {
+    const cat = catGastoById.get(g.categoriaId);
+    const catNom = cat?.nombre ?? g.categoriaId;
+    const rubroLabel = RUBROS_PRODUCCION_LABELS[cat?.rubroEquivalente ?? 'diversos'];
+    const lotesLabel =
+      g.loteIds.length === 0 || g.loteIds.includes('GRANJA')
+        ? 'Toda la granja'
+        : g.loteIds.map((id) => loteNameById.get(id) ?? id).join(', ');
+    gastosRows.push([
+      toExcelDate(g.fecha),
+      catNom,
+      g.nombrePersonalizado ?? '',
+      g.descripcion,
+      g.valorCOP,
+      g.proveedor,
+      g.formaPago,
+      lotesLabel,
+      rubroLabel,
+      g.revisadoPorAdmin ? 'Sí' : 'Pendiente',
+    ]);
+    const prevCat = totalPorCat.get(g.categoriaId) ?? { nombre: catNom, total: 0, cantidad: 0 };
+    prevCat.total += g.valorCOP;
+    prevCat.cantidad += 1;
+    totalPorCat.set(g.categoriaId, prevCat);
+  }
+  const gastosDetailLen = gastosRows.length;
+  if (gastosDetailLen > 0) {
+    const last = gastosDetailLen + 1;
+    gastosRows.push([
+      'TOTAL GASTOS',
+      '',
+      '',
+      '',
+      { f: `SUM(E2:E${last})` },
+      '',
+      '',
+      '',
+      '',
+      '',
+    ]);
+  }
+  const gastosSummaryStartOffset = gastosRows.length + 1; // +1 for header row 0, +1 blank row
+  const catSummaryRows: unknown[][] = [];
+  if (totalPorCat.size > 0) {
+    catSummaryRows.push([]);
+    catSummaryRows.push(['RESUMEN POR CATEGORÍA', 'Cantidad', 'Total COP', '% Participación']);
+    const grandTotal = gastosList.reduce((a, g) => a + g.valorCOP, 0);
+    for (const item of Array.from(totalPorCat.values()).sort((a, b) => b.total - a.total)) {
+      catSummaryRows.push([
+        item.nombre,
+        item.cantidad,
+        item.total,
+        grandTotal > 0 ? Number(((item.total / grandTotal) * 100).toFixed(1)) : 0,
+      ]);
+    }
+  }
+  const wsGastos = XLSX.utils.aoa_to_sheet(
+    [gastosHeaders, ...gastosRows, ...catSummaryRows],
+    { cellDates: true }
+  );
+  styleSheet(wsGastos, gastosHeaders, gastosRows.length, [4], [0]);
+  if (catSummaryRows.length > 2) {
+    const sumHeaderR = gastosSummaryStartOffset + 1;
+    for (let c = 0; c < 4; c++) {
+      const addr = XLSX.utils.encode_cell({ r: sumHeaderR, c });
+      if (wsGastos[addr]) wsGastos[addr].s = { font: { bold: true } };
+    }
+    for (let i = 2; i < catSummaryRows.length; i++) {
+      const addr = XLSX.utils.encode_cell({ r: gastosSummaryStartOffset + i, c: 2 });
+      if (wsGastos[addr] && typeof wsGastos[addr].v === 'number') {
+        wsGastos[addr].z = '"$" #,##0';
+      }
+    }
+  }
+  XLSX.utils.book_append_sheet(wb, wsGastos, 'GASTOS');
 
   // Hoja extra opcional con detalle de los 17 rubros de Producción si hay datos
   void RUBROS_PRODUCCION_KEYS;

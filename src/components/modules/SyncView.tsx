@@ -45,6 +45,7 @@ interface SyncViewProps {
   onSyncExported: (maxHlc: string) => Promise<void>;
   onDataChanged: () => Promise<void>;
   onOpenBodega?: () => void;
+  onOpenConcentrado?: () => void;
 }
 
 function summarizeRecord(rec: Record<string, unknown>): { label: string; value: string }[] {
@@ -72,6 +73,7 @@ export const SyncView: React.FC<SyncViewProps> = ({
   onSyncExported,
   onDataChanged,
   onOpenBodega,
+  onOpenConcentrado,
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
   const [tab, setTab] = useState<'sincronizar' | 'conflictos'>(initialSection);
@@ -678,6 +680,57 @@ export const SyncView: React.FC<SyncViewProps> = ({
                           className={FARM_UI.btnPrimary}
                         >
                           Revisar en Bodega de huevo
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await db.conflictos.update(c.id, {
+                            resueltoEn: new Date().toISOString(),
+                          });
+                          await onDataChanged();
+                        }}
+                        className={FARM_UI.btnSecondary}
+                      >
+                        Marcar alerta como revisada
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
+              const isConcentradoNegAlert =
+                c.tabla === 'movimientosConcentrado' &&
+                c.id.startsWith('concentrado-negativo::');
+              if (isConcentradoNegAlert) {
+                const detalle = String(c.localRecord.detalle ?? c.etiqueta);
+                const saldoStr = String(c.localRecord.saldoResultanteBultos ?? '');
+                return (
+                  <div
+                    key={c.id}
+                    className="rounded-[20px] border-2 border-[#C8372D] bg-[#FDECEA] p-5 text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]"
+                  >
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="h-5 w-5 shrink-0" strokeWidth={2.25} />
+                      <h3 className="font-display text-base font-extrabold">{c.etiqueta}</h3>
+                    </div>
+                    <p className="mt-2 text-sm font-semibold">{detalle}</p>
+                    {saldoStr && (
+                      <p className="mt-1 text-xs font-bold tabular-nums-mono">
+                        Saldo actual calculado: {saldoStr}
+                      </p>
+                    )}
+                    <p className="mt-1 text-xs opacity-90">
+                      Revisa los consumos diarios, compras faltantes o realiza un ajuste físico de inventario en Bodega de concentrado para corregir el saldo.
+                    </p>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {onOpenConcentrado && (
+                        <button
+                          type="button"
+                          onClick={onOpenConcentrado}
+                          className={FARM_UI.btnPrimary}
+                        >
+                          Revisar en Bodega de concentrado
                         </button>
                       )}
                       <button
