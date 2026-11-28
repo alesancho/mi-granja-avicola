@@ -1,0 +1,661 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  Boxes,
+  Calendar,
+  CalendarCheck,
+  ChevronRight,
+  Download,
+  Egg,
+  FileSpreadsheet,
+  HelpCircle,
+  Layers,
+  Moon,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  Sun,
+  Upload,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import {
+  AppSettings,
+  MetodoCosteoHuevo,
+  MetodoProyeccionManana,
+  SubVistaMas,
+  TamanoLetra,
+  UserProfile,
+} from '../../types/farm';
+import { FARM_UI } from '../../theme/farmTheme';
+import { formatDateTimeCO } from '../../utils/formatters';
+import { HelpButton } from '../ui/TutorialModal';
+import { PWAInstallButton } from '../ui/PWAInstallButton';
+
+interface MoreHubViewProps {
+  subVista: SubVistaMas;
+  onChangeSubVista: (v: SubVistaMas) => void;
+  settings: AppSettings;
+  usuarios: UserProfile[];
+  activeUser: UserProfile;
+  unsyncedCount: number;
+  conflictCount: number;
+  sanitaryAlertCount: number;
+  lowStockCount: number;
+  bodegaSaldoLabel?: string;
+  cierrePendiente?: boolean;
+  diasSinCierreCount?: number;
+  onUpdateSettings: (partial: Partial<AppSettings>) => void;
+  onOpenUserSwitch: () => void;
+  onAddUser: (nombre: string, rol: UserProfile['rol'], pin: string) => void;
+  onOpenExcelModal: () => void;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => void;
+  onLoadExample: () => void;
+  onOpenTutorial: () => void;
+  children?: React.ReactNode;
+}
+
+export const MoreHubView: React.FC<MoreHubViewProps> = ({
+  subVista,
+  onChangeSubVista,
+  settings,
+  usuarios,
+  activeUser,
+  unsyncedCount,
+  conflictCount,
+  sanitaryAlertCount,
+  lowStockCount,
+  bodegaSaldoLabel,
+  cierrePendiente = false,
+  diasSinCierreCount = 0,
+  onUpdateSettings,
+  onOpenUserSwitch,
+  onAddUser,
+  onOpenExcelModal,
+  onExportBackup,
+  onImportBackup,
+  onLoadExample,
+  onOpenTutorial,
+  children,
+}) => {
+  const isAdmin = activeUser.rol === 'Administrador';
+  const [persisted, setPersisted] = useState<boolean | null>(null);
+  const [newName, setNewName] = useState('');
+  const [newRol, setNewRol] = useState<UserProfile['rol']>('Operario');
+  const [newPin, setNewPin] = useState('');
+  const [userError, setUserError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (navigator.storage && navigator.storage.persisted) {
+      navigator.storage.persisted().then(setPersisted).catch(() => setPersisted(null));
+    }
+  }, []);
+
+  if (subVista !== 'menu' && children) {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => onChangeSubVista('menu')}
+          className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-sm`}
+        >
+          <ArrowLeft className="h-4 w-4" strokeWidth={2.25} />
+          Volver a Más
+        </button>
+        {children}
+      </div>
+    );
+  }
+
+  const backupDaysAgo = settings.ultimoRespaldoAt
+    ? Math.floor((Date.now() - new Date(settings.ultimoRespaldoAt).getTime()) / (1000 * 60 * 60 * 24))
+    : null;
+  const backupDue = backupDaysAgo === null || backupDaysAgo >= 7;
+
+  const menuItems: Array<{
+    id: SubVistaMas;
+    title: string;
+    subtitle: string;
+    icon: React.ReactNode;
+    badge?: string;
+    badgeTone?: 'amber' | 'red' | 'green';
+    action?: () => void;
+  }> = [
+    {
+      id: 'bodega',
+      title: 'Bodega de huevo',
+      subtitle: 'Saldo único en panales de toda la granja y conteo físico',
+      icon: <Egg className="h-5 w-5 text-[#F2A81D]" strokeWidth={2.25} />,
+      badge: bodegaSaldoLabel,
+      badgeTone: 'green',
+    },
+    {
+      id: 'cierre',
+      title: 'Cierre del día',
+      subtitle: 'Cuadre diario de bodega, auto-cierre y resumen WhatsApp',
+      icon: <CalendarCheck className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />,
+      badge:
+        diasSinCierreCount > 0
+          ? `${diasSinCierreCount} sin cierre`
+          : cierrePendiente
+          ? 'Pendiente hoy'
+          : undefined,
+      badgeTone: diasSinCierreCount > 0 ? 'red' : 'amber',
+    },
+    {
+      id: 'lotes',
+      title: 'Lotes y galpones',
+      subtitle: 'Crear o editar lotes y ficha técnica',
+      icon: <Layers className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />,
+    },
+    {
+      id: 'manejos',
+      title: 'Vacunas y manejos',
+      subtitle: 'Calendario sanitario y alertas 2 días antes',
+      icon: <Calendar className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />,
+      badge: sanitaryAlertCount > 0 ? `${sanitaryAlertCount} alertas` : undefined,
+      badgeTone: 'amber',
+    },
+    {
+      id: 'inventarios',
+      title: 'Inventarios',
+      subtitle: 'Sacos, bandejas (30 / jumbo) e insumos',
+      icon: <Boxes className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
+      badge: lowStockCount > 0 ? `${lowStockCount} bajos` : undefined,
+      badgeTone: 'amber',
+    },
+    {
+      id: 'guias',
+      title: 'Guías genéticas',
+      subtitle: 'Metas semanales Isa Brown o personalizadas',
+      icon: <BookOpen className="h-5 w-5 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />,
+    },
+    {
+      id: 'sincronizar',
+      title: 'Compartir entre teléfonos',
+      subtitle: 'Enviar .granja, código QR y Wi-Fi cercano',
+      icon: <RefreshCw className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
+      badge: unsyncedCount > 0 ? `${unsyncedCount} pendientes` : undefined,
+      badgeTone: 'green',
+    },
+    ...(conflictCount > 0
+      ? [
+          {
+            id: 'conflictos' as const,
+            title: 'Resolver conflictos',
+            subtitle: 'Elegir versión cuando dos teléfonos editaron el mismo día',
+            icon: <AlertTriangle className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />,
+            badge: `${conflictCount}`,
+            badgeTone: 'red' as const,
+          },
+        ]
+      : []),
+    {
+      id: 'exportar',
+      title: 'Descargar Excel (.xlsx)',
+      subtitle: 'Todas las hojas originales con fórmulas COP',
+      icon: <FileSpreadsheet className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
+      action: onOpenExcelModal,
+    },
+    {
+      id: 'usuarios',
+      title: 'Usuarios y PIN (4 dígitos)',
+      subtitle: `Activo: ${activeUser.nombre} (${activeUser.rol})`,
+      icon: <Users className="h-5 w-5 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />,
+    },
+    {
+      id: 'ajustes',
+      title: 'Ajustes y respaldos',
+      subtitle: 'Tema claro/oscuro, tamaño de letra y copias JSON',
+      icon: <Settings className="h-5 w-5 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />,
+      badge: backupDue ? 'Respaldar' : undefined,
+      badgeTone: 'amber',
+    },
+  ];
+
+  if (subVista === 'usuarios') {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => onChangeSubVista('menu')}
+          className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-sm`}
+        >
+          <ArrowLeft className="h-4 w-4" strokeWidth={2.25} />
+          Volver a Más
+        </button>
+
+        <div className={`p-5 ${FARM_UI.card}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className={`text-lg ${FARM_UI.headingText}`}>
+                Usuarios y roles con PIN
+              </h1>
+              <p className={`text-xs ${FARM_UI.mutedText}`}>
+                Sin correos ni contraseñas largas: solo nombre y PIN numérico de 4 dígitos.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenUserSwitch}
+              className={`${FARM_UI.btnPrimary} !min-h-[44px] !px-4 text-xs`}
+            >
+              Cambiar usuario
+            </button>
+          </div>
+
+          <div className="mt-4 divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
+            {usuarios.map((u) => (
+              <div key={u.id} className="flex items-center justify-between py-3 text-sm">
+                <div>
+                  <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    {u.nombre}{' '}
+                    {u.id === activeUser.id && (
+                      <span className="ml-1 rounded-full bg-[#EDF5E6] px-2.5 py-0.5 text-xs font-bold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
+                        Activo
+                      </span>
+                    )}
+                  </p>
+                  <p className={`text-xs ${FARM_UI.mutedText}`}>
+                    {u.rol === 'Administrador'
+                      ? 'Administrador (acceso total: costos, ventas, ajustes y borrado)'
+                      : 'Operario (captura diaria, manejos, inventarios y tablero básico)'}
+                  </p>
+                </div>
+                <span className={`text-xs tabular-nums-mono ${FARM_UI.mutedText}`}>
+                  PIN ••••
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {isAdmin && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newName.trim()) {
+                  setUserError('Escribe el nombre de la persona.');
+                  return;
+                }
+                if (!/^\d{4}$/.test(newPin)) {
+                  setUserError('El PIN debe tener exactamente 4 números.');
+                  return;
+                }
+                onAddUser(newName.trim(), newRol, newPin);
+                setNewName('');
+                setNewPin('');
+                setUserError(null);
+              }}
+              className="mt-5 space-y-3 border-t border-[#DCC3A1] pt-4 dark:border-[#5C402D]"
+            >
+              <h3 className={`text-sm ${FARM_UI.headingText}`}>
+                Crear nuevo perfil
+              </h3>
+              {userError && <p className="text-xs font-semibold text-[#C8372D] dark:text-[#E66358]">{userError}</p>}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Nombre"
+                  className={`${FARM_UI.input} !text-sm`}
+                />
+                <select
+                  value={newRol}
+                  onChange={(e) => setNewRol(e.target.value as UserProfile['rol'])}
+                  className={`${FARM_UI.input} !text-sm`}
+                >
+                  <option value="Operario">Operario</option>
+                  <option value="Administrador">Administrador</option>
+                </select>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="PIN 4 dígitos"
+                  className={`${FARM_UI.input} !text-sm tabular-nums-mono`}
+                />
+              </div>
+              <button
+                type="submit"
+                className={FARM_UI.btnPrimary}
+              >
+                <UserPlus className="h-4 w-4" strokeWidth={2.25} />
+                Agregar usuario
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (subVista === 'ajustes') {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => onChangeSubVista('menu')}
+          className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-sm`}
+        >
+          <ArrowLeft className="h-4 w-4" strokeWidth={2.25} />
+          Volver a Más
+        </button>
+
+        {/* Apariencia y accesibilidad */}
+        <div className={`p-5 ${FARM_UI.card}`}>
+          <h2 className={`text-base ${FARM_UI.headingText}`}>
+            Pantalla y tamaño de letra
+          </h2>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm font-semibold text-[#3B2314] dark:text-[#FFF4E2]">
+              Modo de color
+            </span>
+            <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ theme: 'light' })}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-colors ${
+                  settings.theme === 'light'
+                    ? 'bg-[#C8372D] text-white'
+                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                }`}
+              >
+                <Sun className="h-4 w-4" strokeWidth={2.25} />
+                Claro
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ theme: 'dark' })}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-colors ${
+                  settings.theme === 'dark'
+                    ? 'bg-[#C8372D] text-white'
+                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                }`}
+              >
+                <Moon className="h-4 w-4" strokeWidth={2.25} />
+                Oscuro
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <span className="block text-sm font-semibold text-[#3B2314] dark:text-[#FFF4E2]">
+              Tamaño de letra
+            </span>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {([
+                { id: 'normal', label: 'Normal (16 px)' },
+                { id: 'grande', label: 'Grande (18 px)' },
+                { id: 'extragrande', label: 'Extra (20 px)' },
+              ] as { id: TamanoLetra; label: string }[]).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateSettings({ fontSize: opt.id })}
+                  className={`min-h-[48px] rounded-full border-2 px-2 text-xs font-bold transition-colors ${
+                    settings.fontSize === opt.id
+                      ? 'border-[#C8372D] bg-[#C8372D] text-white'
+                      : 'border-[#DCC3A1] text-[#3B2314] dark:border-[#5C402D] dark:text-[#FFF4E2]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+              Nombre de este teléfono (para identificar cambios compartidos)
+            </label>
+            <input
+              type="text"
+              value={settings.dispositivoNombre}
+              onChange={(e) => onUpdateSettings({ dispositivoNombre: e.target.value })}
+              className={`mt-1 ${FARM_UI.input} !text-sm`}
+            />
+          </div>
+        </div>
+
+        {/* Configuración de Bodega única, Costeo y Cierre del día */}
+        <div className={`p-5 ${FARM_UI.card}`}>
+          <h2 className={`text-base ${FARM_UI.headingText}`}>
+            Bodega de huevo, costeo y cierre del día
+          </h2>
+          <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+            Controla cómo se asigna el costo por huevo vendido, la proyección para mañana y las alertas de bodega.
+          </p>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                Método de costeo en ventas desde Bodega
+              </label>
+              <select
+                disabled={!isAdmin}
+                value={settings.metodoCosteoHuevo}
+                onChange={(e) =>
+                  onUpdateSettings({ metodoCosteoHuevo: e.target.value as MetodoCosteoHuevo })
+                }
+                className={`mt-1 ${FARM_UI.input} !text-sm disabled:opacity-60`}
+              >
+                <option value="peps_lote">PEPS por lote (más antiguo primero)</option>
+                <option value="promedio_granja">Costo promedio ponderado de la granja</option>
+              </select>
+            </div>
+
+            <div>
+              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                Proyección de huevo para mañana
+              </label>
+              <select
+                disabled={!isAdmin}
+                value={settings.metodoProyeccionManana}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    metodoProyeccionManana: e.target.value as MetodoProyeccionManana,
+                  })
+                }
+                className={`mt-1 ${FARM_UI.input} !text-sm disabled:opacity-60`}
+              >
+                <option value="guia">Guía genética + mezcla últimos 7 días</option>
+                <option value="promedio_7_dias">Promedio últimos 7 días</option>
+              </select>
+            </div>
+
+            <div>
+              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                Hora recordatorio de Cierre del día
+              </label>
+              <input
+                type="time"
+                disabled={!isAdmin}
+                value={settings.horaRecordatorioCierre}
+                onChange={(e) =>
+                  onUpdateSettings({ horaRecordatorioCierre: e.target.value || '16:00' })
+                }
+                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+              />
+            </div>
+
+            <div>
+              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                Alerta de huevos envejecidos (días en bodega)
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={60}
+                disabled={!isAdmin}
+                value={settings.diasAlertaVejezHuevo}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    diasAlertaVejezHuevo: Math.max(1, Math.min(60, Number(e.target.value) || 7)),
+                  })
+                }
+                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+              />
+            </div>
+          </div>
+          {!isAdmin && (
+            <p className={`mt-2 text-xs ${FARM_UI.mutedText}`}>
+              Solo el Administrador puede modificar estos parámetros de bodega y costeo.
+            </p>
+          )}
+        </div>
+
+        {/* Almacenamiento y respaldo semanal */}
+        <div className={`p-5 ${FARM_UI.card}`}>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+            <h2 className={`text-base ${FARM_UI.headingText}`}>
+              Respaldo e instalación en teléfono
+            </h2>
+          </div>
+
+          <div className={`mt-3 space-y-1.5 text-sm ${FARM_UI.mutedText}`}>
+            <p>
+              Almacenamiento protegido en el teléfono:{' '}
+              <strong className="text-[#3B2314] dark:text-[#FFF4E2]">
+                {persisted === true ? 'Activo' : persisted === false ? 'Estándar del navegador' : 'Local'}
+              </strong>
+            </p>
+            <p>
+              Último respaldo descargado:{' '}
+              <strong className="text-[#3B2314] dark:text-[#FFF4E2]">
+                {settings.ultimoRespaldoAt
+                  ? formatDateTimeCO(settings.ultimoRespaldoAt)
+                  : 'Nunca'}
+              </strong>
+            </p>
+            {backupDue && (
+              <p className="rounded-2xl border border-[#D99110]/45 bg-[#FFF3D6] px-3.5 py-2 text-xs font-bold text-[#6B4200] dark:border-[#F2A81D]/40 dark:bg-[#4A3211] dark:text-[#FCE09A]">
+                Recordatorio semanal: descarga una copia JSON o Excel para cuidar tu historial.
+              </p>
+            )}
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={onExportBackup}
+              className={FARM_UI.btnPrimary}
+            >
+              <Download className="h-4 w-4" strokeWidth={2.25} />
+              Guardar copia JSON
+            </button>
+            <button
+              type="button"
+              onClick={onOpenExcelModal}
+              className={FARM_UI.btnSecondary}
+            >
+              <FileSpreadsheet className="h-4 w-4" strokeWidth={2.25} />
+              Descargar Excel (.xlsx)
+            </button>
+            {isAdmin && (
+              <label className={`cursor-pointer ${FARM_UI.btnSecondary}`}>
+                <Upload className="h-4 w-4" strokeWidth={2.25} />
+                Restaurar JSON
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) onImportBackup(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            )}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#DCC3A1] pt-4 dark:border-[#5C402D]">
+            <PWAInstallButton />
+            <button
+              type="button"
+              onClick={onOpenTutorial}
+              className={FARM_UI.btnSecondary}
+            >
+              <HelpCircle className="h-4 w-4" strokeWidth={2.25} />
+              Ver tutorial de uso
+            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={onLoadExample}
+                className={FARM_UI.btnYolk}
+              >
+                Cargar datos de ejemplo
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className={`text-xl sm:text-2xl ${FARM_UI.headingText}`}>Más herramientas</h1>
+          <p className={`text-sm ${FARM_UI.mutedText}`}>
+            Lotes, vacunas, inventarios, sincronización y copias
+          </p>
+        </div>
+        <HelpButton
+          title="Menú Más"
+          body="Aquí encuentras la ficha de tus lotes, vacunas, inventarios de bandejas y sacos, las guías genéticas, el envío de cambios a otros teléfonos y la exportación a Excel."
+        />
+      </div>
+
+      <div className={`divide-y divide-[#E5D1B3] overflow-hidden dark:divide-[#5C402D] ${FARM_UI.card}`}>
+        {menuItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => (item.action ? item.action() : onChangeSubVista(item.id))}
+            className="flex min-h-[68px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#3F2B20]/70"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] dark:border-[#5C402D] dark:bg-[#2C1D14]">
+                {item.icon}
+              </div>
+              <div>
+                <p className="font-display text-base font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                  {item.title}
+                </p>
+                <p className={`text-xs ${FARM_UI.mutedText}`}>{item.subtitle}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {item.badge && (
+                <span
+                  className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                    item.badgeTone === 'red'
+                      ? 'bg-[#FCE8E6] text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]'
+                      : item.badgeTone === 'green'
+                      ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
+                      : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                  }`}
+                >
+                  {item.badge}
+                </span>
+              )}
+              <ChevronRight className={`h-5 w-5 ${FARM_UI.mutedText}`} strokeWidth={2.25} />
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};

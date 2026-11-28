@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="108" fill="#F2A81D"/>
+  <circle cx="256" cy="256" r="210" fill="#FFF8EC" fill-opacity="0.24"/>
+  <!-- Patas -->
+  <path d="M224 380V432M224 432L196 446M224 432L246 446M290 380V432M290 432L264 446M290 432L316 446" stroke="#3B2314" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Cresta roja -->
+  <path d="M300 124C292 86 322 66 344 84C358 54 396 60 404 94C430 86 446 114 420 144C394 166 326 156 300 124Z" fill="#C8372D"/>
+  <!-- Cola marrón -->
+  <path d="M150 220C88 164 62 194 82 242C52 246 58 288 100 296C78 318 100 356 150 340L192 280Z" fill="#6B4A2E"/>
+  <!-- Cuerpo -->
+  <path d="M134 274C134 194 202 156 274 172C302 132 346 106 384 118C420 130 434 176 416 222C400 264 404 324 370 364C334 406 266 416 206 398C150 382 134 332 134 274Z" fill="#8C5229"/>
+  <!-- Pecho -->
+  <path d="M320 206C374 218 404 274 378 336C358 382 302 402 258 394C312 366 328 294 320 206Z" fill="#B57240"/>
+  <!-- Ala -->
+  <path d="M184 248C184 218 228 206 274 224C312 240 318 288 288 320C256 350 184 326 184 248Z" fill="#6B3E1D"/>
+  <!-- Pico y barbilla -->
+  <path d="M412 162L464 180L416 204Z" fill="#FFFDF7" stroke="#3B2314" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M388 204C404 204 416 226 404 246C392 262 368 250 372 224C374 212 380 204 388 204Z" fill="#C8372D"/>
+  <!-- Ojo -->
+  <circle cx="372" cy="162" r="14" fill="#3B2314"/>
+  <circle cx="376" cy="157" r="4.5" fill="#FFFDF7"/>
+</svg>

@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: "Nunito", "Baloo 2", ui-rounded, "Plus Jakarta Sans", system-ui, sans-serif;
+    --font-sans: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --app-font-size: 16px;
+
+    --farm-bg: #FFF8EC;
+    --farm-surface: #FFFDF7;
+    --farm-primary: #C8372D;
+    --farm-secondary: #F2A81D;
+    --farm-accent: #5B8C3A;
+    --farm-neutral: #6B4A2E;
+    --farm-ink: #3B2314;
+  }
+
+  .dark {
+    --farm-bg: #241710;
+    --farm-surface: #33231A;
+    --farm-primary: #E66358;
+    --farm-secondary: #F7BC46;
+    --farm-accent: #82B95C;
+    --farm-neutral: #DFC5A6;
+    --farm-ink: #FFF4E2;
+  }
+
+  html {
+    font-size: var(--app-font-size);
+    background-color: var(--farm-bg);
+    color: var(--farm-ink);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--farm-bg);
+    color: var(--farm-ink);
+    min-height: 100dvh;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Foco de alto contraste y accesibilidad AA */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2.5px solid #C8372D;
+  outline-offset: 2px;
+}
+
+.dark input:focus-visible,
+.dark select:focus-visible,
+.dark textarea:focus-visible,
+.dark button:focus-visible {
+  outline-color: #F2A81D;
+}
+
+@keyframes eggDropInTray {
+  0% {
+    transform: translateY(-9px) scale(0.92);
+    opacity: 0.4;
+  }
+  70% {
+    transform: translateY(2px) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-egg-drop {
+  animation: eggDropInTray 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

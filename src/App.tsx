@@ -1,0 +1,1762 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  BarChart3,
+  CalendarDays,
+  CheckCircle2,
+  Coins,
+  Egg,
+  KeyRound,
+  Menu,
+  RefreshCw,
+  RotateCcw,
+  X,
+} from 'lucide-react';
+import { BodegaHuevoView } from './components/modules/BodegaHuevoView';
+import { CierreDiaView } from './components/modules/CierreDiaView';
+import { DashboardView } from './components/modules/DashboardView';
+import { ExcelExportModal } from './components/modules/ExcelExportModal';
+import { GuiasView } from './components/modules/GuiasView';
+import { InventariosView } from './components/modules/InventariosView';
+import { LotsView } from './components/modules/LotsView';
+import { ManejosView } from './components/modules/ManejosView';
+import { MoneyView } from './components/modules/MoneyView';
+import { MoreHubView } from './components/modules/MoreHubView';
+import { NuevaVentaModal } from './components/modules/NuevaVentaModal';
+import { OtraSalidaModal } from './components/modules/OtraSalidaModal';
+import { RegisterTodayView } from './components/modules/RegisterTodayView';
+import { SyncView } from './components/modules/SyncView';
+import { WeekAndHistoryView } from './components/modules/WeekAndHistoryView';
+import {
+  EggDropCelebration,
+  HeaderFeatherPattern,
+  HenProfileIllustration,
+  getGreetingByHour,
+} from './components/ui/FarmIllustrations';
+import { OfflineStatusBanner } from './components/ui/PWAInstallButton';
+import { TutorialModal } from './components/ui/TutorialModal';
+import { DEFAULT_USERS, createExampleDataset } from './data/exampleData';
+import {
+  createDefaultSettings,
+  db,
+  ensureBasePreciosCalidad,
+  loadSettings,
+  migrateLegacySalidasHuevo,
+  requestPersistentStorage,
+  saveSettings,
+  verifyAndMigrateBodegaUnica,
+} from './db/dexieDb';
+import {
+  ExcelExportOptions,
+  buildExcelWorkbook,
+  parseExcelImport,
+  workbookToBlob,
+} from './services/excelService';
+import { countUnsyncedChanges } from './services/syncService';
+import { FARM_UI } from './theme/farmTheme';
+import {
+  AjusteBodegaHuevo,
+  AppSettings,
+  CierreDiaBodega,
+  ClasificacionHuevoDiaria,
+  ClienteHuevo,
+  CobroAbono,
+  CostoLevanteSemana,
+  CostoProduccionSemana,
+  CostosParametros,
+  EggWeightConfig,
+  GuiaGeneticaCustom,
+  InventarioConfig,
+  LinkedDevice,
+  Lote,
+  ManejoSanitario,
+  MovimientoInventario,
+  NavTabPrincipal,
+  OtraSalidaHuevo,
+  PedidoHuevo,
+  PrecioCalidadHuevo,
+  RegistroDiarioLevante,
+  RegistroDiarioProduccion,
+  SalidaHuevo,
+  SubVistaMas,
+  SyncConflict,
+  SyncMeta,
+  SyncTableName,
+  UserProfile,
+  VentaHuevo,
+  VentaSemanal,
+} from './types/farm';
+import {
+  computeBodegaEstado,
+  computeBodegaParaManana,
+  computeCarteraPorCliente,
+  computeCierresEstado,
+  computeFarmWeightedAvgCostCOP,
+  computeLoteAnalytics,
+  computeVentasEstado,
+  getCalidadLabel,
+  getDiaVida,
+} from './utils/calculations';
+import { addDaysISO, formatCOP, formatPanalesYHuevos, todayISO } from './utils/formatters';
+import { generateUUID, nextHlc } from './utils/hlc';
+
+interface UndoExtraOp {
+  tabla: SyncTableName;
+  prevRecord: (SyncMeta & Record<string, unknown>) | null;
+  newRecordId: string;
+}
+
+interface UndoEntry {
+  tabla: SyncTableName;
+  prevRecord: (SyncMeta & Record<string, unknown>) | null;
+  newRecordId: string;
+  label: string;
+  extraOps?: UndoExtraOp[];
+}
+
+export default function App() {
+  const [ready, setReady] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>(createDefaultSettings);
+
+  const [lotes, setLotes] = useState<Lote[]>([]);
+  const [manejos, setManejos] = useState<ManejoSanitario[]>([]);
+  const [registrosLevante, setRegistrosLevante] = useState<RegistroDiarioLevante[]>([]);
+  const [registrosProduccion, setRegistrosProduccion] = useState<RegistroDiarioProduccion[]>([]);
+  const [clasificacionesHuevo, setClasificacionesHuevo] = useState<ClasificacionHuevoDiaria[]>([]);
+  const [salidasHuevo, setSalidasHuevo] = useState<SalidaHuevo[]>([]);
+  const [movimientosInventario, setMovimientosInventario] = useState<MovimientoInventario[]>([]);
+  const [costosLevante, setCostosLevante] = useState<CostoLevanteSemana[]>([]);
+  const [costosProduccion, setCostosProduccion] = useState<CostoProduccionSemana[]>([]);
+  const [ventasSemanales, setVentasSemanales] = useState<VentaSemanal[]>([]);
+  const [guiasCustom, setGuiasCustom] = useState<GuiaGeneticaCustom[]>([]);
+  const [clientesHuevo, setClientesHuevo] = useState<ClienteHuevo[]>([]);
+  const [preciosCalidad, setPreciosCalidad] = useState<PrecioCalidadHuevo[]>([]);
+  const [ventasHuevo, setVentasHuevo] = useState<VentaHuevo[]>([]);
+  const [cobrosAbono, setCobrosAbono] = useState<CobroAbono[]>([]);
+  const [otrasSalidasHuevo, setOtrasSalidasHuevo] = useState<OtraSalidaHuevo[]>([]);
+  const [ajustesBodega, setAjustesBodega] = useState<AjusteBodegaHuevo[]>([]);
+  const [cierresDia, setCierresDia] = useState<CierreDiaBodega[]>([]);
+  const [pedidosHuevo, setPedidosHuevo] = useState<PedidoHuevo[]>([]);
+  const [conflictos, setConflictos] = useState<SyncConflict[]>([]);
+  const [linkedDevices, setLinkedDevices] = useState<LinkedDevice[]>([]);
+  const [usuarios, setUsuarios] = useState<UserProfile[]>(DEFAULT_USERS);
+  const [unsyncedCount, setUnsyncedCount] = useState(0);
+
+  const [activeTab, setActiveTab] = useState<NavTabPrincipal>('inicio');
+  const [subVistaMas, setSubVistaMas] = useState<SubVistaMas>('menu');
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [showExcelModal, setShowExcelModal] = useState(false);
+  const [showNuevaVenta, setShowNuevaVenta] = useState(false);
+  const [showOtraSalida, setShowOtraSalida] = useState(false);
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [pinTargetUserId, setPinTargetUserId] = useState<string>('');
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [undoEntry, setUndoEntry] = useState<UndoEntry | null>(null);
+  const [eggDropState, setEggDropState] = useState<{ visible: boolean; message: string }>({
+    visible: false,
+    message: '',
+  });
+
+  const reloadAllFromDexie = useCallback(async (currentSettings?: AppSettings) => {
+    const cfg = currentSettings ?? (await loadSettings());
+    const [
+      lotesRows,
+      manejosRows,
+      levRows,
+      prodRows,
+      clasifRows,
+      salidasRows,
+      invRows,
+      cLevRows,
+      cProdRows,
+      ventasRows,
+      guiasRows,
+      clientesRows,
+      preciosRows,
+      ventasHuevoRows,
+      cobrosRows,
+      otrasSalidasRows,
+      ajustesRows,
+      cierresRows,
+      pedidosRows,
+      conflictRows,
+      deviceRows,
+      userRows,
+    ] = await Promise.all([
+      db.lotes.toArray(),
+      db.manejosSanitarios.toArray(),
+      db.registrosLevante.toArray(),
+      db.registrosProduccion.toArray(),
+      db.clasificacionesHuevo.toArray(),
+      db.salidasHuevo.toArray(),
+      db.movimientosInventario.toArray(),
+      db.costosLevante.toArray(),
+      db.costosProduccion.toArray(),
+      db.ventasSemanales.toArray(),
+      db.guiasGeneticas.toArray(),
+      db.clientesHuevo.toArray(),
+      db.preciosCalidad.toArray(),
+      db.ventasHuevo.toArray(),
+      db.cobrosAbono.toArray(),
+      db.otrasSalidasHuevo.toArray(),
+      db.ajustesBodega.toArray(),
+      db.cierresDia.toArray(),
+      db.pedidosHuevo.toArray(),
+      db.conflictos.toArray(),
+      db.dispositivosVinculados.toArray(),
+      db.usuarios.toArray(),
+    ]);
+
+    const activeLotes = lotesRows.filter((l) => !l.eliminadoEn);
+    const activeUsers = userRows.length > 0 ? userRows : DEFAULT_USERS;
+    if (userRows.length === 0) {
+      await db.usuarios.bulkPut(DEFAULT_USERS);
+    }
+
+    let nextCfg = cfg;
+    if (
+      activeLotes.length > 0 &&
+      (!nextCfg.activeLoteId || !activeLotes.some((l) => l.id === nextCfg.activeLoteId))
+    ) {
+      nextCfg = { ...nextCfg, activeLoteId: activeLotes[0].id };
+      await saveSettings(nextCfg);
+    }
+
+    setSettings(nextCfg);
+    setLotes(activeLotes);
+    setManejos(manejosRows);
+    setRegistrosLevante(levRows);
+    setRegistrosProduccion(prodRows);
+    setClasificacionesHuevo(clasifRows);
+    setSalidasHuevo(salidasRows);
+    setMovimientosInventario(invRows);
+    setCostosLevante(cLevRows);
+    setCostosProduccion(cProdRows);
+    setVentasSemanales(ventasRows);
+    setGuiasCustom(guiasRows);
+    setClientesHuevo(clientesRows);
+    setPreciosCalidad(preciosRows);
+    setVentasHuevo(ventasHuevoRows);
+    setCobrosAbono(cobrosRows);
+    setOtrasSalidasHuevo(otrasSalidasRows);
+    setAjustesBodega(ajustesRows);
+    setCierresDia(cierresRows);
+    setPedidosHuevo(pedidosRows);
+    setConflictos(conflictRows);
+    setLinkedDevices(deviceRows);
+    setUsuarios(activeUsers);
+    setUnsyncedCount(await countUnsyncedChanges(nextCfg));
+  }, []);
+
+  // Arranque inicial desde Dexie + solicitud de almacenamiento persistente + precios base + migración Bodega Única
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const cfg = await loadSettings();
+      await requestPersistentStorage();
+      await migrateLegacySalidasHuevo(cfg);
+      await verifyAndMigrateBodegaUnica(cfg);
+      await ensureBasePreciosCalidad(cfg);
+      if (!mounted) return;
+      await reloadAllFromDexie(cfg);
+      if (!cfg.tutorialVisto) {
+        setShowTutorial(true);
+      }
+      if (mounted) setReady(true);
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [reloadAllFromDexie]);
+
+  // Aplicar tema claro/oscuro y tamaño de letra
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', settings.theme === 'dark');
+    const px =
+      settings.fontSize === 'extragrande'
+        ? '20px'
+        : settings.fontSize === 'grande'
+        ? '18px'
+        : '16px';
+    document.documentElement.style.setProperty('--app-font-size', px);
+  }, [settings.theme, settings.fontSize]);
+
+  const showToast = useCallback((msg: string, undo?: UndoEntry) => {
+    setToastMsg(msg);
+    setUndoEntry(undo ?? null);
+  }, []);
+
+  const triggerEggDrop = useCallback((message: string) => {
+    setEggDropState({ visible: true, message });
+  }, []);
+
+  useEffect(() => {
+    if (!eggDropState.visible) return;
+    const t = setTimeout(() => {
+      setEggDropState({ visible: false, message: '' });
+    }, 1800);
+    return () => clearTimeout(t);
+  }, [eggDropState.visible]);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = setTimeout(() => {
+      setToastMsg(null);
+      setUndoEntry(null);
+    }, 6500);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
+
+  const handleUpdateSettings = useCallback(
+    async (partial: Partial<AppSettings>) => {
+      const next = { ...settings, ...partial };
+      setSettings(next);
+      await saveSettings(next);
+    },
+    [settings]
+  );
+
+  const activeUser = useMemo(
+    () => usuarios.find((u) => u.id === settings.activeUserId) ?? usuarios[0] ?? DEFAULT_USERS[0],
+    [usuarios, settings.activeUserId]
+  );
+
+  const activeLote = useMemo(
+    () => lotes.find((l) => l.id === settings.activeLoteId) ?? lotes[0] ?? null,
+    [lotes, settings.activeLoteId]
+  );
+
+  const huevosPorPanal = settings.inventarioConfig.huevosPorBandejaNormal || 30;
+
+  // Estado único de Bodega de huevo de toda la granja (con PEPS por lote y alertas de vejez)
+  const bodegaEstado = useMemo(
+    () =>
+      computeBodegaEstado(
+        lotes,
+        clasificacionesHuevo,
+        ventasHuevo,
+        otrasSalidasHuevo,
+        ajustesBodega,
+        salidasHuevo,
+        todayISO(),
+        settings.diasAlertaVejezHuevo,
+        cobrosAbono
+      ),
+    [
+      lotes,
+      clasificacionesHuevo,
+      ventasHuevo,
+      otrasSalidasHuevo,
+      ajustesBodega,
+      salidasHuevo,
+      settings.diasAlertaVejezHuevo,
+      cobrosAbono,
+    ]
+  );
+
+  const cierreEstadoHoy = useMemo(
+    () =>
+      computeCierresEstado(
+        todayISO(),
+        bodegaEstado,
+        lotes,
+        registrosProduccion,
+        clasificacionesHuevo,
+        ventasHuevo,
+        cobrosAbono,
+        cierresDia,
+        todayISO()
+      ),
+    [
+      bodegaEstado,
+      lotes,
+      registrosProduccion,
+      clasificacionesHuevo,
+      ventasHuevo,
+      cobrosAbono,
+      cierresDia,
+    ]
+  );
+
+  const bodegaManana = useMemo(
+    () =>
+      computeBodegaParaManana(
+        todayISO(),
+        bodegaEstado,
+        lotes,
+        registrosLevante,
+        registrosProduccion,
+        clasificacionesHuevo,
+        pedidosHuevo,
+        guiasCustom,
+        settings.metodoProyeccionManana,
+        huevosPorPanal
+      ),
+    [
+      bodegaEstado,
+      lotes,
+      registrosLevante,
+      registrosProduccion,
+      clasificacionesHuevo,
+      pedidosHuevo,
+      guiasCustom,
+      settings.metodoProyeccionManana,
+      huevosPorPanal,
+    ]
+  );
+
+  const farmWeightedAvgCostCOP = useMemo(
+    () =>
+      computeFarmWeightedAvgCostCOP(
+        lotes,
+        registrosLevante,
+        registrosProduccion,
+        clasificacionesHuevo,
+        salidasHuevo,
+        manejos,
+        movimientosInventario,
+        costosLevante,
+        costosProduccion,
+        guiasCustom,
+        settings.inventarioConfig,
+        settings.costosParametros
+      ),
+    [
+      lotes,
+      registrosLevante,
+      registrosProduccion,
+      clasificacionesHuevo,
+      salidasHuevo,
+      manejos,
+      movimientosInventario,
+      costosLevante,
+      costosProduccion,
+      guiasCustom,
+      settings.inventarioConfig,
+      settings.costosParametros,
+    ]
+  );
+
+  // Analítica del lote activo (recalculada desde registros primarios + ventas PEPS)
+  const activeAnalytics = useMemo(() => {
+    if (!activeLote) return null;
+    return computeLoteAnalytics(
+      activeLote,
+      registrosLevante,
+      registrosProduccion,
+      clasificacionesHuevo,
+      salidasHuevo,
+      manejos,
+      movimientosInventario,
+      costosLevante,
+      costosProduccion,
+      ventasSemanales,
+      guiasCustom,
+      settings.inventarioConfig,
+      settings.costosParametros,
+      ventasHuevo,
+      otrasSalidasHuevo,
+      bodegaEstado.pepsSalesByLote[activeLote.id] ?? []
+    );
+  }, [
+    activeLote,
+    registrosLevante,
+    registrosProduccion,
+    clasificacionesHuevo,
+    salidasHuevo,
+    manejos,
+    movimientosInventario,
+    costosLevante,
+    costosProduccion,
+    ventasSemanales,
+    guiasCustom,
+    settings.inventarioConfig,
+    settings.costosParametros,
+    ventasHuevo,
+    otrasSalidasHuevo,
+    bodegaEstado.pepsSalesByLote,
+  ]);
+
+  const dashboardSalesKpis = useMemo(() => {
+    const hoy = todayISO();
+    const ventasCalcAll = computeVentasEstado(
+      ventasHuevo,
+      cobrosAbono,
+      hoy,
+      settings.diasAlertaCobro
+    );
+    const cartera = computeCarteraPorCliente(ventasCalcAll, clientesHuevo);
+    const porCobrarTotalCOP = cartera.reduce((acc, c) => acc + c.saldoPorCobrarCOP, 0);
+    const clientesEnMoraCount = cartera.filter((c) => c.alertaMora).length;
+
+    const activeVentas = ventasHuevo.filter((v) => !v.eliminadoEn);
+    const desde7d = addDaysISO(hoy, -6);
+    let targetSales = activeVentas.filter((v) => v.fecha >= desde7d && v.fecha <= hoy);
+    if (targetSales.length === 0 && activeVentas.length > 0) {
+      const latestDate = activeVentas.reduce(
+        (max, v) => (v.fecha > max ? v.fecha : max),
+        activeVentas[0].fecha
+      );
+      const desdeLatest = addDaysISO(latestDate, -6);
+      targetSales = activeVentas.filter((v) => v.fecha >= desdeLatest && v.fecha <= latestDate);
+    }
+
+    return {
+      vendidoEstaSemanaCOP: targetSales.reduce((acc, v) => acc + v.totalCobrarCOP, 0),
+      huevosVendidosSemana: targetSales.reduce((acc, v) => acc + v.totalHuevos, 0),
+      porCobrarTotalCOP,
+      clientesEnMoraCount,
+    };
+  }, [ventasHuevo, cobrosAbono, clientesHuevo, settings.diasAlertaCobro]);
+
+  const avesEncasetadasByLote = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const l of lotes) {
+      const an = computeLoteAnalytics(l, registrosLevante, [], [], []);
+      map[l.id] = an.avesEncasetadas;
+    }
+    return map;
+  }, [lotes, registrosLevante]);
+
+  // Helpers genéricos de guardado con Undo y borrado lógico
+  const putSyncRecord = useCallback(
+    async <T extends SyncMeta>(
+      tabla: SyncTableName,
+      rec: T,
+      undoLabel?: string,
+      silent = false
+    ) => {
+      const prev = (await db.table(tabla).get(rec.id)) as (SyncMeta & Record<string, unknown>) | undefined;
+      await db.table(tabla).put(rec);
+      await reloadAllFromDexie(settings);
+      if (!silent && undoLabel) {
+        showToast(undoLabel, {
+          tabla,
+          prevRecord: prev ?? null,
+          newRecordId: rec.id,
+          label: undoLabel,
+        });
+      }
+    },
+    [reloadAllFromDexie, settings, showToast]
+  );
+
+  const softDeleteSyncRecord = useCallback(
+    async (tabla: SyncTableName, id: string, label: string) => {
+      const prev = (await db.table(tabla).get(id)) as (SyncMeta & Record<string, unknown>) | undefined;
+      if (!prev) return;
+      const now = new Date().toISOString();
+      const deleted = {
+        ...prev,
+        eliminadoEn: now,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        dispositivoId: settings.dispositivoId,
+        autor: `${activeUser.nombre} (${activeUser.rol})`,
+      };
+      await db.table(tabla).put(deleted);
+      await reloadAllFromDexie(settings);
+      showToast(label, {
+        tabla,
+        prevRecord: prev,
+        newRecordId: id,
+        label,
+      });
+    },
+    [activeUser, reloadAllFromDexie, settings, showToast]
+  );
+
+  const handleUndo = async () => {
+    if (!undoEntry) return;
+    const ops: UndoExtraOp[] = [
+      {
+        tabla: undoEntry.tabla,
+        prevRecord: undoEntry.prevRecord,
+        newRecordId: undoEntry.newRecordId,
+      },
+      ...(undoEntry.extraOps ?? []),
+    ];
+    for (const op of ops) {
+      if (op.prevRecord) {
+        await db.table(op.tabla).put({
+          ...op.prevRecord,
+          actualizadoEn: nextHlc(settings.dispositivoId),
+        });
+      } else {
+        await db.table(op.tabla).delete(op.newRecordId);
+      }
+    }
+    setUndoEntry(null);
+    setToastMsg('Cambio deshecho.');
+    await reloadAllFromDexie(settings);
+  };
+
+  // Cargar datos de ejemplo
+  const handleLoadExample = async () => {
+    const bundle = createExampleDataset(settings.granjaId, settings.dispositivoId);
+    await db.transaction(
+      'rw',
+      [
+        db.lotes,
+        db.manejosSanitarios,
+        db.registrosLevante,
+        db.registrosProduccion,
+        db.clasificacionesHuevo,
+        db.salidasHuevo,
+        db.movimientosInventario,
+        db.costosLevante,
+        db.costosProduccion,
+        db.ventasSemanales,
+        db.clientesHuevo,
+        db.preciosCalidad,
+        db.ventasHuevo,
+        db.cobrosAbono,
+        db.otrasSalidasHuevo,
+      ],
+      async () => {
+        await db.lotes.bulkPut(bundle.lotes);
+        await db.manejosSanitarios.bulkPut(bundle.manejosSanitarios);
+        await db.registrosLevante.bulkPut(bundle.registrosLevante);
+        await db.registrosProduccion.bulkPut(bundle.registrosProduccion);
+        await db.clasificacionesHuevo.bulkPut(bundle.clasificacionesHuevo);
+        await db.salidasHuevo.bulkPut(bundle.salidasHuevo);
+        await db.movimientosInventario.bulkPut(bundle.movimientosInventario);
+        await db.costosLevante.bulkPut(bundle.costosLevante);
+        await db.costosProduccion.bulkPut(bundle.costosProduccion);
+        await db.ventasSemanales.bulkPut(bundle.ventasSemanales);
+        await db.clientesHuevo.bulkPut(bundle.clientesHuevo);
+        await db.preciosCalidad.bulkPut(bundle.preciosCalidad);
+        await db.ventasHuevo.bulkPut(bundle.ventasHuevo);
+        await db.cobrosAbono.bulkPut(bundle.cobrosAbono);
+        await db.otrasSalidasHuevo.bulkPut(bundle.otrasSalidasHuevo);
+      }
+    );
+    const next = {
+      ...settings,
+      granjaNombre: 'Granja Eco Huevos',
+      activeLoteId: bundle.lotes[0].id,
+    };
+    await saveSettings(next);
+    await reloadAllFromDexie(next);
+    setActiveTab('inicio');
+    showToast('Datos de ejemplo cargados (Granja Eco Huevos · Lote 3).');
+  };
+
+  // Exportar JSON completo
+  const handleExportJSON = async () => {
+    const payload = {
+      app: 'Granja Contable',
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      settings,
+      usuarios,
+      lotes: await db.lotes.toArray(),
+      manejosSanitarios: await db.manejosSanitarios.toArray(),
+      registrosLevante: await db.registrosLevante.toArray(),
+      registrosProduccion: await db.registrosProduccion.toArray(),
+      clasificacionesHuevo: await db.clasificacionesHuevo.toArray(),
+      salidasHuevo: await db.salidasHuevo.toArray(),
+      movimientosInventario: await db.movimientosInventario.toArray(),
+      costosLevante: await db.costosLevante.toArray(),
+      costosProduccion: await db.costosProduccion.toArray(),
+      ventasSemanales: await db.ventasSemanales.toArray(),
+      guiasGeneticas: await db.guiasGeneticas.toArray(),
+      clientesHuevo: await db.clientesHuevo.toArray(),
+      preciosCalidad: await db.preciosCalidad.toArray(),
+      ventasHuevo: await db.ventasHuevo.toArray(),
+      cobrosAbono: await db.cobrosAbono.toArray(),
+      otrasSalidasHuevo: await db.otrasSalidasHuevo.toArray(),
+      ajustesBodega: await db.ajustesBodega.toArray(),
+      cierresDia: await db.cierresDia.toArray(),
+      pedidosHuevo: await db.pedidosHuevo.toArray(),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `granja-contable-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    await handleUpdateSettings({ ultimoRespaldoAt: new Date().toISOString() });
+    showToast('Respaldo JSON guardado correctamente.');
+  };
+
+  // Importar JSON completo
+  const handleImportJSON = async (file: File) => {
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text) as Record<string, unknown>;
+      if (!Array.isArray(data.lotes)) {
+        showToast('El archivo JSON no corresponde a un respaldo válido.');
+        return;
+      }
+      await db.transaction(
+        'rw',
+        [
+          db.lotes,
+          db.manejosSanitarios,
+          db.registrosLevante,
+          db.registrosProduccion,
+          db.clasificacionesHuevo,
+          db.salidasHuevo,
+          db.movimientosInventario,
+          db.costosLevante,
+          db.costosProduccion,
+          db.ventasSemanales,
+          db.guiasGeneticas,
+          db.clientesHuevo,
+          db.preciosCalidad,
+          db.ventasHuevo,
+          db.cobrosAbono,
+          db.otrasSalidasHuevo,
+          db.ajustesBodega,
+          db.cierresDia,
+          db.pedidosHuevo,
+        ],
+        async () => {
+          if (Array.isArray(data.lotes)) await db.lotes.bulkPut(data.lotes as Lote[]);
+          if (Array.isArray(data.manejosSanitarios))
+            await db.manejosSanitarios.bulkPut(data.manejosSanitarios as ManejoSanitario[]);
+          if (Array.isArray(data.registrosLevante))
+            await db.registrosLevante.bulkPut(data.registrosLevante as RegistroDiarioLevante[]);
+          if (Array.isArray(data.registrosProduccion))
+            await db.registrosProduccion.bulkPut(data.registrosProduccion as RegistroDiarioProduccion[]);
+          if (Array.isArray(data.clasificacionesHuevo))
+            await db.clasificacionesHuevo.bulkPut(data.clasificacionesHuevo as ClasificacionHuevoDiaria[]);
+          if (Array.isArray(data.salidasHuevo))
+            await db.salidasHuevo.bulkPut(data.salidasHuevo as SalidaHuevo[]);
+          if (Array.isArray(data.movimientosInventario))
+            await db.movimientosInventario.bulkPut(data.movimientosInventario as MovimientoInventario[]);
+          if (Array.isArray(data.costosLevante))
+            await db.costosLevante.bulkPut(data.costosLevante as CostoLevanteSemana[]);
+          if (Array.isArray(data.costosProduccion))
+            await db.costosProduccion.bulkPut(data.costosProduccion as CostoProduccionSemana[]);
+          if (Array.isArray(data.ventasSemanales))
+            await db.ventasSemanales.bulkPut(data.ventasSemanales as VentaSemanal[]);
+          if (Array.isArray(data.guiasGeneticas))
+            await db.guiasGeneticas.bulkPut(data.guiasGeneticas as GuiaGeneticaCustom[]);
+          if (Array.isArray(data.clientesHuevo))
+            await db.clientesHuevo.bulkPut(data.clientesHuevo as ClienteHuevo[]);
+          if (Array.isArray(data.preciosCalidad))
+            await db.preciosCalidad.bulkPut(data.preciosCalidad as PrecioCalidadHuevo[]);
+          if (Array.isArray(data.ventasHuevo))
+            await db.ventasHuevo.bulkPut(data.ventasHuevo as VentaHuevo[]);
+          if (Array.isArray(data.cobrosAbono))
+            await db.cobrosAbono.bulkPut(data.cobrosAbono as CobroAbono[]);
+          if (Array.isArray(data.otrasSalidasHuevo))
+            await db.otrasSalidasHuevo.bulkPut(data.otrasSalidasHuevo as OtraSalidaHuevo[]);
+          if (Array.isArray(data.ajustesBodega))
+            await db.ajustesBodega.bulkPut(data.ajustesBodega as AjusteBodegaHuevo[]);
+          if (Array.isArray(data.cierresDia))
+            await db.cierresDia.bulkPut(data.cierresDia as CierreDiaBodega[]);
+          if (Array.isArray(data.pedidosHuevo))
+            await db.pedidosHuevo.bulkPut(data.pedidosHuevo as PedidoHuevo[]);
+        }
+      );
+      await reloadAllFromDexie(settings);
+      showToast('Respaldo JSON restaurado en este teléfono.');
+    } catch {
+      showToast('No se pudo leer el archivo JSON. Verifica que no esté dañado.');
+    }
+  };
+
+  // Exportar Excel (.xlsx)
+  const handleExportExcel = async (opts: ExcelExportOptions, tryShare: boolean) => {
+    const wb = buildExcelWorkbook(
+      {
+        lotes,
+        manejosSanitarios: manejos,
+        registrosLevante,
+        registrosProduccion,
+        clasificacionesHuevo,
+        salidasHuevo,
+        movimientosInventario,
+        costosLevante,
+        costosProduccion,
+        ventasSemanales,
+        guiasGeneticas: guiasCustom,
+        inventarioConfig: settings.inventarioConfig,
+        costosParametros: settings.costosParametros,
+        clientesHuevo,
+        preciosCalidad,
+        ventasHuevo,
+        cobrosAbono,
+        otrasSalidasHuevo,
+        ajustesBodega,
+        cierresDia,
+        pedidosHuevo,
+      },
+      opts
+    );
+    const blob = workbookToBlob(wb);
+    const filename = `GranjaContable-${settings.granjaId}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+    if (tryShare) {
+      const file = new File([blob], filename, {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const navShare = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+      if (navShare.share && (!navShare.canShare || navShare.canShare({ files: [file] }))) {
+        try {
+          await navShare.share({ title: 'Granja Contable Excel', files: [file] });
+          await handleUpdateSettings({ ultimoRespaldoAt: new Date().toISOString() });
+          return;
+        } catch {
+          // Fallback a descarga
+        }
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    await handleUpdateSettings({ ultimoRespaldoAt: new Date().toISOString() });
+  };
+
+  // Importar Excel (.xlsx) al lote activo
+  const handleImportExcel = async (file: File): Promise<string> => {
+    if (!activeLote) return 'Primero crea o selecciona un lote.';
+    const { levanteRows, prodRows } = await parseExcelImport(file);
+    const now = new Date().toISOString();
+
+    const levToPut: RegistroDiarioLevante[] = levanteRows.map((r) => ({
+      id: generateUUID(),
+      granjaId: settings.granjaId,
+      dispositivoId: settings.dispositivoId,
+      creadoEn: now,
+      actualizadoEn: nextHlc(settings.dispositivoId),
+      eliminadoEn: null,
+      autor: `${activeUser.nombre} (${activeUser.rol})`,
+      loteId: activeLote.id,
+      fecha: r.fecha,
+      mortalidad: r.mortalidad,
+      seleccion: r.seleccion,
+      avesVendidasTrasladadas: 0,
+      litrosAgua: r.litrosAgua,
+      documentoEntradaAlimento: '',
+      valorPorBulto: 0,
+      bultosEntran: 0,
+      consumoModo: 'kg',
+      consumoCantidad: r.consumoKg,
+      bultosTrasladados: 0,
+      pesoPromedioG: r.pesoPromedioG,
+      uniformidadPct: null,
+      observaciones: 'Importado desde Excel',
+    }));
+
+    const prodToPut: RegistroDiarioProduccion[] = prodRows.map((r) => ({
+      id: generateUUID(),
+      granjaId: settings.granjaId,
+      dispositivoId: settings.dispositivoId,
+      creadoEn: now,
+      actualizadoEn: nextHlc(settings.dispositivoId),
+      eliminadoEn: null,
+      autor: `${activeUser.nombre} (${activeUser.rol})`,
+      loteId: activeLote.id,
+      fecha: r.fecha,
+      mortalidad: r.mortalidad,
+      seleccion: r.seleccion,
+      avesVendidasTrasladadas: 0,
+      litrosAgua: r.litrosAgua,
+      documentoEntradaAlimento: '',
+      valorPorBulto: 0,
+      bultosEntran: 0,
+      consumoModo: 'kg',
+      consumoCantidad: r.consumoKg,
+      bultosTrasladados: 0,
+      huevosProducidos: r.huevosProducidos,
+      descarteCantidad: 0,
+      descartePrecioPromedio: 0,
+      descarteComprador: '',
+      observaciones: 'Importado desde Excel',
+    }));
+
+    if (levToPut.length > 0) await db.registrosLevante.bulkPut(levToPut);
+    if (prodToPut.length > 0) await db.registrosProduccion.bulkPut(prodToPut);
+    await reloadAllFromDexie(settings);
+    return `Importados ${levToPut.length} días de levante y ${prodToPut.length} días de producción.`;
+  };
+
+  // Unirse a otro código de granja (para emparejar teléfonos)
+  const handleJoinFarmCode = async (newCode: string) => {
+    const clean = newCode.trim().toUpperCase();
+    const next: AppSettings = { ...settings, granjaId: clean, lastExportedSyncHlc: '' };
+    setSettings(next);
+    await saveSettings(next);
+    await reloadAllFromDexie(next);
+  };
+
+  const openUserSwitchModal = () => {
+    const admin = usuarios.find((u) => u.rol === 'Administrador') ?? usuarios[0];
+    setPinTargetUserId(admin?.id ?? '');
+    setPinInput('');
+    setPinError(null);
+    setShowPinModal(true);
+  };
+
+  const handleConfirmPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = usuarios.find((u) => u.id === pinTargetUserId);
+    if (!target) return;
+    if (target.pin !== pinInput) {
+      setPinError('PIN incorrecto. Verifica los 4 números (por defecto Admin: 1234, Operario: 0000).');
+      return;
+    }
+    await handleUpdateSettings({ activeUserId: target.id });
+    setShowPinModal(false);
+    setPinInput('');
+    showToast(`Sesión cambiada a ${target.nombre} (${target.rol}).`);
+  };
+
+  const activeConflictsCount = conflictos.filter((c) => !c.resueltoEn).length;
+  const sanitaryAlertCount = activeAnalytics
+    ? activeAnalytics.manejosCalculados.filter(
+        (m) => m.estado === 'vencida' || m.estado === 'alerta_2dias'
+      ).length
+    : 0;
+  const lowStockCount = activeAnalytics ? activeAnalytics.inventarioResumen.alertas.length : 0;
+  const backupDue = !settings.ultimoRespaldoAt
+    ? true
+    : (Date.now() - new Date(settings.ultimoRespaldoAt).getTime()) / (1000 * 60 * 60 * 24) >= 7;
+
+  const goToTab = (tab: NavTabPrincipal, subMas?: SubVistaMas) => {
+    setActiveTab(tab);
+    if (tab === 'mas') {
+      setSubVistaMas(subMas ?? 'menu');
+    }
+  };
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#FFF8EC] text-base font-bold text-[#6B4A2E] dark:bg-[#241710] dark:text-[#DFC5A6]">
+        <HenProfileIllustration className="h-20 w-20" />
+        <span>Abriendo Granja Contable...</span>
+      </div>
+    );
+  }
+
+  const navItems: { id: NavTabPrincipal; label: string; icon: React.ReactNode }[] = [
+    { id: 'inicio', label: 'Inicio', icon: <BarChart3 className="h-5 w-5" strokeWidth={2.25} /> },
+    { id: 'semana', label: 'Semana', icon: <CalendarDays className="h-5 w-5" strokeWidth={2.25} /> },
+    { id: 'registrar', label: 'Registrar', icon: <Egg className="h-6 w-6" strokeWidth={2.25} /> },
+    { id: 'dinero', label: 'Dinero', icon: <Coins className="h-5 w-5" strokeWidth={2.25} /> },
+    { id: 'mas', label: 'Más', icon: <Menu className="h-5 w-5" strokeWidth={2.25} /> },
+  ];
+
+  const renderMainContent = () => {
+    if (activeTab === 'mas') {
+      return (
+        <MoreHubView
+          subVista={subVistaMas}
+          onChangeSubVista={setSubVistaMas}
+          settings={settings}
+          usuarios={usuarios}
+          activeUser={activeUser}
+          unsyncedCount={unsyncedCount}
+          conflictCount={activeConflictsCount}
+          sanitaryAlertCount={sanitaryAlertCount}
+          lowStockCount={lowStockCount}
+          bodegaSaldoLabel={formatPanalesYHuevos(
+            bodegaEstado.totalSaldoActualHuevos,
+            huevosPorPanal,
+            settings.modoVistaBodega,
+            false
+          )}
+          cierrePendiente={!cierreEstadoHoy.cierreGuardado?.confirmado}
+          diasSinCierreCount={cierreEstadoHoy.diasSinCierreConfirmado.length}
+          onUpdateSettings={handleUpdateSettings}
+          onOpenUserSwitch={openUserSwitchModal}
+          onAddUser={async (nombre, rol, pin) => {
+            const nuevo: UserProfile = { id: generateUUID(), nombre, rol, pin };
+            await db.usuarios.put(nuevo);
+            await reloadAllFromDexie(settings);
+            showToast(`Usuario ${nombre} creado.`);
+          }}
+          onOpenExcelModal={() => setShowExcelModal(true)}
+          onExportBackup={handleExportJSON}
+          onImportBackup={handleImportJSON}
+          onLoadExample={handleLoadExample}
+          onOpenTutorial={() => setShowTutorial(true)}
+        >
+          {subVistaMas === 'bodega' && (
+            <BodegaHuevoView
+              granjaId={settings.granjaId}
+              dispositivoId={settings.dispositivoId}
+              activeUser={activeUser}
+              lotes={lotes}
+              clasificaciones={clasificacionesHuevo}
+              ventasHuevo={ventasHuevo}
+              otrasSalidas={otrasSalidasHuevo}
+              ajustesBodega={ajustesBodega}
+              legacySalidas={salidasHuevo}
+              cobrosAbono={cobrosAbono}
+              huevosPorPanal={huevosPorPanal}
+              diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
+              modoVista={settings.modoVistaBodega}
+              onChangeModoVista={(modo) => handleUpdateSettings({ modoVistaBodega: modo })}
+              onSaveAjuste={(ajuste) =>
+                putSyncRecord('ajustesBodega', ajuste, 'Ajuste de inventario en bodega guardado.')
+              }
+              onDeleteAjuste={(id) =>
+                softDeleteSyncRecord('ajustesBodega', id, 'Ajuste de bodega eliminado.')
+              }
+              onOpenNuevaVenta={() => setShowNuevaVenta(true)}
+              onOpenOtraSalida={() => setShowOtraSalida(true)}
+              onOpenCierreDia={() => setSubVistaMas('cierre')}
+            />
+          )}
+
+          {subVistaMas === 'cierre' && (
+            <CierreDiaView
+              granjaId={settings.granjaId}
+              granjaNombre={settings.granjaNombre}
+              dispositivoId={settings.dispositivoId}
+              activeUser={activeUser}
+              lotes={lotes}
+              registrosLevante={registrosLevante}
+              registrosProduccion={registrosProduccion}
+              clasificaciones={clasificacionesHuevo}
+              ventasHuevo={ventasHuevo}
+              otrasSalidas={otrasSalidasHuevo}
+              ajustesBodega={ajustesBodega}
+              legacySalidas={salidasHuevo}
+              cobrosAbono={cobrosAbono}
+              cierresDia={cierresDia}
+              pedidosHuevo={pedidosHuevo}
+              guiasCustom={guiasCustom}
+              huevosPorPanal={huevosPorPanal}
+              diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
+              metodoProyeccionManana={settings.metodoProyeccionManana}
+              onSaveCierre={async (cierre) => {
+                await putSyncRecord(
+                  'cierresDia',
+                  cierre,
+                  `Cierre del día ${cierre.fecha} confirmado.`
+                );
+                triggerEggDrop('¡Cierre del día confirmado!');
+              }}
+              onOpenUserSwitch={openUserSwitchModal}
+              onGoToRegister={() => goToTab('registrar')}
+              onGoToBodega={() => setSubVistaMas('bodega')}
+            />
+          )}
+
+          {subVistaMas === 'lotes' && (
+            <LotsView
+              lotes={lotes}
+              activeLoteId={activeLote?.id ?? null}
+              granjaId={settings.granjaId}
+              dispositivoId={settings.dispositivoId}
+              activeUser={activeUser}
+              avesEncasetadasByLote={avesEncasetadasByLote}
+              onSelectLote={async (id) => {
+                await handleUpdateSettings({ activeLoteId: id });
+              }}
+              onSaveLote={async (lote, isNew) => {
+                await putSyncRecord(
+                  'lotes',
+                  lote,
+                  isNew ? `Lote ${lote.numeroLote} creado.` : `Lote ${lote.numeroLote} actualizado.`
+                );
+                if (isNew) await handleUpdateSettings({ activeLoteId: lote.id });
+              }}
+              onDeleteLote={async (id) => {
+                await softDeleteSyncRecord('lotes', id, 'Lote eliminado.');
+              }}
+              onLoadExample={handleLoadExample}
+            />
+          )}
+
+          {subVistaMas === 'manejos' && activeLote && activeAnalytics && (
+            <ManejosView
+              lote={activeLote}
+              granjaId={settings.granjaId}
+              dispositivoId={settings.dispositivoId}
+              activeUser={activeUser}
+              manejosCalculados={activeAnalytics.manejosCalculados}
+              onSaveManejo={(rec) => putSyncRecord('manejosSanitarios', rec, `Manejo guardado.`)}
+              onDeleteManejo={(id) =>
+                softDeleteSyncRecord('manejosSanitarios', id, 'Manejo eliminado.')
+              }
+            />
+          )}
+
+          {subVistaMas === 'inventarios' && activeLote && activeAnalytics && (
+            <InventariosView
+              lote={activeLote}
+              granjaId={settings.granjaId}
+              dispositivoId={settings.dispositivoId}
+              activeUser={activeUser}
+              inventarioResumen={activeAnalytics.inventarioResumen}
+              saldoHuevosPorCalidad={bodegaEstado.saldoActualPorCalidad}
+              movimientos={movimientosInventario}
+              config={settings.inventarioConfig}
+              huevosPorPanal={huevosPorPanal}
+              onSaveMovimiento={(rec) =>
+                putSyncRecord('movimientosInventario', rec, 'Movimiento de inventario guardado.')
+              }
+              onDeleteMovimiento={(id) =>
+                softDeleteSyncRecord('movimientosInventario', id, 'Movimiento eliminado.')
+              }
+              onUpdateConfig={(next: InventarioConfig) =>
+                handleUpdateSettings({ inventarioConfig: next })
+              }
+              onOpenNuevaVenta={() => setShowNuevaVenta(true)}
+              onOpenOtraSalida={() => setShowOtraSalida(true)}
+              onOpenBodega={() => setSubVistaMas('bodega')}
+            />
+          )}
+
+          {subVistaMas === 'guias' && activeLote && (
+            <GuiasView
+              lote={activeLote}
+              granjaId={settings.granjaId}
+              dispositivoId={settings.dispositivoId}
+              activeUser={activeUser}
+              guiasCustom={guiasCustom}
+              onSaveGuiasBulk={async (rows) => {
+                await db.guiasGeneticas.bulkPut(rows);
+                await reloadAllFromDexie(settings);
+                showToast('Guía genética actualizada.');
+              }}
+            />
+          )}
+
+          {(subVistaMas === 'sincronizar' || subVistaMas === 'conflictos') && (
+            <SyncView
+              initialSection={subVistaMas === 'conflictos' ? 'conflictos' : 'sincronizar'}
+              settings={settings}
+              activeUser={activeUser}
+              unsyncedCount={unsyncedCount}
+              conflictos={conflictos}
+              linkedDevices={linkedDevices}
+              onJoinFarmCode={handleJoinFarmCode}
+              onSyncExported={async (maxHlc) => {
+                await handleUpdateSettings({ lastExportedSyncHlc: maxHlc });
+                setUnsyncedCount(await countUnsyncedChanges({ ...settings, lastExportedSyncHlc: maxHlc }));
+              }}
+              onDataChanged={() => reloadAllFromDexie(settings)}
+              onOpenBodega={() => setSubVistaMas('bodega')}
+            />
+          )}
+        </MoreHubView>
+      );
+    }
+
+    if (!activeLote || !activeAnalytics) {
+      return (
+        <LotsView
+          lotes={lotes}
+          activeLoteId={null}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          avesEncasetadasByLote={{}}
+          onSelectLote={async (id) => handleUpdateSettings({ activeLoteId: id })}
+          onSaveLote={async (lote) => {
+            await putSyncRecord('lotes', lote, `Lote ${lote.numeroLote} creado.`);
+            await handleUpdateSettings({ activeLoteId: lote.id });
+          }}
+          onDeleteLote={async (id) => softDeleteSyncRecord('lotes', id, 'Lote eliminado.')}
+          onLoadExample={handleLoadExample}
+        />
+      );
+    }
+
+    if (activeTab === 'inicio') {
+      return (
+        <DashboardView
+          lote={activeLote}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          edadDiasHoy={activeAnalytics.edadDiasHoy}
+          edadSemanasHoy={activeAnalytics.edadSemanasHoy}
+          avesEncasetadas={activeAnalytics.avesEncasetadas}
+          saldoAvesActual={activeAnalytics.saldoAvesActual}
+          saldoAlimentoActualKg={activeAnalytics.saldoAlimentoActualKg}
+          saldoAlimentoActualBultos={activeAnalytics.saldoAlimentoActualBultos}
+          huevosPorPanal={huevosPorPanal}
+          bodegaSaldoTotalHuevos={bodegaEstado.totalSaldoActualHuevos}
+          huevosEnvejecidos={bodegaEstado.huevosEnvejecidos}
+          diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
+          cierreEstadoHoy={cierreEstadoHoy}
+          horaRecordatorioCierre={settings.horaRecordatorioCierre}
+          bodegaManana={bodegaManana}
+          clientesHuevo={clientesHuevo}
+          onSavePedido={(p) =>
+            putSyncRecord('pedidosHuevo', p, 'Pedido para mañana guardado.')
+          }
+          onDeletePedido={(id) =>
+            softDeleteSyncRecord('pedidosHuevo', id, 'Pedido eliminado.')
+          }
+          levanteSemanas={activeAnalytics.levanteSemanas}
+          produccionSemanas={activeAnalytics.produccionSemanas}
+          costosProduccionCalculados={activeAnalytics.costosProduccionCalculados}
+          ventasYBalance={activeAnalytics.ventasYBalance}
+          vendidoEstaSemanaCOP={dashboardSalesKpis.vendidoEstaSemanaCOP}
+          huevosVendidosSemana={dashboardSalesKpis.huevosVendidosSemana}
+          porCobrarTotalCOP={dashboardSalesKpis.porCobrarTotalCOP}
+          clientesEnMoraCount={dashboardSalesKpis.clientesEnMoraCount}
+          manejosCalculados={activeAnalytics.manejosCalculados}
+          stockAlertas={activeAnalytics.inventarioResumen.alertas}
+          missingLevanteDates={activeAnalytics.missingLevanteDates}
+          missingProduccionDates={activeAnalytics.missingProduccionDates}
+          clasificacionesConAlertaNegativa={activeAnalytics.clasificacionesConAlertaNegativa}
+          conflictCount={activeConflictsCount}
+          backupDue={backupDue}
+          onGoToTab={goToTab}
+          onDownloadExcel={() => setShowExcelModal(true)}
+        />
+      );
+    }
+
+    if (activeTab === 'registrar') {
+      return (
+        <RegisterTodayView
+          lote={activeLote}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          avesEncasetadas={activeAnalytics.avesEncasetadas}
+          levanteDias={activeAnalytics.levanteDias}
+          produccionDias={activeAnalytics.produccionDias}
+          clasificacionRecords={clasificacionesHuevo}
+          ventasHuevo={ventasHuevo}
+          otrasSalidasHuevo={otrasSalidasHuevo}
+          guiasCustom={guiasCustom}
+          onSaveLevante={async (rec, silent) => {
+            await putSyncRecord(
+              'registrosLevante',
+              rec,
+              silent ? undefined : 'Día de levante guardado.',
+              silent
+            );
+            if (!silent) triggerEggDrop('¡Registro del galpón guardado!');
+          }}
+          onSaveProduccion={async (rec, silent) => {
+            await putSyncRecord(
+              'registrosProduccion',
+              rec,
+              silent ? undefined : 'Día de producción guardado.',
+              silent
+            );
+            if (!silent) triggerEggDrop('¡Excelente jornada! Huevos del día guardados.');
+          }}
+          onSaveClasificacion={async (rec, silent) => {
+            await putSyncRecord(
+              'clasificacionesHuevo',
+              rec,
+              silent ? undefined : 'Clasificación guardada.',
+              silent
+            );
+            if (!silent) triggerEggDrop('¡Bandejas clasificadas guardadas!');
+          }}
+          onOpenNuevaVenta={() => setShowNuevaVenta(true)}
+          onOpenOtraSalida={() => setShowOtraSalida(true)}
+        />
+      );
+    }
+
+    if (activeTab === 'semana') {
+      return (
+        <WeekAndHistoryView
+          lote={activeLote}
+          activeUser={activeUser}
+          levanteDias={activeAnalytics.levanteDias}
+          levanteSemanas={activeAnalytics.levanteSemanas}
+          produccionDias={activeAnalytics.produccionDias}
+          produccionSemanas={activeAnalytics.produccionSemanas}
+          clasificacionDias={activeAnalytics.clasificacionDias}
+          salidasLote={activeAnalytics.salidasLote}
+          ventasHuevo={ventasHuevo}
+          otrasSalidasHuevo={otrasSalidasHuevo}
+          saldoHuevoGranja={bodegaEstado.totalSaldoActualHuevos}
+          huevosPorPanal={huevosPorPanal}
+          asignacionesPorVentaId={bodegaEstado.asignacionesPorVentaId}
+          onDownloadExcel={() => setShowExcelModal(true)}
+          onDeleteLevante={(id) =>
+            softDeleteSyncRecord('registrosLevante', id, 'Registro de levante eliminado.')
+          }
+          onDeleteProduccion={(id) =>
+            softDeleteSyncRecord('registrosProduccion', id, 'Registro de producción eliminado.')
+          }
+          onDeleteSalida={(id) =>
+            softDeleteSyncRecord('salidasHuevo', id, 'Salida de huevo eliminada.')
+          }
+          onDeleteVentaHuevo={(id) =>
+            softDeleteSyncRecord('ventasHuevo', id, 'Venta de huevo eliminada.')
+          }
+          onDeleteOtraSalida={(id) =>
+            softDeleteSyncRecord('otrasSalidasHuevo', id, 'Salida de huevo eliminada.')
+          }
+          onUpdateEggWeights={(weights: EggWeightConfig) =>
+            putSyncRecord(
+              'lotes',
+              {
+                ...activeLote,
+                pesosHuevoConfig: weights,
+                actualizadoEn: nextHlc(settings.dispositivoId),
+                dispositivoId: settings.dispositivoId,
+              },
+              'Pesos de huevo actualizados.'
+            )
+          }
+          onGoToRegister={() => setActiveTab('registrar')}
+          onOpenNuevaVenta={() => setShowNuevaVenta(true)}
+          onOpenOtraSalida={() => setShowOtraSalida(true)}
+        />
+      );
+    }
+
+    return (
+      <MoneyView
+        lote={activeLote}
+        lotes={lotes}
+        granjaId={settings.granjaId}
+        dispositivoId={settings.dispositivoId}
+        activeUser={activeUser}
+        costosLevanteCalculados={activeAnalytics.costosLevanteCalculados}
+        costosLevanteManual={costosLevante}
+        valorPollonaCOP={activeAnalytics.valorPollonaCOP}
+        costosProduccionCalculados={activeAnalytics.costosProduccionCalculados}
+        costosProduccionManual={costosProduccion}
+        ventasYBalance={activeAnalytics.ventasYBalance}
+        produccionDias={activeAnalytics.produccionDias}
+        allProduccionRaw={registrosProduccion}
+        costosParametros={settings.costosParametros}
+        ventasHuevo={ventasHuevo}
+        cobrosAbono={cobrosAbono}
+        clientesHuevo={clientesHuevo}
+        preciosCalidad={preciosCalidad}
+        otrasSalidasHuevo={otrasSalidasHuevo}
+        diasAlertaCobro={settings.diasAlertaCobro}
+        metodoCosteoHuevo={settings.metodoCosteoHuevo}
+        farmWeightedAvgCostCOP={farmWeightedAvgCostCOP}
+        asignacionesPorVentaId={bodegaEstado.asignacionesPorVentaId}
+        onSaveCostoLevante={(rec) =>
+          putSyncRecord('costosLevante', rec, `Costos semana ${rec.semana} guardados.`)
+        }
+        onSaveCostoProduccion={(rec) =>
+          putSyncRecord('costosProduccion', rec, `Costos semana ${rec.semana} guardados.`)
+        }
+        onSaveVentaSemanal={(rec) =>
+          putSyncRecord('ventasSemanales', rec, `Venta semana ${rec.semana} guardada.`)
+        }
+        onUpdateCostosParametros={(next: CostosParametros) =>
+          handleUpdateSettings({ costosParametros: next })
+        }
+        onUpdateDiasAlertaCobro={(dias: number) =>
+          handleUpdateSettings({ diasAlertaCobro: dias })
+        }
+        onSavePrecioCalidad={(rec) =>
+          putSyncRecord('preciosCalidad', rec, `Precio de ${getCalidadLabel(rec.calidad)} actualizado a ${formatCOP(rec.precioPorHuevoCOP)}.`)
+        }
+        onSavePreciosBulk={async (recs) => {
+          if (recs.length === 0) return;
+          await db.preciosCalidad.bulkPut(recs);
+          await reloadAllFromDexie(settings);
+          showToast(
+            recs.length === 1
+              ? `Precio de ${getCalidadLabel(recs[0].calidad)} actualizado a ${formatCOP(recs[0].precioPorHuevoCOP)}`
+              : `Se actualizaron ${recs.length} precios vigentes.`
+          );
+        }}
+        onSaveCliente={(cli) =>
+          putSyncRecord('clientesHuevo', cli, `Precios especiales de ${cli.nombre} guardados.`)
+        }
+        onDeletePrecioCalidad={(id) =>
+          softDeleteSyncRecord('preciosCalidad', id, 'Precio eliminado.')
+        }
+        onSaveAbono={(abono) =>
+          putSyncRecord('cobrosAbono', abono, 'Abono registrado.')
+        }
+        onDeleteAbono={(id) =>
+          softDeleteSyncRecord('cobrosAbono', id, 'Abono eliminado.')
+        }
+        onDeleteVentaHuevo={(id) =>
+          softDeleteSyncRecord('ventasHuevo', id, 'Venta de huevo eliminada.')
+        }
+        onOpenNuevaVenta={() => setShowNuevaVenta(true)}
+        onOpenOtraSalida={() => setShowOtraSalida(true)}
+        onDownloadExcel={() => setShowExcelModal(true)}
+        onOpenUserSwitch={openUserSwitchModal}
+      />
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-[#FFF8EC] text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2] lg:flex">
+      <EggDropCelebration visible={eggDropState.visible} message={eggDropState.message} />
+
+      {/* Barra lateral en tablet/computador */}
+      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-[#DCC3A1] lg:bg-[#FFFDF7] dark:lg:border-[#5C402D] dark:lg:bg-[#33231A]">
+        <div className="relative flex items-center gap-3 overflow-hidden border-b border-[#DCC3A1] px-5 py-4 text-[#6B4A2E] dark:border-[#5C402D] dark:text-[#DFC5A6]">
+          <HeaderFeatherPattern />
+          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F2A81D] p-1 shadow-sm">
+            <HenProfileIllustration className="h-10 w-10" />
+          </div>
+          <div className="relative min-w-0">
+            <p className="font-display text-base font-extrabold leading-tight text-[#3B2314] dark:text-[#FFF4E2]">
+              Granja Contable
+            </p>
+            <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">
+              100 % sin conexión
+            </p>
+          </div>
+        </div>
+
+        <nav className="flex-1 space-y-1.5 p-3" aria-label="Menú principal">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => goToTab(item.id)}
+                className={`flex min-h-[48px] w-full items-center gap-3 rounded-full px-4 text-sm font-bold transition-all ${
+                  active
+                    ? item.id === 'registrar'
+                      ? 'bg-[#F2A81D] text-[#3B2314] shadow-[0_3px_0_#C0810F]'
+                      : 'bg-[#C8372D] text-white shadow-[0_3px_0_#8E211A]'
+                    : 'text-[#3B2314] hover:bg-[#F7EBD5]/75 dark:text-[#FFF4E2] dark:hover:bg-[#3F2B20]'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="border-t border-[#DCC3A1] p-4 text-xs dark:border-[#5C402D]">
+          <button
+            type="button"
+            onClick={openUserSwitchModal}
+            className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] px-3.5 py-2 text-left dark:border-[#5C402D] dark:bg-[#241710]"
+          >
+            <div>
+              <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">{activeUser.nombre}</p>
+              <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">{activeUser.rol}</p>
+            </div>
+            <KeyRound className="h-4 w-4 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+          </button>
+        </div>
+      </aside>
+
+      {/* Columna principal */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Encabezado compacto superior (móvil + escritorio) */}
+        <header className="sticky top-0 z-20 overflow-hidden border-b border-[#DCC3A1] bg-[#FFFDF7]/95 px-4 py-2.5 text-[#6B4A2E] backdrop-blur dark:border-[#5C402D] dark:bg-[#33231A]/95 dark:text-[#DFC5A6]">
+          <HeaderFeatherPattern />
+          <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F2A81D] p-1 shadow-sm lg:hidden">
+                <HenProfileIllustration className="h-7 w-7" />
+              </div>
+              {lotes.length > 0 ? (
+                <select
+                  aria-label="Lote activo"
+                  value={activeLote?.id ?? ''}
+                  onChange={(e) => handleUpdateSettings({ activeLoteId: e.target.value })}
+                  className="min-h-[42px] max-w-[175px] truncate rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-3 text-xs font-extrabold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2] sm:max-w-[230px]"
+                >
+                  {lotes.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.numeroLote} · Sem {Math.max(1, Math.ceil(getDiaVida(l.fechaNacimiento, new Date().toISOString().slice(0, 10)) / 7))}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                  Granja Contable
+                </span>
+              )}
+              <span className="hidden text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6] md:inline">
+                {getGreetingByHour(settings.granjaNombre)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => goToTab('mas', 'sincronizar')}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-3 text-[11px] font-semibold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
+                title="Estado local y sincronización entre teléfonos"
+              >
+                <RefreshCw className="h-3.5 w-3.5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                <span className="hidden sm:inline">En teléfono ·</span>
+                <span className="font-bold tabular-nums-mono">
+                  {unsyncedCount} sin compartir
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={openUserSwitchModal}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-xs font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
+                title="Cambiar usuario con PIN"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                <span className="max-w-[74px] truncate">{activeUser.rol === 'Administrador' ? 'Admin' : 'Operario'}</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-4 pb-28 sm:px-6 lg:pb-8">
+          <div className="mb-3">
+            <OfflineStatusBanner />
+          </div>
+          {renderMainContent()}
+        </main>
+      </div>
+
+      {/* Navegación inferior fija para móvil (5 opciones claras, botón central con forma de huevo en amarillo yema) */}
+      <nav
+        aria-label="Navegación inferior"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#DCC3A1] bg-[#FFFDF7]/95 px-1 pb-safe backdrop-blur dark:border-[#5C402D] dark:bg-[#33231A]/95 lg:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-5 items-end">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            const isCenter = item.id === 'registrar';
+
+            if (isCenter) {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => goToTab('registrar')}
+                  className="flex flex-col items-center justify-center pb-1.5"
+                >
+                  <span
+                    className={`-mt-6 flex h-16 w-[54px] items-center justify-center rounded-[50%_50%_46%_46%_/_60%_60%_40%_40%] border-2 text-[#3B2314] transition-transform active:translate-y-[2px] ${
+                      active
+                        ? 'border-[#C8372D] bg-[#F2A81D] shadow-[0_4px_0_#A66B08] ring-4 ring-[#F7EBD5] dark:ring-[#5C402D]'
+                        : 'border-[#B87B0C] bg-[#F2A81D] shadow-[0_4px_0_#B87B0C]'
+                    }`}
+                  >
+                    {item.icon}
+                  </span>
+                  <span className="mt-0.5 text-[11px] font-extrabold text-[#3B2314] dark:text-[#F7BC46]">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            }
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => goToTab(item.id)}
+                className={`relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold ${
+                  active
+                    ? 'text-[#C8372D] dark:text-[#F7BC46]'
+                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+                {item.id === 'mas' && (activeConflictsCount > 0 || sanitaryAlertCount > 0) && (
+                  <span className="absolute right-3 top-2 h-2.5 w-2.5 rounded-full border border-[#FFFDF7] bg-[#C8372D]" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Toast con Deshacer */}
+      {toastMsg && (
+        <div className="fixed bottom-24 left-3 right-3 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-full border border-[#6B4A2E] bg-[#3B2314] px-4 py-3 text-sm text-[#FFFDF7] shadow-xl dark:border-[#C9A682] lg:bottom-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#F2A81D]" strokeWidth={2.25} />
+            <span className="truncate font-medium">{toastMsg}</span>
+          </div>
+          {undoEntry && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full bg-[#F2A81D] px-3.5 text-xs font-extrabold text-[#3B2314] hover:bg-[#E49B12]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={2.25} />
+              Deshacer
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Modal cambio de usuario con PIN de 4 dígitos */}
+      {showPinModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleConfirmPin}
+            className={`${FARM_UI.card} w-full max-w-sm p-6 shadow-xl`}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                Cambiar de usuario
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPinModal(false)}
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#6B4A2E] hover:bg-[#F7EBD5] dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]"
+              >
+                <X className="h-5 w-5" strokeWidth={2.25} />
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+              Selecciona tu perfil y escribe tu PIN de 4 números. (Inicial: Admin 1234 · Operario 0000)
+            </p>
+
+            <div className="mt-4 space-y-3">
+              <select
+                value={pinTargetUserId}
+                onChange={(e) => {
+                  setPinTargetUserId(e.target.value);
+                  setPinError(null);
+                }}
+                className={`${FARM_UI.input} font-bold`}
+              >
+                {usuarios.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.nombre} ({u.rol})
+                  </option>
+                ))}
+              </select>
+
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="PIN de 4 dígitos"
+                autoFocus
+                className={`${FARM_UI.input} min-h-[54px] text-center text-2xl font-extrabold tracking-[0.5em] tabular-nums-mono`}
+              />
+              {pinError && <p className="text-xs font-bold text-[#C8372D] dark:text-[#E66358]">{pinError}</p>}
+            </div>
+
+            <button type="submit" className={`${FARM_UI.btnPrimary} mt-5 w-full`}>
+              Entrar
+            </button>
+          </form>
+        </div>
+      )}
+
+      <TutorialModal
+        open={showTutorial}
+        onClose={() => {
+          setShowTutorial(false);
+          if (!settings.tutorialVisto) {
+            handleUpdateSettings({ tutorialVisto: true });
+          }
+        }}
+      />
+
+      <ExcelExportModal
+        open={showExcelModal}
+        lotes={lotes}
+        activeLoteId={activeLote?.id ?? null}
+        onClose={() => setShowExcelModal(false)}
+        onExportExcel={handleExportExcel}
+        onImportExcel={handleImportExcel}
+      />
+
+      {showNuevaVenta && (
+        <NuevaVentaModal
+          open={showNuevaVenta}
+          lote={activeLote}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          clientes={clientesHuevo}
+          preciosCalidad={preciosCalidad}
+          saldoPorCalidad={bodegaEstado.saldoActualPorCalidad}
+          huevosPorPanal={huevosPorPanal}
+          onClose={() => setShowNuevaVenta(false)}
+          onSaveCliente={(cli) =>
+            putSyncRecord('clientesHuevo', cli, `Cliente ${cli.nombre} guardado.`)
+          }
+          onSaveVenta={async (venta, preciosNuevos = [], clienteActualizado = null) => {
+            const prevVenta = (await db.ventasHuevo.get(venta.id)) as
+              | (SyncMeta & Record<string, unknown>)
+              | undefined;
+            const extraOps: UndoExtraOp[] = [];
+            await db.ventasHuevo.put(venta);
+            if (preciosNuevos.length > 0) {
+              for (const p of preciosNuevos) {
+                const prevP = (await db.preciosCalidad.get(p.id)) as
+                  | (SyncMeta & Record<string, unknown>)
+                  | undefined;
+                extraOps.push({
+                  tabla: 'preciosCalidad',
+                  prevRecord: prevP ?? null,
+                  newRecordId: p.id,
+                });
+              }
+              await db.preciosCalidad.bulkPut(preciosNuevos);
+            }
+            if (clienteActualizado) {
+              const prevCli = (await db.clientesHuevo.get(clienteActualizado.id)) as
+                | (SyncMeta & Record<string, unknown>)
+                | undefined;
+              extraOps.push({
+                tabla: 'clientesHuevo',
+                prevRecord: prevCli ?? null,
+                newRecordId: clienteActualizado.id,
+              });
+              await db.clientesHuevo.put(clienteActualizado);
+            }
+            await reloadAllFromDexie(settings);
+            let toastMessage = 'Venta de huevo registrada.';
+            if (preciosNuevos.length === 1) {
+              const p = preciosNuevos[0];
+              toastMessage = `Precio de ${getCalidadLabel(p.calidad)} actualizado a ${formatCOP(
+                p.precioPorHuevoCOP
+              )}`;
+            } else if (preciosNuevos.length > 1) {
+              toastMessage = `Precios actualizados: ${preciosNuevos
+                .map((p) => `${getCalidadLabel(p.calidad)} ${formatCOP(p.precioPorHuevoCOP)}`)
+                .join(' · ')}`;
+            }
+            showToast(toastMessage, {
+              tabla: 'ventasHuevo',
+              prevRecord: prevVenta ?? null,
+              newRecordId: venta.id,
+              label: toastMessage,
+              extraOps,
+            });
+            triggerEggDrop('¡Venta registrada desde la bodega!');
+          }}
+        />
+      )}
+
+      {showOtraSalida && (
+        <OtraSalidaModal
+          open={showOtraSalida}
+          lote={activeLote}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          saldoPorCalidad={bodegaEstado.saldoActualPorCalidad}
+          huevosPorPanal={huevosPorPanal}
+          onClose={() => setShowOtraSalida(false)}
+          onSaveOtraSalida={(rec) =>
+            putSyncRecord('otrasSalidasHuevo', rec, 'Salida de bodega registrada.')
+          }
+        />
+      )}
+    </div>
+  );
+}

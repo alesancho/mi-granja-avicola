@@ -1,0 +1,8 @@
+{
+  "name": "Granja Contable",
+  "description": "Sistema de contabilidad y registros productivos para granjas avícolas de gallinas ponedoras comerciales en Colombia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

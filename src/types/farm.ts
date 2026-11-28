@@ -1,0 +1,600 @@
+// Modelos de datos de Granja Contable (10 módulos + sincronización P2P sin servidor)
+
+export const LINEAS_GENETICAS = [
+  'Babcock Brown',
+  'Bovans Black',
+  'Bovans Brown',
+  'Bovans White',
+  'H&N Brown',
+  'Hy Line Brown',
+  'Hy Line W-36',
+  'Isa Brown',
+  'Lohmann Brown',
+  'Lohmann LSL',
+  'Novogen',
+  'Shaver Brown',
+] as const;
+
+export type LineaGenetica = (typeof LINEAS_GENETICAS)[number];
+
+export type RangoAltitud = '0-1.000' | '1.001-1.400' | '>1.400';
+export type ClimaLabel = 'Cálido' | 'Templado' | 'Frío';
+export type PresentacionAlimento = 'bulto_40' | 'bulto_50' | 'kilos';
+export type ConsumoModo = 'bultos' | 'kg';
+
+// Metadatos obligatorios de sincronización y borrado lógico en cada registro
+export interface SyncMeta {
+  id: string; // UUID v4
+  granjaId: string; // Código de granja (8 caracteres)
+  dispositivoId: string; // ID del teléfono que creó/modificó el registro
+  creadoEn: string; // Marca de tiempo ISO
+  actualizadoEn: string; // Reloj Lógico Híbrido (HLC): epochMs13-counter4-dispositivoId
+  eliminadoEn: string | null; // Borrado lógico (nunca borrado físico)
+  autor: string; // Nombre y rol de quien creó o editó
+}
+
+export type RolUsuario = 'Administrador' | 'Operario';
+
+export interface UserProfile {
+  id: string;
+  nombre: string;
+  rol: RolUsuario;
+  pin: string; // 4 dígitos numéricos
+}
+
+export interface EggWeightConfig {
+  AAAA: number;
+  AAA: number;
+  AA: number;
+  A: number;
+  B: number;
+  C: number;
+  Congolo: number;
+  revolturaGrande: number;
+  revolturaMediana: number;
+  revolturaPequena: number;
+  problemaColor: number;
+  problemaCascara: number;
+  vencido: number;
+  roto: number;
+}
+
+export const DEFAULT_EGG_WEIGHTS: EggWeightConfig = {
+  AAAA: 80,
+  AAA: 72.45,
+  AA: 63.45,
+  A: 56.45,
+  B: 49.45,
+  C: 44,
+  Congolo: 40,
+  revolturaGrande: 68,
+  revolturaMediana: 56.5,
+  revolturaPequena: 46.7,
+  problemaColor: 59,
+  problemaCascara: 63,
+  vencido: 66,
+  roto: 63,
+};
+
+// Módulo 1: Ficha del lote
+export interface Lote extends SyncMeta {
+  razonSocial: string;
+  lineaGenetica: LineaGenetica;
+  numeroLote: string;
+  fechaNacimiento: string; // YYYY-MM-DD (día 1 de vida)
+  pollitasRecibidas: number;
+  avesEncasetadasManual?: number | null;
+  directorProduccion: string;
+  granjaLevante: string;
+  granjaProduccion: string;
+  localizacion: string;
+  altitud: RangoAltitud;
+  numeroGalpon: string;
+  tipoAlojamiento: string;
+  programaLuz: string;
+  equipoComederosBebederos: string;
+  marcaAlimento: string;
+  presentacionAlimento: PresentacionAlimento;
+  semanaTrasladoProduccion: number;
+  servicioTecnico: string;
+  pesosHuevoConfig: EggWeightConfig;
+}
+
+// Módulo 2: Calendario sanitario y manejos
+export type ViaAplicacion = 'agua' | 'ocular' | 'pico' | 'inyectada' | 'spray';
+
+export interface ManejoSanitario extends SyncMeta {
+  loteId: string;
+  diaVida: number;
+  fechaEjecutada: string | null; // YYYY-MM-DD o null si pendiente
+  descripcion: string;
+  via: ViaAplicacion;
+  dosisPedir: string;
+  proveedorEjecutante: string;
+  identificacionProducto: string; // Marca y lote
+  jornales: number;
+  costoLote: number; // COP
+  observaciones: string;
+}
+
+// Módulo 3: Registro diario de levante (semanas 1-18, días 1-126)
+export interface RegistroDiarioLevante extends SyncMeta {
+  loteId: string;
+  fecha: string; // YYYY-MM-DD
+  mortalidad: number;
+  seleccion: number;
+  avesVendidasTrasladadas: number;
+  litrosAgua: number;
+  documentoEntradaAlimento: string;
+  valorPorBulto: number; // COP
+  bultosEntran: number;
+  consumoModo: ConsumoModo;
+  consumoCantidad: number;
+  bultosTrasladados: number;
+  pesoPromedioG?: number | null;
+  uniformidadPct?: number | null;
+  observaciones: string;
+}
+
+// Módulo 4: Registro diario de producción (desde semana 19)
+export interface RegistroDiarioProduccion extends SyncMeta {
+  loteId: string;
+  fecha: string; // YYYY-MM-DD
+  mortalidad: number;
+  seleccion: number;
+  avesVendidasTrasladadas: number;
+  litrosAgua: number;
+  documentoEntradaAlimento: string;
+  valorPorBulto: number; // COP
+  bultosEntran: number;
+  consumoModo: ConsumoModo;
+  consumoCantidad: number;
+  bultosTrasladados: number;
+  huevosProducidos: number;
+  descarteCantidad: number;
+  descartePrecioPromedio: number; // COP
+  descarteComprador: string;
+  pesoPromedioG?: number | null;
+  uniformidadPct?: number | null;
+  observaciones: string;
+}
+
+// Módulo 5: Clasificación y salidas de huevo
+export type CategoriaHuevo =
+  | 'AAAA'
+  | 'AAA'
+  | 'AA'
+  | 'A'
+  | 'B'
+  | 'C'
+  | 'Congolo'
+  | 'revolturaGrande'
+  | 'revolturaMediana'
+  | 'revolturaPequena'
+  | 'problemaColor'
+  | 'problemaCascara'
+  | 'vencido'
+  | 'roto';
+
+export interface ClasificacionHuevoDiaria extends SyncMeta {
+  loteId: string;
+  fecha: string; // YYYY-MM-DD
+  AAAA: number;
+  AAA: number;
+  AA: number;
+  A: number;
+  B: number;
+  C: number;
+  Congolo: number;
+  revolturaGrande: number;
+  revolturaMediana: number;
+  revolturaPequena: number;
+  problemaColor: number;
+  problemaCascara: number;
+  vencido: number;
+  roto: number;
+  observaciones: string;
+}
+
+export type TipoSalidaHuevo = CategoriaHuevo | 'Sin clasificar';
+
+export interface SalidaHuevo extends SyncMeta {
+  loteId: string;
+  fecha: string; // YYYY-MM-DD
+  cantidad: number;
+  tipo: TipoSalidaHuevo;
+  numeroDocumento: string;
+  destinoCliente: string;
+  precioTotal: number; // COP
+}
+
+// Módulo 6: Inventarios
+export type CategoriaInventario =
+  | 'alimento_sacos'
+  | 'bandeja_normal'
+  | 'bandeja_jumbo'
+  | 'insumo_1'
+  | 'insumo_2'
+  | 'insumo_3'
+  | 'insumo_4'
+  | 'insumo_5';
+
+export interface MovimientoInventario extends SyncMeta {
+  loteId: string;
+  fecha: string; // YYYY-MM-DD
+  categoria: CategoriaInventario;
+  tipoMovimiento: 'entrada' | 'otros_ingresos' | 'salida';
+  cantidad: number;
+  numeroDocumento: string;
+  valorVentaSacosCOP: number; // Para venta de sacos vacíos
+  observaciones: string;
+}
+
+export interface InventarioConfig {
+  huevosPorBandejaNormal: number; // 30
+  bandejasPorArrumeNormal: number; // 10 + 1 base = 11
+  huevosPorArrumeJumbo: number; // 150
+  stockMinimoAlimentoSacos: number;
+  stockMinimoBandejaNormal: number;
+  stockMinimoBandejaJumbo: number;
+  insumosNombres: [string, string, string, string, string];
+  insumosStockMinimo: [number, number, number, number, number];
+}
+
+export const DEFAULT_INVENTARIO_CONFIG: InventarioConfig = {
+  huevosPorBandejaNormal: 30,
+  bandejasPorArrumeNormal: 11, // 10 + 1 de base
+  huevosPorArrumeJumbo: 150,
+  stockMinimoAlimentoSacos: 15,
+  stockMinimoBandejaNormal: 100,
+  stockMinimoBandejaJumbo: 20,
+  insumosNombres: ['Cal agrícola', 'Desinfectante', 'Vitaminas', 'Insumo 4', 'Insumo 5'],
+  insumosStockMinimo: [5, 2, 2, 0, 0],
+};
+
+// Módulo 7: Costos y gastos
+export interface CostoLevanteSemana extends SyncMeta {
+  loteId: string;
+  semana: number; // 1..18
+  alistamiento: number;
+  pollitas: number;
+  // alimento se calcula automáticamente desde consumo * valorBulto (opcional override)
+  alimentoManualOverride?: number | null;
+  tratamientos: number;
+  fumigacionDesinfeccion: number;
+  laboratorioControlInmune: number;
+  // vacunas se toma automáticamente del calendario sanitario (opcional override)
+  vacunasManualOverride?: number | null;
+  manoObraNomina: number;
+  horasExtras: number;
+  manoObraTemporal: number;
+  canonArriendoDepreciacion: number;
+  gasCalefaccion: number;
+  gastosComunes: number;
+  agua: number;
+  electricidad: number;
+  telefonoInternet: number;
+  varios: number;
+  observaciones: string;
+}
+
+export interface CostoProduccionSemana extends SyncMeta {
+  loteId: string;
+  semana: number; // >= 19
+  esMensual?: boolean; // Si se ingresa valor mensual se multiplica por 12/52
+  alimentoManualOverride?: number | null; // Por defecto kg consumidos * precio/kg
+  materiaPrima: number;
+  gastosPersonal: number;
+  honorarios: number;
+  impuestos: number;
+  arrendamientos: number;
+  serviciosPublicos: number;
+  gastosLegales: number;
+  mantenimientoReparaciones: number;
+  adecuacionInstalaciones: number;
+  gastosViaje: number;
+  depreciaciones: number;
+  amortizacionManualOverride?: number | null; // Por defecto calculado
+  vacunasMedicamentos: number;
+  bandejaManualOverride?: number | null; // Por defecto bandejas usadas * precio
+  mortalidadManualOverride?: number | null; // Por defecto valor pollona * muertas
+  diversos: number;
+  observaciones: string;
+}
+
+export interface CostosParametros {
+  valorResidualPct: number; // Por defecto 40 %
+  semanasAmortizacion: number; // Por defecto 90 semanas
+  precioBandejaCOP: number; // Costo unitario de bandeja para cálculo en producción
+  precioKgAlimentoDefectoCOP: number; // Si no hay entrada de bulto reciente
+}
+
+export const DEFAULT_COSTOS_PARAMETROS: CostosParametros = {
+  valorResidualPct: 40,
+  semanasAmortizacion: 90,
+  precioBandejaCOP: 450,
+  precioKgAlimentoDefectoCOP: 2150,
+};
+
+// Módulo 8: Ventas semanales
+export interface VentaSemanal extends SyncMeta {
+  loteId: string;
+  semana: number;
+  preciosPorTipo: Partial<Record<CategoriaHuevo | 'Sin clasificar', number>>; // Precio unitario COP por huevo
+  cantidadesOverride?: Partial<Record<CategoriaHuevo | 'Sin clasificar', number>>; // Si difiere de salidas
+  avesDescarteCantidad?: number;
+  avesDescartePrecioUnit?: number;
+  observaciones: string;
+}
+
+// Módulo 9: Guías por línea genética
+export interface GuiaLevanteSemana {
+  semana: number; // 1..18
+  pesoObjetivoG: number;
+  consumoGAveDia: number;
+  consumoAcumuladoG: number;
+  mortalidadAcumPct: number;
+}
+
+export interface GuiaProduccionSemana {
+  semana: number; // 18..90
+  pctProduccion: number;
+  haa: number;
+  mortalidadAcumPct: number;
+  consumoGAveDia: number;
+  pesoHuevoG: number;
+  pesoHuevoAcumG: number;
+  masaHuevoSemanalG: number;
+  masaHuevoAcumG: number;
+  pesoAveG: number;
+}
+
+export interface GuiaGeneticaCustom extends SyncMeta {
+  lineaGenetica: string;
+  etapa: 'levante' | 'produccion';
+  semana: number;
+  pesoObjetivoG?: number;
+  consumoGAveDia: number;
+  consumoAcumuladoG?: number;
+  pctProduccion?: number;
+  haa?: number;
+  mortalidadAcumPct: number;
+  pesoHuevoG?: number;
+  pesoHuevoAcumG?: number;
+  masaHuevoSemanalG?: number;
+  masaHuevoAcumG?: number;
+  pesoAveG?: number;
+}
+
+// Módulo 10: Ventas de huevo por calidad, precios, clientes y cobros
+export type UnidadVentaHuevo = 'huevos' | 'bandejas_30' | 'docenas';
+export type FormaPagoVenta = 'efectivo' | 'transferencia' | 'credito';
+export type MotivoOtraSalida = 'regalo' | 'consumo_propio' | 'dano' | 'otro';
+
+export interface ClientePrecioEspecial {
+  precioPorHuevoCOP: number;
+  precioBandejaCOP?: number;
+  precioDocenaCOP?: number;
+  fechaVigencia: string; // YYYY-MM-DD
+  actualizadoEn: string;
+}
+
+export interface ClienteHuevo extends SyncMeta {
+  nombre: string;
+  telefono: string;
+  notas: string;
+  preciosEspeciales?: Partial<Record<TipoSalidaHuevo, ClientePrecioEspecial>>;
+}
+
+export interface PrecioCalidadHuevo extends SyncMeta {
+  calidad: TipoSalidaHuevo;
+  precioPorHuevoCOP: number; // Precio vigente por 1 huevo (COP)
+  precioBandejaCOP?: number; // Precio vigente por bandeja de 30 (COP)
+  precioDocenaCOP?: number; // Precio vigente por docena de 12 (COP)
+  precioAnteriorPorHuevoCOP?: number | null; // Para mostrar cambio en historial
+  fechaVigencia: string; // YYYY-MM-DD (puede ser futura para programados)
+  origen?: 'manual' | 'venta';
+  notas: string;
+}
+
+export interface VentaHuevoDetalle {
+  calidad: TipoSalidaHuevo;
+  cantidad: number; // Cantidad en la unidad seleccionada
+  unidad: UnidadVentaHuevo;
+  cantidadHuevos: number; // Convertido a huevos
+  precioPorUnidadCOP: number; // COP por unidad seleccionada
+  subtotalCOP: number; // cantidad * precioPorUnidadCOP
+}
+
+export interface VentaLoteAsignacion {
+  loteId: string;
+  numeroLote: string;
+  calidad: TipoSalidaHuevo;
+  fechaProduccion: string;
+  cantidadHuevos: number;
+}
+
+export interface VentaHuevo extends SyncMeta {
+  loteId?: string; // Opcional o 'GRANJA' en bodega única; PEPS asigna lotes debajo
+  fecha: string; // YYYY-MM-DD
+  clienteId: string;
+  clienteNombre: string;
+  numeroFactura: string;
+  items: VentaHuevoDetalle[];
+  totalHuevos: number;
+  subtotalVentaCOP: number;
+  descuentoCOP: number;
+  totalCobrarCOP: number;
+  formaPago: FormaPagoVenta;
+  valorPagadoInicialCOP: number;
+  notas: string;
+  asignacionesLote?: VentaLoteAsignacion[];
+}
+
+export interface CobroAbono extends SyncMeta {
+  ventaId: string;
+  clienteId: string;
+  loteId?: string;
+  fecha: string; // YYYY-MM-DD
+  montoCOP: number;
+  formaPago: Exclude<FormaPagoVenta, 'credito'>;
+  notas: string;
+}
+
+export interface OtraSalidaHuevo extends SyncMeta {
+  loteId?: string;
+  fecha: string; // YYYY-MM-DD
+  calidad: TipoSalidaHuevo;
+  cantidad: number;
+  unidad: UnidadVentaHuevo;
+  cantidadHuevos: number;
+  motivo: MotivoOtraSalida;
+  notas: string;
+}
+
+export type AjusteBodegaMotivo = 'merma' | 'rotura' | 'error_conteo' | 'otro';
+export type ModoVistaBodega = 'panales' | 'huevos' | 'docenas';
+
+export interface AjusteBodegaHuevo extends SyncMeta {
+  fecha: string; // YYYY-MM-DD
+  calidad: TipoSalidaHuevo;
+  conteoFisicoHuevos: number;
+  saldoSistemaHuevos: number;
+  diferenciaHuevos: number; // positivo = sobrante; negativo = faltante
+  motivo: AjusteBodegaMotivo;
+  notas: string;
+}
+
+export interface CierreDiaBodega extends SyncMeta {
+  fecha: string; // YYYY-MM-DD
+  confirmado: boolean;
+  sinVentas: boolean;
+  saldoInicialHuevos: number;
+  entraHoyHuevos: number;
+  vendidoHoyHuevos: number;
+  otrasSalidasHoyHuevos: number;
+  ajustesHoyHuevos: number;
+  saldoFinalHuevos: number;
+  vendidoCOP: number;
+  ingresadoCOP: number;
+  porCobrarCOP: number;
+  saldoFinalPorCalidad?: Partial<Record<TipoSalidaHuevo, number>>;
+  notas: string;
+}
+
+export interface PedidoHuevoDetalle {
+  calidad: TipoSalidaHuevo;
+  cantidad: number;
+  unidad: UnidadVentaHuevo;
+  cantidadHuevos: number;
+}
+
+export type EstadoPedidoHuevo = 'pendiente' | 'entregado' | 'cancelado';
+
+export interface PedidoHuevo extends SyncMeta {
+  fechaPedido: string; // YYYY-MM-DD
+  fechaEntrega: string; // YYYY-MM-DD
+  clienteId: string;
+  clienteNombre: string;
+  items: PedidoHuevoDetalle[];
+  totalHuevos: number;
+  estado: EstadoPedidoHuevo;
+  notas: string;
+}
+
+// Sincronización entre teléfonos y conflictos
+export type SyncTableName =
+  | 'lotes'
+  | 'manejosSanitarios'
+  | 'registrosLevante'
+  | 'registrosProduccion'
+  | 'clasificacionesHuevo'
+  | 'salidasHuevo'
+  | 'movimientosInventario'
+  | 'costosLevante'
+  | 'costosProduccion'
+  | 'ventasSemanales'
+  | 'guiasGeneticas'
+  | 'clientesHuevo'
+  | 'preciosCalidad'
+  | 'ventasHuevo'
+  | 'cobrosAbono'
+  | 'otrasSalidasHuevo'
+  | 'ajustesBodega'
+  | 'cierresDia'
+  | 'pedidosHuevo';
+
+export interface SyncConflict {
+  id: string;
+  tabla: SyncTableName;
+  registroId: string;
+  etiqueta: string; // Ej: "Producción · 24/08/2025"
+  localRecord: SyncMeta & Record<string, unknown>;
+  remoteRecord: SyncMeta & Record<string, unknown>;
+  detectadoEn: string;
+  resueltoEn: string | null;
+}
+
+export interface LinkedDevice {
+  id: string; // dispositivoId
+  granjaId: string;
+  nombre: string;
+  ultimaSincronizacionHlc: string;
+  ultimaSincronizacionFecha: string;
+  totalRegistrosRecibidos: number;
+}
+
+export interface SyncPackagePayload {
+  format: 'granja-contable-sync-v1';
+  granjaId: string;
+  emisorDispositivoId: string;
+  emisorNombre: string;
+  generadoEn: string;
+  maxHlc: string;
+  records: Partial<Record<SyncTableName, (SyncMeta & Record<string, unknown>)[]>>;
+}
+
+export type SemaforoEstado = 'verde' | 'amarillo' | 'rojo' | 'sin_dato';
+
+export type NavTabPrincipal = 'inicio' | 'registrar' | 'semana' | 'dinero' | 'mas';
+
+export type SubVistaMas =
+  | 'menu'
+  | 'lotes'
+  | 'manejos'
+  | 'inventarios'
+  | 'bodega'
+  | 'cierre'
+  | 'guias'
+  | 'sincronizar'
+  | 'conflictos'
+  | 'exportar'
+  | 'ajustes'
+  | 'usuarios';
+
+export type TemaUI = 'light' | 'dark';
+export type TamanoLetra = 'normal' | 'grande' | 'extragrande';
+export type MetodoCosteoHuevo = 'peps_lote' | 'promedio_granja';
+export type MetodoProyeccionManana = 'guia' | 'promedio_7_dias';
+
+export interface AppSettings {
+  granjaId: string;
+  granjaNombre: string;
+  dispositivoId: string;
+  dispositivoNombre: string;
+  activeLoteId: string | null;
+  activeUserId: string;
+  theme: TemaUI;
+  fontSize: TamanoLetra;
+  tutorialVisto: boolean;
+  ultimoRespaldoAt: string | null;
+  lastExportedSyncHlc: string;
+  diasAlertaCobro: number; // Por defecto 15 días
+  horaRecordatorioCierre: string; // HH:MM por defecto '16:00'
+  diasAlertaVejezHuevo: number; // Por defecto 7 días
+  metodoCosteoHuevo: MetodoCosteoHuevo;
+  metodoProyeccionManana: MetodoProyeccionManana;
+  modoVistaBodega: ModoVistaBodega;
+  inventarioConfig: InventarioConfig;
+  costosParametros: CostosParametros;
+}
