@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText, ShoppingBag, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Cloud, Download, FileSpreadsheet, FileText, ShoppingBag, Trash2 } from 'lucide-react';
 import {
   EggWeightConfig,
   Lote,
   OtraSalidaHuevo,
+  ResumenSemanaDoc,
   SalidaHuevo,
   UserProfile,
   VentaHuevo,
@@ -46,6 +47,10 @@ interface WeekAndHistoryViewProps {
   saldoHuevoGranja: number;
   huevosPorPanal?: number;
   asignacionesPorVentaId?: Record<string, VentaLoteAsignacion[]>;
+  resumenesSemana?: ResumenSemanaDoc[];
+  cloudHistoryLoaded?: boolean;
+  loadingFullHistory?: boolean;
+  onLoadFullHistory?: () => Promise<unknown>;
   onDownloadExcel: () => void;
   onDeleteLevante: (id: string) => void;
   onDeleteProduccion: (id: string) => void;
@@ -74,6 +79,10 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
   saldoHuevoGranja,
   huevosPorPanal = 30,
   asignacionesPorVentaId,
+  resumenesSemana = [],
+  cloudHistoryLoaded = true,
+  loadingFullHistory = false,
+  onLoadFullHistory,
   onDownloadExcel,
   onDeleteLevante,
   onDeleteProduccion,
@@ -194,6 +203,17 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!cloudHistoryLoaded && onLoadFullHistory && (
+            <button
+              type="button"
+              disabled={loadingFullHistory}
+              onClick={() => void onLoadFullHistory()}
+              className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-xs whitespace-nowrap`}
+            >
+              <Cloud className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+              {loadingFullHistory ? 'Cargando historial...' : 'Ver historial completo (>14 días)'}
+            </button>
+          )}
           <button
             type="button"
             onClick={onDownloadExcel}
@@ -434,6 +454,89 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
               </table>
             </div>
           )}
+
+          {(() => {
+            const loadedWeeksSet = new Set(
+              (etapa === 'produccion' ? produccionSemanas : levanteSemanas).map((s) => s.semana)
+            );
+            const cloudOnlyWeeks = resumenesSemana
+              .filter(
+                (r) =>
+                  !r.eliminadoEn &&
+                  r.loteId === lote.id &&
+                  r.etapa === etapa &&
+                  !loadedWeeksSet.has(r.semana)
+              )
+              .sort((a, b) => b.semana - a.semana);
+            if (cloudOnlyWeeks.length === 0) return null;
+            return (
+              <div className="border-t border-[#DCC3A1] bg-[#FFF8EC]/60 p-4 dark:border-[#5C402D] dark:bg-[#241710]">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Cloud className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                    <h3 className="font-display text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                      Semanas históricas en la nube ({cloudOnlyWeeks.length})
+                    </h3>
+                    <span className="rounded-full bg-[#EDF5E6] px-2 py-0.5 text-[10px] font-bold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
+                      Resumen nube
+                    </span>
+                  </div>
+                  {!cloudHistoryLoaded && onLoadFullHistory && (
+                    <button
+                      type="button"
+                      disabled={loadingFullHistory}
+                      onClick={() => void onLoadFullHistory()}
+                      className="text-xs font-extrabold text-[#C8372D] underline dark:text-[#F7BC46]"
+                    >
+                      {loadingFullHistory ? 'Cargando detalle...' : 'Cargar detalle diario'}
+                    </button>
+                  )}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#DCC3A1] text-[#6B4A2E] dark:border-[#5C402D] dark:text-[#DFC5A6]">
+                        <th className="px-2 py-1.5 font-bold">Sem</th>
+                        <th className="px-2 py-1.5 text-right font-bold">Días</th>
+                        <th className="px-2 py-1.5 text-right font-bold">Aves fin</th>
+                        <th className="px-2 py-1.5 text-right font-bold">Huevos</th>
+                        <th className="px-2 py-1.5 text-right font-bold">% Post.</th>
+                        <th className="px-2 py-1.5 text-right font-bold">Consumo (kg)</th>
+                        <th className="px-2 py-1.5 text-right font-bold">Mort + Sel</th>
+                        <th className="px-2 py-1.5 text-right font-bold">Peso prom (g)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
+                      {cloudOnlyWeeks.map((rw) => (
+                        <tr key={rw.id}>
+                          <td className="px-2 py-2 font-bold tabular-nums-mono">S{rw.semana}</td>
+                          <td className="px-2 py-2 text-right tabular-nums-mono">{rw.diasRegistrados}</td>
+                          <td className="px-2 py-2 text-right tabular-nums-mono">
+                            {formatInteger(rw.avesFinalSemana)}
+                          </td>
+                          <td className="px-2 py-2 text-right tabular-nums-mono">
+                            {formatInteger(rw.huevosTotales)}
+                          </td>
+                          <td className="px-2 py-2 text-right tabular-nums-mono">
+                            {formatPercent(rw.pctPosturaPromedio, 1)}
+                          </td>
+                          <td className="px-2 py-2 text-right tabular-nums-mono">
+                            {formatNumber(rw.consumoKg, 1)}
+                          </td>
+                          <td className="px-2 py-2 text-right tabular-nums-mono">
+                            {formatInteger(rw.mortalidad + rw.seleccion)}
+                          </td>
+                          <td className="px-2 py-2 text-right tabular-nums-mono">
+                            {rw.pesoPromedioG !== null ? formatNumber(rw.pesoPromedioG, 1) : '-'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

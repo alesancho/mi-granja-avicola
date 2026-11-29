@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { FileText, Share2 } from 'lucide-react';
+import { FileText, Pencil, Share2 } from 'lucide-react';
 import { FARM_CHART_COLORS, FARM_UI } from '../../theme/farmTheme';
 import {
   ClienteHuevo,
@@ -33,6 +33,7 @@ import {
   getCalidadLabel,
   getDiaVida,
   getSemanaVida,
+  isPendienteNumero,
 } from '../../utils/calculations';
 import { formatCOP, formatDateCO, formatInteger, formatPercent, todayISO } from '../../utils/formatters';
 import { HenNestIllustration, QualityEggChip } from '../ui/FarmIllustrations';
@@ -53,8 +54,10 @@ interface VentasResumenViewProps {
   metodoCosteoHuevo?: MetodoCosteoHuevo;
   farmWeightedAvgCostCOP?: number | null;
   asignacionesPorVentaId?: Record<string, VentaLoteAsignacion[]>;
+  isAdmin?: boolean;
   onOpenFactura: (ventaId: string) => void;
   onShareFacturaPng: (vc: VentaHuevoCalculada) => void;
+  onCompletarValorVenta?: (venta: VentaHuevo) => void;
 }
 
 type FiltroPeriodo = 'dia' | 'semana' | 'mes' | 'todo';
@@ -74,12 +77,15 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
   metodoCosteoHuevo = 'peps_lote',
   farmWeightedAvgCostCOP = null,
   asignacionesPorVentaId,
+  isAdmin = true,
   onOpenFactura,
   onShareFacturaPng,
+  onCompletarValorVenta,
 }) => {
   const hoy = todayISO();
   const [periodo, setPeriodo] = useState<FiltroPeriodo>('todo');
   const [loteScope, setLoteScope] = useState<'activo' | 'todos'>('todos');
+  const [soloPendienteValor, setSoloPendienteValor] = useState(false);
   const [fechaDia, setFechaDia] = useState(hoy);
   const [mesFiltro, setMesFiltro] = useState(hoy.slice(0, 7));
 
@@ -116,6 +122,11 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
     return true;
   };
 
+  const pendientesValorCount = useMemo(
+    () => ventasValidasAll.filter((v) => v.raw.valorPendiente).length,
+    [ventasValidasAll]
+  );
+
   const ventasFiltradas = useMemo(() => {
     return ventasEstadoAll.filter((vc) => {
       if (loteScope === 'activo') {
@@ -123,9 +134,10 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
         const assignedToActive = asigs.some((a) => a.loteId === activeLote.id);
         if (vc.raw.loteId !== activeLote.id && !assignedToActive) return false;
       }
+      if (soloPendienteValor && (!vc.raw.valorPendiente || vc.anulada)) return false;
       return matchesFechaFiltro(vc.raw.fecha);
     });
-  }, [ventasEstadoAll, loteScope, activeLote, asignacionesPorVentaId, periodo, fechaDia, mesFiltro, latestSaleDate]);
+  }, [ventasEstadoAll, loteScope, soloPendienteValor, activeLote, asignacionesPorVentaId, periodo, fechaDia, mesFiltro, latestSaleDate]);
 
   const abonosEnPeriodo = useMemo(() => {
     return abonos.filter((ab) => {
@@ -325,29 +337,44 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
           )}
         </div>
 
-        <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
-          <button
-            type="button"
-            onClick={() => setLoteScope('activo')}
-            className={`min-h-[36px] rounded-full px-3.5 text-xs font-bold ${
-              loteScope === 'activo'
-                ? 'bg-[#3B2314] text-[#FFFDF7] dark:bg-[#F2A81D] dark:text-[#3B2314]'
-                : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
-            }`}
-          >
-            {activeLote.numeroLote}
-          </button>
-          <button
-            type="button"
-            onClick={() => setLoteScope('todos')}
-            className={`min-h-[36px] rounded-full px-3.5 text-xs font-bold ${
-              loteScope === 'todos'
-                ? 'bg-[#3B2314] text-[#FFFDF7] dark:bg-[#F2A81D] dark:text-[#3B2314]'
-                : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
-            }`}
-          >
-            Toda la granja
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {pendientesValorCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setSoloPendienteValor((v) => !v)}
+              className={`min-h-[38px] rounded-full border px-3.5 text-xs font-bold transition-colors ${
+                soloPendienteValor
+                  ? 'border-[#D99110] bg-[#D99110] text-white'
+                  : 'border-[#D99110]/50 bg-[#FEF4DA] text-[#6B4200] dark:border-[#F2A81D]/45 dark:bg-[#473317] dark:text-[#FCE09A]'
+              }`}
+            >
+              Pendiente valor ({pendientesValorCount})
+            </button>
+          )}
+          <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+            <button
+              type="button"
+              onClick={() => setLoteScope('activo')}
+              className={`min-h-[36px] rounded-full px-3.5 text-xs font-bold ${
+                loteScope === 'activo'
+                  ? 'bg-[#3B2314] text-[#FFFDF7] dark:bg-[#F2A81D] dark:text-[#3B2314]'
+                  : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+              }`}
+            >
+              {activeLote.numeroLote}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLoteScope('todos')}
+              className={`min-h-[36px] rounded-full px-3.5 text-xs font-bold ${
+                loteScope === 'todos'
+                  ? 'bg-[#3B2314] text-[#FFFDF7] dark:bg-[#F2A81D] dark:text-[#3B2314]'
+                  : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+              }`}
+            >
+              Toda la granja
+            </button>
+          </div>
         </div>
       </div>
 
@@ -759,11 +786,18 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-2 py-0.5 text-[11px] font-extrabold text-[#3B2314] tabular-nums-mono dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#F7BC46]">
-                      N° {vc.raw.numeroFactura || 'S/N'}
+                      {vc.raw.numeroPendiente || isPendienteNumero(vc.raw.numeroFactura)
+                        ? 'Pendiente de número'
+                        : `N° ${vc.raw.numeroFactura || 'S/N'}`}
                     </span>
                     <span className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
                       {formatDateCO(vc.raw.fecha)} · {vc.raw.clienteNombre}
                     </span>
+                    {vc.raw.valorPendiente && !vc.anulada && (
+                      <span className="rounded-full bg-[#FEF4DA] px-2 py-0.5 text-[10px] font-extrabold text-[#6B4200] dark:bg-[#473317] dark:text-[#FCE09A]">
+                        Pendiente de valor
+                      </span>
+                    )}
                     {vc.anulada && (
                       <span className="rounded-full bg-[#FCE8E6] px-2 py-0.5 text-[10px] font-extrabold text-[#C8372D] dark:bg-[#49201C] dark:text-[#FFDAD6]">
                         ANULADA
@@ -777,19 +811,23 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                   </p>
                 </button>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <div className="text-right">
                     <p
                       className={`font-bold tabular-nums-mono ${
                         vc.anulada ? 'line-through text-[#6B4A2E] dark:text-[#DFC5A6]' : ''
                       }`}
                     >
-                      {formatCOP(vc.anulada ? 0 : vc.raw.totalCobrarCOP)}
+                      {vc.raw.valorPendiente && !vc.anulada
+                        ? 'Por valorizar'
+                        : formatCOP(vc.anulada ? 0 : vc.raw.totalCobrarCOP)}
                     </p>
                     <p
                       className={`text-[11px] font-bold ${
                         vc.anulada
                           ? 'text-[#C8372D] dark:text-[#FF8A80]'
+                          : vc.raw.valorPendiente
+                          ? 'text-[#B87B0C] dark:text-[#F7BC46]'
                           : vc.pagada
                           ? 'text-[#3F6B23] dark:text-[#82B95C]'
                           : 'text-[#B87B0C] dark:text-[#F7BC46]'
@@ -797,11 +835,24 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                     >
                       {vc.anulada
                         ? 'Anulada'
+                        : vc.raw.valorPendiente
+                        ? 'Despacho operario'
                         : vc.pagada
                         ? 'Pagada'
                         : `Saldo: ${formatCOP(vc.saldoPorCobrarCOP)}`}
                     </p>
                   </div>
+
+                  {isAdmin && vc.raw.valorPendiente && !vc.anulada && onCompletarValorVenta && (
+                    <button
+                      type="button"
+                      onClick={() => onCompletarValorVenta(vc.raw)}
+                      className={`${FARM_UI.btnYolk} !min-h-[40px] !px-3 text-[11px]`}
+                    >
+                      <Pencil className="h-3.5 w-3.5" strokeWidth={2.25} />
+                      Completar valor
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -814,8 +865,20 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={Boolean(
+                      vc.raw.valorPendiente ||
+                        vc.raw.numeroPendiente ||
+                        isPendienteNumero(vc.raw.numeroFactura)
+                    )}
+                    title={
+                      vc.raw.valorPendiente ||
+                      vc.raw.numeroPendiente ||
+                      isPendienteNumero(vc.raw.numeroFactura)
+                        ? 'Disponible cuando tenga número y valor'
+                        : 'Compartir comprobante PNG'
+                    }
                     onClick={() => onShareFacturaPng(vc)}
-                    className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3 text-[11px]`}
+                    className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3 text-[11px] disabled:cursor-not-allowed disabled:opacity-45`}
                     aria-label="Compartir comprobante PNG"
                   >
                     <Share2 className="h-3.5 w-3.5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />

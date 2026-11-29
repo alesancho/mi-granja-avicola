@@ -436,6 +436,8 @@ export interface VentaHuevo extends SyncMeta {
   fechaLimitePago?: string | null; // YYYY-MM-DD opcional para ventas a crédito
   fechaCancelacion?: string | null; // YYYY-MM-DD fecha en que saldo llegó a 0
   estado?: EstadoFacturaVenta; // 'pagada_cerrada' | 'pendiente' | 'anulada'
+  valorPendiente?: boolean; // Venta registrada por Operario sin precios (completa Admin)
+  numeroPendiente?: boolean; // Venta offline sin serie que espera consecutivo al volver internet
   motivoAnulacion?: string | null;
   anuladaEn?: string | null;
   anuladaPor?: string | null;
@@ -452,6 +454,7 @@ export interface CobroAbono extends SyncMeta {
   loteId?: string;
   numeroRecibo?: string;
   serieDispositivo?: string;
+  numeroPendiente?: boolean;
   fecha: string; // YYYY-MM-DD
   montoCOP: number;
   formaPago: Exclude<FormaPagoVenta, 'credito'>;
@@ -498,6 +501,7 @@ export interface CierreDiaBodega extends SyncMeta {
   ingresadoCOP: number;
   porCobrarCOP: number;
   saldoFinalPorCalidad?: Partial<Record<TipoSalidaHuevo, number>>;
+  saldoConcentradoPorProducto?: Record<string, { bultos: number; kg: number }>;
   notas: string;
 }
 
@@ -981,4 +985,102 @@ export interface AppSettings {
   migradoRecogidasAlimentoV1?: boolean;
   categoriasGastoConfig?: CategoriaGastoConfig[];
   sugerenciasGastoOtro?: string[];
+  // Sincronización Firebase en tiempo real y seguridad local
+  facturarSinInternet?: boolean; // Si true, permite series por teléfono offline
+  pinLockEnabled?: boolean; // PIN de 4 dígitos como bloqueo local de pantalla
+  pinLockCode?: string; // 4 dígitos locales
+  cachedAuthEmail?: string | null;
+  cachedAuthUid?: string | null;
+  cachedAuthRole?: RolUsuario | null;
+  cachedAuthName?: string | null;
+  cloudHistoryLoaded?: boolean;
 }
+
+export interface FarmMember extends SyncMeta {
+  email: string; // minúsculas, igual a id en Firestore
+  nombre: string;
+  rol: RolUsuario;
+  uid: string | null;
+  activo: boolean;
+}
+
+export interface SyncOutboxItem {
+  id: string; // tableName::docId
+  tableName: SyncTableName | 'config' | 'members';
+  docId: string;
+  granjaId: string;
+  action: 'upsert' | 'delete';
+  queuedAt: string;
+  attempts: number;
+  lastError?: string | null;
+}
+
+export interface ResumenSemanaDoc extends SyncMeta {
+  loteId: string;
+  etapa: 'levante' | 'produccion';
+  semana: number;
+  huevosTotales: number;
+  consumoKg: number;
+  mortalidad: number;
+  seleccion: number;
+  avesFinalSemana: number;
+  pesoPromedioG: number | null;
+  pctPosturaPromedio: number;
+  diasRegistrados: number;
+  fechaInicio: string;
+  fechaFin: string;
+}
+
+export type CloudSyncStatus =
+  | 'connected'
+  | 'offline_pending'
+  | 'syncing'
+  | 'quota_exceeded'
+  | 'unauthenticated';
+
+export interface CloudSyncState {
+  status: CloudSyncStatus;
+  pendingCount: number;
+  quotaPausedUntil: string | null;
+  lastSyncedAt: string | null;
+  activeWindowDays: number;
+  fullHistoryLoaded: boolean;
+}
+
+export type QuotaAlertLevel = 'ok' | 'warning_70' | 'critical_90' | 'exceeded';
+
+export interface CloudUsageStats {
+  dateISO: string;
+  readsToday: number;
+  writesToday: number;
+  quotaExceededFlag: boolean;
+  lastUpdatedAt: string;
+}
+
+export interface CloudMigrationParity {
+  preEggs: number;
+  postEggs: number;
+  preBirds: number;
+  postBirds: number;
+  preConcKg: number;
+  postConcKg: number;
+  preSalesCount: number;
+  postSalesCount: number;
+  preSalesCOP: number;
+  postSalesCOP: number;
+  ok: boolean;
+}
+
+export interface CloudMigrationState {
+  inProgress: boolean;
+  completedAt: string | null;
+  pausedForQuotaUntilDate: string | null;
+  totalDocs: number;
+  uploadedDocs: number;
+  batchesDone: number;
+  totalBatches: number;
+  uploadedKeys: string[];
+  lastError: string | null;
+  parity: CloudMigrationParity | null;
+}
+

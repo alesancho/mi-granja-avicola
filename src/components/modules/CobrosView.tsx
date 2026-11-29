@@ -24,6 +24,7 @@ import {
   VentaHuevoCalculada,
   computeCarteraPorCliente,
   computeVentasEstado,
+  isPendienteNumero,
   validateNuevoAbono,
 } from '../../utils/calculations';
 import { formatCOP, formatDateCO, todayISO } from '../../utils/formatters';
@@ -538,8 +539,18 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="text-xs">
                                 <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                                  {formatDateCO(vp.raw.fecha)} · Factura N°{' '}
-                                  <span className="tabular-nums-mono">{vp.raw.numeroFactura || 'S/N'}</span> ·{' '}
+                                  {formatDateCO(vp.raw.fecha)} ·{' '}
+                                  {vp.raw.numeroPendiente || isPendienteNumero(vp.raw.numeroFactura) ? (
+                                    <span className="rounded-full bg-[#FEF4DA] px-2 py-0.5 text-[10px] font-extrabold text-[#6B4200] dark:bg-[#473317] dark:text-[#FCE09A]">
+                                      Pendiente de número
+                                    </span>
+                                  ) : (
+                                    <>
+                                      Factura N°{' '}
+                                      <span className="tabular-nums-mono">{vp.raw.numeroFactura || 'S/N'}</span>
+                                    </>
+                                  )}{' '}
+                                  ·{' '}
                                   <span className="tabular-nums-mono">
                                     Total {formatCOP(vp.raw.totalCobrarCOP)}
                                   </span>
@@ -573,14 +584,16 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
                                   <FileText className="h-3.5 w-3.5" strokeWidth={2.25} />
                                   Ver factura
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openAbonoForm(vp)}
-                                  className={`${FARM_UI.btnYolk} !min-h-[42px] !px-4 text-xs`}
-                                >
-                                  <Banknote className="h-4 w-4" strokeWidth={2.25} />
-                                  Registrar abono
-                                </button>
+                                {!vp.raw.valorPendiente && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openAbonoForm(vp)}
+                                    className={`${FARM_UI.btnYolk} !min-h-[42px] !px-4 text-xs`}
+                                  >
+                                    <Banknote className="h-4 w-4" strokeWidth={2.25} />
+                                    Registrar abono
+                                  </button>
+                                )}
                               </div>
                             </div>
 
@@ -589,41 +602,60 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
                                 <p className="text-[11px] font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
                                   Abonos registrados:
                                 </p>
-                                {vp.abonos.map((ab) => (
-                                  <div
-                                    key={ab.id}
-                                    className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
-                                  >
-                                    <span>
-                                      {ab.numeroRecibo ? `Recibo N° ${ab.numeroRecibo} · ` : ''}
-                                      {formatDateCO(ab.fecha)} · {ab.formaPago} ·{' '}
-                                      <strong className="tabular-nums-mono">
-                                        {formatCOP(ab.montoCOP)}
-                                      </strong>
-                                      {ab.notas ? ` (${ab.notas})` : ''}
-                                    </span>
-                                    <div className="flex items-center gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() => onShareAbonoPng(vp, ab)}
-                                        className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-2.5 text-[11px] font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#FFF4E2]"
-                                      >
-                                        <Share2 className="h-3 w-3" strokeWidth={2.25} />
-                                        Recibo PNG
-                                      </button>
-                                      {!vp.bloqueadaEdicion && (
+                                {vp.abonos.map((ab) => {
+                                  const abPendiente = Boolean(
+                                    ab.numeroPendiente || isPendienteNumero(ab.numeroRecibo)
+                                  );
+                                  return (
+                                    <div
+                                      key={ab.id}
+                                      className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                                    >
+                                      <span>
+                                        {abPendiente ? (
+                                          <span className="mr-1.5 rounded-full bg-[#FEF4DA] px-2 py-0.5 text-[10px] font-extrabold text-[#6B4200] dark:bg-[#473317] dark:text-[#FCE09A]">
+                                            Pendiente de número
+                                          </span>
+                                        ) : ab.numeroRecibo ? (
+                                          `Recibo N° ${ab.numeroRecibo} · `
+                                        ) : (
+                                          ''
+                                        )}
+                                        {formatDateCO(ab.fecha)} · {ab.formaPago} ·{' '}
+                                        <strong className="tabular-nums-mono">
+                                          {formatCOP(ab.montoCOP)}
+                                        </strong>
+                                        {ab.notas ? ` (${ab.notas})` : ''}
+                                      </span>
+                                      <div className="flex items-center gap-1">
                                         <button
                                           type="button"
-                                          onClick={() => setDeleteAbonoId(ab.id)}
-                                          className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358]"
-                                          aria-label="Eliminar abono"
+                                          disabled={abPendiente}
+                                          title={
+                                            abPendiente
+                                              ? 'Disponible al asignar número de recibo'
+                                              : 'Compartir recibo PNG'
+                                          }
+                                          onClick={() => onShareAbonoPng(vp, ab)}
+                                          className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-2.5 text-[11px] font-bold text-[#3B2314] disabled:cursor-not-allowed disabled:opacity-45 dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#FFF4E2]"
                                         >
-                                          <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                                          <Share2 className="h-3 w-3" strokeWidth={2.25} />
+                                          Recibo PNG
                                         </button>
-                                      )}
+                                        {!vp.bloqueadaEdicion && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setDeleteAbonoId(ab.id)}
+                                            className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358]"
+                                            aria-label="Eliminar abono"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                                          </button>
+                                        )}
+                                      </div>
                                     </div>
-                                  </div>
-                                ))}
+                                  );
+                                })}
                               </div>
                             )}
                           </div>

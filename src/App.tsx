@@ -3,14 +3,18 @@ import {
   BarChart3,
   CalendarDays,
   CheckCircle2,
+  Cloud,
+  CloudOff,
   Coins,
   Egg,
-  KeyRound,
+  Lock,
+  LogOut,
   Menu,
-  RefreshCw,
   RotateCcw,
-  X,
+  ShieldCheck,
+  UserCheck,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import { BodegaConcentradoView } from './components/modules/BodegaConcentradoView';
 import { BodegaHuevoView } from './components/modules/BodegaHuevoView';
 import { CierreDiaView } from './components/modules/CierreDiaView';
@@ -52,12 +56,33 @@ import {
   verifyAndMigrateBodegaConcentrado,
   verifyAndMigrateBodegaUnica,
 } from './db/dexieDb';
+import { FirebaseErrorBoundary, testConnection } from './firebase/firebaseApp';
 import {
   ExcelExportOptions,
   buildExcelWorkbook,
   parseExcelImport,
   workbookToBlob,
 } from './services/excelService';
+import {
+  addOrUpdateFarmMember,
+  assignFacturaNumberTransactional,
+  assignReciboNumberTransactional,
+  bootstrapFirstFarm,
+  flushOutboxNow,
+  getCloudUsageStats,
+  loadFullFarmHistoryFromCloud,
+  migrateAllLocalDataToCloud,
+  onCloudUsageUpdate,
+  queueCloudSyncMutation,
+  resolvePendingConsecutivosOnReconnect,
+  resolveUserFarmMembership,
+  signInWithGoogle,
+  signOutGoogle,
+  startRealtimeCloudSync,
+  stopRealtimeCloudSync,
+  subscribeFirebaseAuth,
+  syncResumenesSemanaForLote,
+} from './services/firebaseSync';
 import { countUnsyncedChanges } from './services/syncService';
 import { FARM_UI } from './theme/farmTheme';
 import {
@@ -69,6 +94,8 @@ import {
   CierreRecogidaLote,
   ClasificacionHuevoDiaria,
   ClienteHuevo,
+  CloudSyncState,
+  CloudUsageStats,
   CobroAbono,
   CostoLevanteSemana,
   CostoProduccionSemana,
@@ -76,6 +103,7 @@ import {
   DEFAULT_ALERTAS_CONFIG,
   DEFAULT_CATEGORIAS_GASTO,
   EggWeightConfig,
+  FarmMember,
   GastoGeneral,
   GastoRecurrente,
   GuiaGeneticaCustom,
@@ -94,6 +122,7 @@ import {
   RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
+  ResumenSemanaDoc,
   SalidaHuevo,
   SubVistaMas,
   SyncConflict,
@@ -105,6 +134,7 @@ import {
 } from './types/farm';
 import {
   CarteraClienteResumen,
+  SYNC_WINDOW_DAYS,
   VentaHuevoCalculada,
   computeBodegaEstado,
   computeBodegaParaManana,
@@ -122,6 +152,7 @@ import {
   getNextFechaRecurrente,
   getNextReciboNumber,
   isDiaRecogidaCerrado,
+  isPendienteNumero,
   resolveDeviceSeriesLetter,
   validateNuevoAbono,
   validateRecogidaVsAvesVivas,
@@ -149,7 +180,32 @@ interface UndoEntry {
   extraOps?: UndoExtraOp[];
 }
 
+const SHARED_CONFIG_KEYS: ReadonlySet<keyof AppSettings> = new Set([
+  'granjaNombre',
+  'diasAlertaCobro',
+  'horaRecordatorioCierre',
+  'diasAlertaVejezHuevo',
+  'metodoProyeccionManana',
+  'modoVistaBodega',
+  'inventarioConfig',
+  'costosParametros',
+  'facturacionConfig',
+  'alertasConfig',
+  'facturarSinInternet',
+  'categoriasGastoConfig',
+  'sugerenciasGastoOtro',
+  'metodoCosteoHuevo',
+]);
+
 export default function App() {
+  return (
+    <FirebaseErrorBoundary>
+      <AppContent />
+    </FirebaseErrorBoundary>
+  );
+}
+
+function AppContent() {
   const [ready, setReady] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(createDefaultSettings);
 
@@ -183,7 +239,36 @@ export default function App() {
   const [conflictos, setConflictos] = useState<SyncConflict[]>([]);
   const [linkedDevices, setLinkedDevices] = useState<LinkedDevice[]>([]);
   const [usuarios, setUsuarios] = useState<UserProfile[]>(DEFAULT_USERS);
+  const [farmMembers, setFarmMembers] = useState<FarmMember[]>([]);
+  const [resumenesSemana, setResumenesSemana] = useState<ResumenSemanaDoc[]>([]);
   const [unsyncedCount, setUnsyncedCount] = useState(0);
+
+  // Estado de autenticación Google, granja y sincronización en la nube
+  const [authStatus, setAuthStatus] = useState<
+    'loading' | 'signed_out' | 'no_farm_yet' | 'no_access' | 'member'
+  >('loading');
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authMember, setAuthMember] = useState<FarmMember | null>(null);
+  const [authReason, setAuthReason] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [farmBootstrapName, setFarmBootstrapName] = useState('Mi Granja Avícola');
+  const [cloudUsageStats, setCloudUsageStats] = useState<CloudUsageStats | null>(null);
+  const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>({
+    status:
+      typeof navigator !== 'undefined' && !navigator.onLine ? 'offline_pending' : 'unauthenticated',
+    pendingCount: 0,
+    quotaPausedUntil: null,
+    lastSyncedAt: null,
+    activeWindowDays: SYNC_WINDOW_DAYS,
+    fullHistoryLoaded: false,
+  });
+  const [loadingFullHistory, setLoadingFullHistory] = useState(false);
+
+  // Bloqueo local del teléfono con PIN de 4 dígitos
+  const [isPhoneLocked, setIsPhoneLocked] = useState(false);
+  const [pinLockInput, setPinLockInput] = useState('');
+  const [pinLockError, setPinLockError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTabPrincipal>('inicio');
   const [subVistaMas, setSubVistaMas] = useState<SubVistaMas>('menu');
@@ -202,13 +287,10 @@ export default function App() {
   const [showTutorial, setShowTutorial] = useState(false);
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [showNuevaVenta, setShowNuevaVenta] = useState(false);
+  const [editingVentaForPrecio, setEditingVentaForPrecio] = useState<VentaHuevo | null>(null);
   const [showOtraSalida, setShowOtraSalida] = useState(false);
   const [selectedFacturaId, setSelectedFacturaId] = useState<string | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<GeneratedReceiptPng | null>(null);
-  const [showPinModal, setShowPinModal] = useState(false);
-  const [pinTargetUserId, setPinTargetUserId] = useState<string>('');
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [undoEntry, setUndoEntry] = useState<UndoEntry | null>(null);
   const [eggDropState, setEggDropState] = useState<{ visible: boolean; message: string }>({
@@ -249,6 +331,9 @@ export default function App() {
       conflictRows,
       deviceRows,
       userRows,
+      memberRows,
+      resumenRows,
+      outboxCount,
     ] = await Promise.all([
       db.lotes.toArray(),
       db.manejosSanitarios.toArray(),
@@ -280,6 +365,9 @@ export default function App() {
       db.conflictos.toArray(),
       db.dispositivosVinculados.toArray(),
       db.usuarios.toArray(),
+      db.farmMembers.toArray(),
+      db.resumenesSemana.toArray(),
+      db.syncOutbox.count(),
     ]);
 
     const activeLotes = lotesRows.filter((l) => !l.eliminadoEn);
@@ -328,7 +416,15 @@ export default function App() {
     setConflictos(conflictRows);
     setLinkedDevices(deviceRows);
     setUsuarios(activeUsers);
-    setUnsyncedCount(await countUnsyncedChanges(nextCfg));
+    setFarmMembers(memberRows.filter((m) => !m.eliminadoEn));
+    setResumenesSemana(resumenRows.filter((r) => !r.eliminadoEn));
+    const localUnsynced = await countUnsyncedChanges(nextCfg);
+    setUnsyncedCount(Math.max(outboxCount, localUnsynced));
+    setCloudSyncState((prev) => ({
+      ...prev,
+      pendingCount: outboxCount,
+      fullHistoryLoaded: Boolean(nextCfg.cloudHistoryLoaded),
+    }));
   }, []);
 
   // Arranque inicial desde Dexie + almacenamiento persistente + precios base + migraciones Bodega Única, Concentrado y Registros separados
@@ -344,6 +440,10 @@ export default function App() {
       await ensureBasePreciosCalidad(cfg);
       if (!mounted) return;
       await reloadAllFromDexie(cfg);
+      if (cfg.pinLockEnabled && (cfg.pinLockCode || '').length === 4) {
+        setIsPhoneLocked(true);
+      }
+      setFarmBootstrapName(cfg.granjaNombre || 'Mi Granja Avícola');
       if (!cfg.tutorialVisto) {
         setShowTutorial(true);
       }
@@ -397,14 +497,237 @@ export default function App() {
       const next = { ...settings, ...partial };
       setSettings(next);
       await saveSettings(next);
+      const touchesSharedConfig = (Object.keys(partial) as (keyof AppSettings)[]).some((k) =>
+        SHARED_CONFIG_KEYS.has(k)
+      );
+      if (touchesSharedConfig) {
+        void queueCloudSyncMutation('config', 'main', next.granjaId, 'upsert');
+      }
     },
     [settings]
   );
 
-  const activeUser = useMemo(
-    () => usuarios.find((u) => u.id === settings.activeUserId) ?? usuarios[0] ?? DEFAULT_USERS[0],
-    [usuarios, settings.activeUserId]
+  // Autenticación Google + escucha en tiempo real de Cloud Firestore + cola offline
+  const activateFarmRealtimeSession = useCallback(
+    async (params: { farmId: string; farmName: string; member: FarmMember; user: User }) => {
+      const cur = await loadSettings();
+      const updatedCfg: AppSettings = {
+        ...cur,
+        granjaId: params.farmId,
+        granjaNombre: params.farmName || cur.granjaNombre,
+        cachedAuthEmail: params.member.email,
+        cachedAuthUid: params.user.uid,
+        cachedAuthRole: params.member.rol,
+        cachedAuthName: params.member.nombre,
+      };
+      await saveSettings(updatedCfg);
+      setSettings(updatedCfg);
+      setAuthMember(params.member);
+      setAuthReason(null);
+      setAuthStatus('member');
+      const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+      setCloudSyncState((prev) => ({
+        ...prev,
+        status: !online ? 'offline_pending' : prev.pendingCount > 0 ? 'syncing' : 'connected',
+        fullHistoryLoaded: Boolean(updatedCfg.cloudHistoryLoaded),
+      }));
+
+      startRealtimeCloudSync({
+        farmId: params.farmId,
+        rol: params.member.rol,
+        settings: updatedCfg,
+        callbacks: {
+          onDataMerged: async (noticeMsg) => {
+            await reloadAllFromDexie();
+            if (noticeMsg) {
+              setToastMsg(noticeMsg);
+              setUndoEntry(null);
+            }
+          },
+          onSettingsUpdated: async (nextCfg) => {
+            setSettings(nextCfg);
+            await reloadAllFromDexie(nextCfg);
+          },
+          onUsageChanged: (stats) => {
+            setCloudUsageStats(stats);
+          },
+          onSyncStatusChanged: ({ pendingCount, syncing, quotaPausedUntil, lastSyncedAt }) => {
+            const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+            setCloudSyncState((prev) => ({
+              ...prev,
+              status: quotaPausedUntil
+                ? 'quota_exceeded'
+                : syncing
+                ? 'syncing'
+                : !isOnline || pendingCount > 0
+                ? 'offline_pending'
+                : 'connected',
+              pendingCount,
+              quotaPausedUntil,
+              lastSyncedAt,
+            }));
+          },
+          onRemoteError: (msg) => {
+            if (msg) {
+              setToastMsg(msg);
+              setUndoEntry(null);
+            }
+          },
+        },
+      });
+
+      if (online) {
+        void flushOutboxNow();
+        void resolvePendingConsecutivosOnReconnect(
+          updatedCfg,
+          `${params.member.nombre} (${params.member.rol})`
+        ).then((resolved) => {
+          if (resolved > 0) {
+            void reloadAllFromDexie(updatedCfg);
+            setToastMsg(`${resolved} consecutivo(s) pendiente(s) asignado(s) al reconectar.`);
+            setUndoEntry(null);
+          }
+        });
+      }
+    },
+    [reloadAllFromDexie]
   );
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    void getCloudUsageStats().then((st) => {
+      if (active) setCloudUsageStats(st);
+    });
+    const unsubUsage = onCloudUsageUpdate((st) => {
+      if (active) setCloudUsageStats(st);
+    });
+
+    const unsubAuth = subscribeFirebaseAuth(async (user) => {
+      if (!active) return;
+      setFirebaseUser(user);
+      setAuthError(null);
+      if (!user) {
+        stopRealtimeCloudSync();
+        setAuthMember(null);
+        setAuthReason(null);
+        setAuthStatus('signed_out');
+        setCloudSyncState((prev) => ({ ...prev, status: 'unauthenticated' }));
+        return;
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        void testConnection();
+      }
+      try {
+        const res = await resolveUserFarmMembership(user);
+        if (!active) return;
+        if (res.status === 'signed_out') {
+          setAuthStatus('signed_out');
+        } else if (res.status === 'no_farm_yet') {
+          stopRealtimeCloudSync();
+          setAuthMember(null);
+          setAuthStatus('no_farm_yet');
+        } else if (res.status === 'no_access') {
+          stopRealtimeCloudSync();
+          setAuthMember(null);
+          setAuthReason(res.reason);
+          setAuthStatus('no_access');
+        } else {
+          await activateFarmRealtimeSession({
+            farmId: res.farmId,
+            farmName: res.farmName,
+            member: res.member,
+            user: res.user,
+          });
+        }
+      } catch (err) {
+        if (!active) return;
+        setAuthError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo verificar tu acceso a la granja. Intenta de nuevo.'
+        );
+        setAuthStatus('no_access');
+      }
+    });
+
+    const handleOnline = async () => {
+      const pending = await db.syncOutbox.count();
+      setCloudSyncState((prev) => ({
+        ...prev,
+        pendingCount: pending,
+        status: prev.quotaPausedUntil
+          ? 'quota_exceeded'
+          : pending > 0
+          ? 'syncing'
+          : 'connected',
+      }));
+      await flushOutboxNow();
+      const curCfg = await loadSettings();
+      if (curCfg.cachedAuthRole && curCfg.cachedAuthName) {
+        const resolved = await resolvePendingConsecutivosOnReconnect(
+          curCfg,
+          `${curCfg.cachedAuthName} (${curCfg.cachedAuthRole})`
+        );
+        if (resolved > 0) {
+          await reloadAllFromDexie(curCfg);
+          setToastMsg(`${resolved} factura(s) o recibo(s) recibieron número oficial al reconectar.`);
+          setUndoEntry(null);
+        }
+      }
+    };
+
+    const handleOffline = async () => {
+      const pending = await db.syncOutbox.count();
+      setCloudSyncState((prev) => ({
+        ...prev,
+        pendingCount: pending,
+        status: 'offline_pending',
+      }));
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      active = false;
+      unsubUsage();
+      unsubAuth();
+      stopRealtimeCloudSync();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [ready, activateFarmRealtimeSession, reloadAllFromDexie]);
+
+  const activeUser = useMemo<UserProfile>(() => {
+    if (authMember) {
+      return {
+        id: authMember.uid || authMember.email,
+        nombre: authMember.nombre,
+        rol: authMember.rol,
+        pin: settings.pinLockCode || '1234',
+      };
+    }
+    if (settings.cachedAuthRole && settings.cachedAuthName) {
+      return {
+        id: settings.cachedAuthUid || settings.cachedAuthEmail || 'cached-user',
+        nombre: settings.cachedAuthName,
+        rol: settings.cachedAuthRole,
+        pin: settings.pinLockCode || '1234',
+      };
+    }
+    return usuarios.find((u) => u.id === settings.activeUserId) ?? usuarios[0] ?? DEFAULT_USERS[0];
+  }, [
+    authMember,
+    settings.activeUserId,
+    settings.cachedAuthEmail,
+    settings.cachedAuthName,
+    settings.cachedAuthRole,
+    settings.cachedAuthUid,
+    settings.pinLockCode,
+    usuarios,
+  ]);
 
   const activeLote = useMemo(
     () => lotes.find((l) => l.id === settings.activeLoteId) ?? lotes[0] ?? null,
@@ -742,7 +1065,7 @@ export default function App() {
     return map;
   }, [lotes, registrosLevante]);
 
-  // Helpers genéricos de guardado con Undo y borrado lógico
+  // Helpers genéricos de guardado con Undo, borrado lógico y cola de sincronización nube
   const putSyncRecord = useCallback(
     async <T extends SyncMeta>(
       tabla: SyncTableName,
@@ -752,6 +1075,20 @@ export default function App() {
     ) => {
       const prev = (await db.table(tabla).get(rec.id)) as (SyncMeta & Record<string, unknown>) | undefined;
       await db.table(tabla).put(rec);
+      void queueCloudSyncMutation(tabla, rec.id, rec.granjaId || settings.granjaId, 'upsert');
+      if (
+        (tabla === 'registrosLevante' ||
+          tabla === 'registrosProduccion' ||
+          tabla === 'clasificacionesHuevo') &&
+        'loteId' in rec &&
+        typeof (rec as unknown as { loteId?: unknown }).loteId === 'string'
+      ) {
+        void syncResumenesSemanaForLote(
+          (rec as unknown as { loteId: string }).loteId,
+          settings,
+          `${activeUser.nombre} (${activeUser.rol})`
+        );
+      }
       await reloadAllFromDexie(settings);
       if (!silent && undoLabel) {
         showToast(undoLabel, {
@@ -762,7 +1099,7 @@ export default function App() {
         });
       }
     },
-    [reloadAllFromDexie, settings, showToast]
+    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast]
   );
 
   const softDeleteSyncRecord = useCallback(
@@ -778,6 +1115,7 @@ export default function App() {
         autor: `${activeUser.nombre} (${activeUser.rol})`,
       };
       await db.table(tabla).put(deleted);
+      void queueCloudSyncMutation(tabla, id, prev.granjaId || settings.granjaId, 'delete');
       await reloadAllFromDexie(settings);
       showToast(label, {
         tabla,
@@ -948,6 +1286,14 @@ export default function App() {
 
       if (toPut.length > 0) {
         await db.alertasProductivas.bulkPut(toPut);
+        for (const al of toPut) {
+          void queueCloudSyncMutation(
+            'alertasProductivas',
+            al.id,
+            curCfg.granjaId,
+            al.eliminadoEn ? 'delete' : 'upsert'
+          );
+        }
         await reloadAllFromDexie(curCfg);
       }
 
@@ -1081,6 +1427,15 @@ export default function App() {
       }
 
       await db.recogidasHuevo.bulkPut([recFinal, ...siblingUpdates]);
+      void queueCloudSyncMutation('recogidasHuevo', recFinal.id, settings.granjaId, 'upsert');
+      for (const sib of siblingUpdates) {
+        void queueCloudSyncMutation('recogidasHuevo', sib.id, settings.granjaId, 'upsert');
+      }
+      void syncResumenesSemanaForLote(
+        recFinal.loteId,
+        settings,
+        `${activeUser.nombre} (${activeUser.rol})`
+      );
       await reloadAllFromDexie(settings);
       showToast(
         prev ? 'Recogida actualizada.' : `Recogida guardada (${recFinal.cantidad} huevos).`,
@@ -1113,6 +1468,8 @@ export default function App() {
       };
     },
     [
+      activeUser.nombre,
+      activeUser.rol,
       alertasConfig,
       cierresRecogida,
       computeAvesVivasParaFecha,
@@ -1167,6 +1524,15 @@ export default function App() {
       }
 
       await db.recogidasHuevo.bulkPut([deleted, ...siblingUpdates]);
+      void queueCloudSyncMutation('recogidasHuevo', deleted.id, settings.granjaId, 'delete');
+      for (const sib of siblingUpdates) {
+        void queueCloudSyncMutation('recogidasHuevo', sib.id, settings.granjaId, 'upsert');
+      }
+      void syncResumenesSemanaForLote(
+        prev.loteId,
+        settings,
+        `${activeUser.nombre} (${activeUser.rol})`
+      );
       await reloadAllFromDexie(settings);
       showToast('Recogida eliminada.', {
         tabla: 'recogidasHuevo',
@@ -1220,6 +1586,9 @@ export default function App() {
         actualizadoEn: nextHlc(settings.dispositivoId),
       }));
       await db.recogidasHuevo.bulkPut(updated);
+      for (const u of updated) {
+        void queueCloudSyncMutation('recogidasHuevo', u.id, settings.granjaId, 'upsert');
+      }
       await reloadAllFromDexie(settings);
       showToast('Conteo confirmado con nota. Ya cuenta para promedios y alertas.');
       await syncAlertasProductivasForDates(loteId, [fecha]);
@@ -1249,6 +1618,12 @@ export default function App() {
         cerradoEn: nowISO,
       };
       await db.cierresRecogida.put(cierre);
+      void queueCloudSyncMutation('cierresRecogida', cierre.id, settings.granjaId, 'upsert');
+      void syncResumenesSemanaForLote(
+        loteId,
+        settings,
+        `${activeUser.nombre} (${activeUser.rol})`
+      );
       await reloadAllFromDexie(settings);
       await syncAlertasProductivasForDates(loteId, [fecha]);
       showToast('Recogidas del día terminadas. Postura definitiva evaluada.');
@@ -1265,14 +1640,23 @@ export default function App() {
 
   const handleSaveAlimentoDia = useCallback(
     async (rec: RegistroAlimentoDia) => {
+      const normalized: RegistroAlimentoDia = {
+        ...rec,
+        id: `${rec.loteId}_${rec.fecha}`,
+      };
       await putSyncRecord(
         'registrosAlimentoDia',
-        rec,
+        normalized,
         'Alimento y agua del día guardados.'
       );
-      await syncAlertasProductivasForDates(rec.loteId, [rec.fecha]);
+      void syncResumenesSemanaForLote(
+        normalized.loteId,
+        settings,
+        `${activeUser.nombre} (${activeUser.rol})`
+      );
+      await syncAlertasProductivasForDates(normalized.loteId, [normalized.fecha]);
     },
-    [putSyncRecord, syncAlertasProductivasForDates]
+    [activeUser.nombre, activeUser.rol, putSyncRecord, settings, syncAlertasProductivasForDates]
   );
 
   const handleToggleAlertaChecklist = useCallback(
@@ -1289,6 +1673,7 @@ export default function App() {
         actualizadoEn: nextHlc(settings.dispositivoId),
         dispositivoId: settings.dispositivoId,
       });
+      void queueCloudSyncMutation('alertasProductivas', alertaId, settings.granjaId, 'upsert');
       await reloadAllFromDexie(settings);
     },
     [reloadAllFromDexie, settings]
@@ -1314,6 +1699,7 @@ export default function App() {
         actualizadoEn: nextHlc(settings.dispositivoId),
         dispositivoId: settings.dispositivoId,
       });
+      void queueCloudSyncMutation('alertasProductivas', alertaId, settings.granjaId, 'upsert');
       await reloadAllFromDexie(settings);
       showToast('Alerta marcada como atendida. Seguimiento automático de 3 días activo.');
     },
@@ -1397,17 +1783,20 @@ export default function App() {
         return;
       }
 
-      const freshRecibo = getNextReciboNumber(
-        latestAbonos,
-        settings.facturacionConfig,
-        deviceSerieLetra
-      );
+      const freshRecibo = await assignReciboNumberTransactional({
+        settings,
+        autor: `${activeUser.nombre} (${activeUser.rol})`,
+        deviceSerieLetra,
+        localAbonos: latestAbonos,
+      });
       const abonoConRecibo: CobroAbono = {
         ...abono,
         numeroRecibo: freshRecibo.numeroRecibo,
         serieDispositivo: freshRecibo.serieDispositivo,
+        numeroPendiente: freshRecibo.numeroPendiente,
       };
       await db.cobrosAbono.put(abonoConRecibo);
+      void queueCloudSyncMutation('cobrosAbono', abonoConRecibo.id, settings.granjaId, 'upsert', true);
 
       const nuevoSaldo = Math.max(0, latestCalc.saldoPorCobrarCOP - abonoConRecibo.montoCOP);
       let closedVentaMsg = '';
@@ -1421,13 +1810,22 @@ export default function App() {
           dispositivoId: settings.dispositivoId,
           autor: `${activeUser.nombre} (${activeUser.rol})`,
         });
+        void queueCloudSyncMutation('ventasHuevo', latestVenta.id, settings.granjaId, 'upsert', true);
         closedVentaMsg = ' Factura pagada y cerrada automáticamente.';
       }
 
       await reloadAllFromDexie(settings);
-      showToast(`Abono N° ${abonoConRecibo.numeroRecibo} guardado.${closedVentaMsg}`);
+      showToast(
+        abonoConRecibo.numeroPendiente
+          ? `Abono guardado (${abonoConRecibo.numeroRecibo}). Se numerará al volver la conexión.${closedVentaMsg}`
+          : `Abono N° ${abonoConRecibo.numeroRecibo} guardado.${closedVentaMsg}`
+      );
 
-      if (activeUser.rol === 'Administrador') {
+      if (
+        activeUser.rol === 'Administrador' &&
+        !abonoConRecibo.numeroPendiente &&
+        !isPendienteNumero(abonoConRecibo.numeroRecibo)
+      ) {
         const updatedAllAbonos = [...latestAbonos, abonoConRecibo];
         const updatedVenta: VentaHuevo =
           nuevoSaldo === 0
@@ -1468,6 +1866,7 @@ export default function App() {
         dispositivoId: settings.dispositivoId,
         autor: `${activeUser.nombre} (${activeUser.rol})`,
       });
+      void queueCloudSyncMutation('cobrosAbono', abonoId, settings.granjaId, 'delete');
 
       const parentVenta = await db.ventasHuevo.get(prevAbono.ventaId);
       if (parentVenta && !parentVenta.eliminadoEn && parentVenta.estado === 'pagada_cerrada') {
@@ -1490,6 +1889,7 @@ export default function App() {
             dispositivoId: settings.dispositivoId,
             autor: `${activeUser.nombre} (${activeUser.rol})`,
           });
+          void queueCloudSyncMutation('ventasHuevo', parentVenta.id, settings.granjaId, 'upsert');
         }
       }
 
@@ -1522,6 +1922,7 @@ export default function App() {
         dispositivoId: settings.dispositivoId,
         autor: `${activeUser.nombre} (${activeUser.rol})`,
       });
+      void queueCloudSyncMutation('ventasHuevo', ventaId, settings.granjaId, 'upsert', true);
       await reloadAllFromDexie(settings);
       showToast(
         `Factura N° ${prev.numeroFactura || 'S/N'} anulada. Huevos devueltos a Bodega.`
@@ -1549,6 +1950,7 @@ export default function App() {
         dispositivoId: settings.dispositivoId,
         autor: `${activeUser.nombre} (${activeUser.rol})`,
       });
+      void queueCloudSyncMutation('ventasHuevo', ventaId, settings.granjaId, 'upsert', true);
       await reloadAllFromDexie(settings);
       showToast(`Factura N° ${prev.numeroFactura || 'S/N'} reabierta.`);
     },
@@ -1571,8 +1973,10 @@ export default function App() {
           ...op.prevRecord,
           actualizadoEn: nextHlc(settings.dispositivoId),
         });
+        void queueCloudSyncMutation(op.tabla, op.newRecordId, settings.granjaId, 'upsert');
       } else {
         await db.table(op.tabla).delete(op.newRecordId);
+        void queueCloudSyncMutation(op.tabla, op.newRecordId, settings.granjaId, 'delete');
       }
     }
     setUndoEntry(null);
@@ -1933,13 +2337,28 @@ export default function App() {
       observaciones: 'Importado desde Excel',
     }));
 
-    if (levToPut.length > 0) await db.registrosLevante.bulkPut(levToPut);
-    if (prodToPut.length > 0) await db.registrosProduccion.bulkPut(prodToPut);
+    if (levToPut.length > 0) {
+      await db.registrosLevante.bulkPut(levToPut);
+      for (const r of levToPut) {
+        void queueCloudSyncMutation('registrosLevante', r.id, settings.granjaId, 'upsert');
+      }
+    }
+    if (prodToPut.length > 0) {
+      await db.registrosProduccion.bulkPut(prodToPut);
+      for (const r of prodToPut) {
+        void queueCloudSyncMutation('registrosProduccion', r.id, settings.granjaId, 'upsert');
+      }
+    }
+    void syncResumenesSemanaForLote(
+      activeLote.id,
+      settings,
+      `${activeUser.nombre} (${activeUser.rol})`
+    );
     await reloadAllFromDexie(settings);
     return `Importados ${levToPut.length} días de levante y ${prodToPut.length} días de producción.`;
   };
 
-  // Unirse a otro código de granja (para emparejar teléfonos)
+  // Unirse a otro código de granja (respaldo manual / emparejamiento)
   const handleJoinFarmCode = async (newCode: string) => {
     const clean = newCode.trim().toUpperCase();
     const next: AppSettings = { ...settings, granjaId: clean, lastExportedSyncHlc: '' };
@@ -1948,26 +2367,38 @@ export default function App() {
     await reloadAllFromDexie(next);
   };
 
-  const openUserSwitchModal = () => {
-    const admin = usuarios.find((u) => u.rol === 'Administrador') ?? usuarios[0];
-    setPinTargetUserId(admin?.id ?? '');
-    setPinInput('');
-    setPinError(null);
-    setShowPinModal(true);
-  };
+  const handleLoadFullHistory = useCallback(async (): Promise<number> => {
+    if (!settings.granjaId) return 0;
+    setLoadingFullHistory(true);
+    try {
+      const loaded = await loadFullFarmHistoryFromCloud(
+        settings.granjaId,
+        activeUser.rol,
+        settings
+      );
+      const next = { ...settings, cloudHistoryLoaded: true };
+      setSettings(next);
+      await reloadAllFromDexie(next);
+      showToast(`Historial completo cargado (${loaded} registros históricos disponibles).`);
+      return loaded;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'No se pudo cargar el historial completo.');
+      return 0;
+    } finally {
+      setLoadingFullHistory(false);
+    }
+  }, [activeUser.rol, reloadAllFromDexie, settings, showToast]);
 
-  const handleConfirmPin = async (e: React.FormEvent) => {
+  const handleUnlockPinScreen = (e: React.FormEvent) => {
     e.preventDefault();
-    const target = usuarios.find((u) => u.id === pinTargetUserId);
-    if (!target) return;
-    if (target.pin !== pinInput) {
-      setPinError('PIN incorrecto. Verifica los 4 números (por defecto Admin: 1234, Operario: 0000).');
+    const expected = settings.pinLockCode || '1234';
+    if (pinLockInput !== expected) {
+      setPinLockError('PIN incorrecto. Verifica los 4 números de bloqueo del teléfono.');
       return;
     }
-    await handleUpdateSettings({ activeUserId: target.id });
-    setShowPinModal(false);
-    setPinInput('');
-    showToast(`Sesión cambiada a ${target.nombre} (${target.rol}).`);
+    setIsPhoneLocked(false);
+    setPinLockInput('');
+    setPinLockError(null);
   };
 
   const activeConflictsCount = conflictos.filter((c) => !c.resueltoEn).length;
@@ -2062,15 +2493,271 @@ export default function App() {
   };
 
   const openGastosEnDinero = () => {
+    if (activeUser.rol !== 'Administrador') {
+      showToast('Solo el Administrador puede consultar gastos de la granja.');
+      return;
+    }
     setMoneyInitialTab('gastos');
     setActiveTab('dinero');
   };
 
-  if (!ready) {
+  const handleCompletarValorVenta = (venta: VentaHuevo) => {
+    if (activeUser.rol !== 'Administrador') {
+      showToast('Solo el Administrador puede asignar precios y cobro.');
+      return;
+    }
+    setSelectedFacturaId(null);
+    setEditingVentaForPrecio(venta);
+    setShowNuevaVenta(true);
+  };
+
+  if (!ready || authStatus === 'loading') {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#FFF8EC] text-base font-bold text-[#6B4A2E] dark:bg-[#241710] dark:text-[#DFC5A6]">
         <HenProfileIllustration className="h-20 w-20" />
-        <span>Abriendo Granja Contable...</span>
+        <span>
+          {!ready ? 'Abriendo Granja Contable...' : 'Verificando tu sesión con Google...'}
+        </span>
+      </div>
+    );
+  }
+
+  if (authStatus === 'signed_out') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]">
+        <div className={`${FARM_UI.card} w-full max-w-md p-6 text-center shadow-xl sm:p-8`}>
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-[#F2A81D] p-2 shadow-sm">
+            <HenProfileIllustration className="h-16 w-16" />
+          </div>
+          <h1 className="mt-4 font-display text-2xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            Granja Contable
+          </h1>
+          <p className="mt-2 text-sm text-[#6B4A2E] dark:text-[#DFC5A6]">
+            Inicia sesión con tu cuenta de Google para sincronizar en tiempo real todos los teléfonos de tu granja.
+          </p>
+          {typeof navigator !== 'undefined' && !navigator.onLine && (
+            <div className="mt-4 rounded-2xl border border-[#F2A81D] bg-[#FFF8E4] p-3 text-xs font-semibold text-[#6B4A2E] dark:bg-[#3A2B18] dark:text-[#F7BC46]">
+              Sin conexión a internet en este momento. Necesitas conexión la primera vez para iniciar sesión con Google.
+            </div>
+          )}
+          {authError && (
+            <p className="mt-3 rounded-2xl border border-[#C8372D] bg-[#FDECEB] p-3 text-xs font-bold text-[#C8372D] dark:bg-[#42201D] dark:text-[#FF8A80]">
+              {authError}
+            </p>
+          )}
+          <button
+            type="button"
+            disabled={signingIn}
+            onClick={async () => {
+              setSigningIn(true);
+              setAuthError(null);
+              try {
+                await signInWithGoogle();
+              } catch (err) {
+                setAuthError(
+                  err instanceof Error ? err.message : 'No se pudo completar el inicio de sesión con Google.'
+                );
+              } finally {
+                setSigningIn(false);
+              }
+            }}
+            className={`${FARM_UI.btnPrimary} mt-5 w-full`}
+          >
+            <UserCheck className="h-5 w-5" strokeWidth={2.25} />
+            {signingIn ? 'Abriendo Google...' : 'Continuar con Google'}
+          </button>
+          <p className="mt-4 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+            Tu sesión queda guardada en este teléfono para trabajar incluso sin señal.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (authStatus === 'no_farm_yet' && firebaseUser) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setSigningIn(true);
+            setAuthError(null);
+            try {
+              const boot = await bootstrapFirstFarm({
+                user: firebaseUser,
+                farmName: farmBootstrapName.trim() || 'Mi Granja Avícola',
+                settings,
+              });
+              await activateFarmRealtimeSession({
+                farmId: boot.farmId,
+                farmName: boot.nextSettings.granjaNombre,
+                member: boot.member,
+                user: firebaseUser,
+              });
+              showToast('¡Granja creada y lista para sincronizar en la nube!');
+            } catch (err) {
+              setAuthError(err instanceof Error ? err.message : 'No se pudo crear la granja.');
+            } finally {
+              setSigningIn(false);
+            }
+          }}
+          className={`${FARM_UI.card} w-full max-w-md p-6 shadow-xl sm:p-8`}
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#F2A81D] p-1.5">
+              <HenProfileIllustration className="h-11 w-11" />
+            </div>
+            <div>
+              <h1 className="font-display text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                Crear primera granja
+              </h1>
+              <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+                {firebaseUser.email} · Quedarás como Administrador
+              </p>
+            </div>
+          </div>
+
+          <label className="mt-5 block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+            Nombre de tu granja
+            <input
+              type="text"
+              required
+              value={farmBootstrapName}
+              onChange={(e) => setFarmBootstrapName(e.target.value)}
+              placeholder="Ej: Granja San José"
+              className={`${FARM_UI.input} mt-1.5`}
+            />
+          </label>
+
+          {authError && (
+            <p className="mt-3 rounded-2xl border border-[#C8372D] bg-[#FDECEB] p-3 text-xs font-bold text-[#C8372D] dark:bg-[#42201D] dark:text-[#FF8A80]">
+              {authError}
+            </p>
+          )}
+
+          <button type="submit" disabled={signingIn} className={`${FARM_UI.btnPrimary} mt-5 w-full`}>
+            <ShieldCheck className="h-5 w-5" strokeWidth={2.25} />
+            {signingIn ? 'Creando granja...' : 'Crear granja como Administrador'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void signOutGoogle()}
+            className={`${FARM_UI.btnSecondary} mt-3 w-full`}
+          >
+            <LogOut className="h-4 w-4" strokeWidth={2.25} />
+            Usar otra cuenta de Google
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  if (authStatus === 'no_access') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]">
+        <div className={`${FARM_UI.card} w-full max-w-md p-6 text-center shadow-xl sm:p-8`}>
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#FDECEB] text-[#C8372D] dark:bg-[#42201D] dark:text-[#FF8A80]">
+            <Lock className="h-8 w-8" strokeWidth={2.25} />
+          </div>
+          <h1 className="mt-4 font-display text-xl font-extrabold text-[#C8372D] dark:text-[#FF8A80]">
+            {authReason || 'No tienes acceso a esta granja'}
+          </h1>
+          <p className="mt-2 text-sm text-[#6B4A2E] dark:text-[#DFC5A6]">
+            Sesión actual: <strong className="text-[#3B2314] dark:text-[#FFF4E2]">{firebaseUser?.email}</strong>
+          </p>
+          <p className="mt-2 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+            Pídele al Administrador de la granja que agregue este correo de Google en{' '}
+            <strong>Más &gt; Personas</strong> con tu rol correspondiente.
+          </p>
+          {authError && (
+            <p className="mt-3 rounded-2xl border border-[#C8372D] bg-[#FDECEB] p-3 text-xs font-bold text-[#C8372D]">
+              {authError}
+            </p>
+          )}
+          <div className="mt-5 flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={async () => {
+                if (!firebaseUser) return;
+                setAuthStatus('loading');
+                const res = await resolveUserFarmMembership(firebaseUser);
+                if (res.status === 'member') {
+                  await activateFarmRealtimeSession({
+                    farmId: res.farmId,
+                    farmName: res.farmName,
+                    member: res.member,
+                    user: res.user,
+                  });
+                } else {
+                  setAuthReason(res.status === 'no_access' ? res.reason : 'No tienes acceso a esta granja');
+                  setAuthStatus(res.status === 'signed_out' ? 'signed_out' : 'no_access');
+                }
+              }}
+              className={`${FARM_UI.btnPrimary} w-full`}
+            >
+              Volver a verificar acceso
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOutGoogle()}
+              className={`${FARM_UI.btnSecondary} w-full`}
+            >
+              <LogOut className="h-4 w-4" strokeWidth={2.25} />
+              Cerrar sesión de Google
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isPhoneLocked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]">
+        <form
+          onSubmit={handleUnlockPinScreen}
+          className={`${FARM_UI.card} w-full max-w-sm p-6 text-center shadow-xl`}
+        >
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#F2A81D] text-[#3B2314]">
+            <Lock className="h-8 w-8" strokeWidth={2.25} />
+          </div>
+          <h1 className="mt-4 font-display text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            Teléfono bloqueado
+          </h1>
+          <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+            {activeUser.nombre} ({activeUser.rol}) · Escribe tu PIN local de 4 números.
+          </p>
+          <input
+            type="password"
+            inputMode="numeric"
+            maxLength={4}
+            value={pinLockInput}
+            onChange={(e) => {
+              setPinLockInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+              setPinLockError(null);
+            }}
+            placeholder="••••"
+            autoFocus
+            className={`${FARM_UI.input} mt-4 min-h-[54px] text-center text-2xl font-extrabold tracking-[0.5em] tabular-nums-mono`}
+          />
+          {pinLockError && (
+            <p className="mt-2 text-xs font-bold text-[#C8372D] dark:text-[#E66358]">{pinLockError}</p>
+          )}
+          <button type="submit" className={`${FARM_UI.btnPrimary} mt-5 w-full`}>
+            Desbloquear
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsPhoneLocked(false);
+              void signOutGoogle();
+            }}
+            className="mt-3 text-xs font-semibold text-[#6B4A2E] underline dark:text-[#DFC5A6]"
+          >
+            Cerrar sesión de Google
+          </button>
+        </form>
       </div>
     );
   }
@@ -2109,12 +2796,28 @@ export default function App() {
           ventasHuevo={ventasHuevo}
           deviceSerieLetra={deviceSerieLetra}
           onUpdateSettings={handleUpdateSettings}
-          onOpenUserSwitch={openUserSwitchModal}
-          onAddUser={async (nombre, rol, pin) => {
-            const nuevo: UserProfile = { id: generateUUID(), nombre, rol, pin };
-            await db.usuarios.put(nuevo);
+          farmMembers={farmMembers}
+          authEmail={firebaseUser?.email ?? settings.cachedAuthEmail ?? null}
+          cloudUsageStats={cloudUsageStats}
+          cloudSyncState={cloudSyncState}
+          onSignOutGoogle={signOutGoogle}
+          onSaveFarmMember={async ({ email, nombre, rol, activo }) => {
+            await addOrUpdateFarmMember({
+              farmId: settings.granjaId,
+              email,
+              nombre,
+              rol,
+              activo,
+              dispositivoId: settings.dispositivoId,
+              autor: `${activeUser.nombre} (${activeUser.rol})`,
+            });
             await reloadAllFromDexie(settings);
-            showToast(`Usuario ${nombre} creado.`);
+            showToast(`Acceso actualizado para ${email} (${rol}).`);
+          }}
+          onLockPhoneNow={() => {
+            setPinLockInput('');
+            setPinLockError(null);
+            setIsPhoneLocked(true);
           }}
           onOpenExcelModal={() => setShowExcelModal(true)}
           onExportBackup={handleExportJSON}
@@ -2170,6 +2873,9 @@ export default function App() {
               cierresDia={cierresDia}
               pedidosHuevo={pedidosHuevo}
               guiasCustom={guiasCustom}
+              productosConcentrado={productosConcentrado}
+              movimientosConcentrado={movimientosConcentrado}
+              registrosAlimentoDia={registrosAlimentoDia}
               huevosPorPanal={huevosPorPanal}
               diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
               metodoProyeccionManana={settings.metodoProyeccionManana}
@@ -2181,7 +2887,6 @@ export default function App() {
                 );
                 triggerEggDrop('¡Cierre del día confirmado!');
               }}
-              onOpenUserSwitch={openUserSwitchModal}
               onGoToRegister={() => goToTab('registrar')}
               onGoToBodega={() => setSubVistaMas('bodega')}
             />
@@ -2319,6 +3024,7 @@ export default function App() {
               guiasCustom={guiasCustom}
               onSaveGuiasBulk={async (rows) => {
                 await db.guiasGeneticas.bulkPut(rows);
+                void queueCloudSyncMutation('guiasGeneticas', 'all', settings.granjaId, 'upsert');
                 await reloadAllFromDexie(settings);
                 showToast('Guía genética actualizada.');
               }}
@@ -2348,6 +3054,21 @@ export default function App() {
                 setMoneyInitialTab('ventas');
                 setActiveTab('dinero');
               }}
+              cloudSyncState={cloudSyncState}
+              cloudUsageStats={cloudUsageStats}
+              cloudHistoryLoaded={Boolean(settings.cloudHistoryLoaded)}
+              onFlushCloudNow={async () => {
+                await flushOutboxNow();
+                await reloadAllFromDexie(settings);
+                showToast('Sincronización en la nube ejecutada.');
+              }}
+              onLoadFullHistory={handleLoadFullHistory}
+              onRunCloudMigration={() =>
+                migrateAllLocalDataToCloud({
+                  settings,
+                  rol: activeUser.rol,
+                })
+              }
             />
           )}
         </MoreHubView>
@@ -2438,6 +3159,9 @@ export default function App() {
           onOpenGastos={openGastosEnDinero}
           onGoToTab={goToTab}
           onDownloadExcel={() => setShowExcelModal(true)}
+          cloudHistoryLoaded={Boolean(settings.cloudHistoryLoaded)}
+          loadingFullHistory={loadingFullHistory}
+          onLoadFullHistory={handleLoadFullHistory}
         />
       );
     }
@@ -2524,6 +3248,10 @@ export default function App() {
           saldoHuevoGranja={bodegaEstado.totalSaldoActualHuevos}
           huevosPorPanal={huevosPorPanal}
           asignacionesPorVentaId={bodegaEstado.asignacionesPorVentaId}
+          resumenesSemana={resumenesSemana}
+          cloudHistoryLoaded={Boolean(settings.cloudHistoryLoaded)}
+          loadingFullHistory={loadingFullHistory}
+          onLoadFullHistory={handleLoadFullHistory}
           onDownloadExcel={() => setShowExcelModal(true)}
           onDeleteLevante={(id) =>
             softDeleteSyncRecord('registrosLevante', id, 'Registro de levante eliminado.')
@@ -2611,6 +3339,9 @@ export default function App() {
         onSavePreciosBulk={async (recs) => {
           if (recs.length === 0) return;
           await db.preciosCalidad.bulkPut(recs);
+          for (const r of recs) {
+            void queueCloudSyncMutation('preciosCalidad', r.id, settings.granjaId, 'upsert');
+          }
           await reloadAllFromDexie(settings);
           showToast(
             recs.length === 1
@@ -2669,7 +3400,7 @@ export default function App() {
         onOpenNuevaVenta={() => setShowNuevaVenta(true)}
         onOpenOtraSalida={() => setShowOtraSalida(true)}
         onDownloadExcel={() => setShowExcelModal(true)}
-        onOpenUserSwitch={openUserSwitchModal}
+        onCompletarValorVenta={handleCompletarValorVenta}
       />
     );
   };
@@ -2728,14 +3459,18 @@ export default function App() {
         <div className="border-t border-[#DCC3A1] p-4 text-xs dark:border-[#5C402D]">
           <button
             type="button"
-            onClick={openUserSwitchModal}
+            onClick={() => goToTab('mas', 'usuarios')}
             className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] px-3.5 py-2 text-left dark:border-[#5C402D] dark:bg-[#241710]"
           >
-            <div>
-              <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">{activeUser.nombre}</p>
-              <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">{activeUser.rol}</p>
+            <div className="min-w-0">
+              <p className="truncate font-bold text-[#3B2314] dark:text-[#FFF4E2]">{activeUser.nombre}</p>
+              <p className="truncate text-[#6B4A2E] dark:text-[#DFC5A6]">{activeUser.rol} · Google</p>
             </div>
-            <KeyRound className="h-4 w-4 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+            {settings.pinLockEnabled ? (
+              <Lock className="h-4 w-4 shrink-0 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+            ) : (
+              <UserCheck className="h-4 w-4 shrink-0 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+            )}
           </button>
         </div>
       </aside>
@@ -2777,25 +3512,64 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => goToTab('mas', 'sincronizar')}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-3 text-[11px] font-semibold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
-                title="Estado local y sincronización entre teléfonos"
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3 text-[11px] font-bold ${
+                  cloudSyncState.status === 'quota_exceeded'
+                    ? 'border-[#C8372D] bg-[#FDECEB] text-[#C8372D] dark:bg-[#42201D] dark:text-[#FF8A80]'
+                    : cloudSyncState.status === 'offline_pending'
+                    ? 'border-[#F2A81D] bg-[#FFF8E4] text-[#7A5100] dark:bg-[#3A2B18] dark:text-[#F7BC46]'
+                    : cloudSyncState.status === 'syncing'
+                    ? 'border-[#3B82F6] bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E293B] dark:text-[#93C5FD]'
+                    : 'border-[#DCC3A1] bg-[#E8F3E1] text-[#2F5219] dark:border-[#496A36] dark:bg-[#24371A] dark:text-[#A8D688]'
+                }`}
+                title="Estado de sincronización en tiempo real"
               >
-                <RefreshCw className="h-3.5 w-3.5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
-                <span className="hidden sm:inline">En teléfono ·</span>
-                <span className="font-bold tabular-nums-mono">
-                  {unsyncedCount} sin compartir
+                {cloudSyncState.status === 'offline_pending' ? (
+                  <CloudOff className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} />
+                )}
+                <span>
+                  {cloudSyncState.status === 'quota_exceeded'
+                    ? 'Límite hoy · Local'
+                    : cloudSyncState.status === 'syncing'
+                    ? 'Enviando...'
+                    : cloudSyncState.status === 'offline_pending'
+                    ? cloudSyncState.pendingCount > 0
+                      ? `Sin conexión: ${cloudSyncState.pendingCount} por enviar`
+                      : 'Sin conexión'
+                    : 'Conectado'}
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={openUserSwitchModal}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-xs font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
-                title="Cambiar usuario con PIN"
-              >
-                <KeyRound className="h-3.5 w-3.5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
-                <span className="max-w-[74px] truncate">{activeUser.rol === 'Administrador' ? 'Admin' : 'Operario'}</span>
-              </button>
+              {settings.pinLockEnabled ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinLockInput('');
+                    setPinLockError(null);
+                    setIsPhoneLocked(true);
+                  }}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-xs font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
+                  title="Bloquear pantalla con PIN"
+                >
+                  <Lock className="h-3.5 w-3.5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                  <span className="max-w-[74px] truncate">
+                    {activeUser.rol === 'Administrador' ? 'Admin' : 'Operario'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => goToTab('mas', 'usuarios')}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-xs font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
+                  title="Personas y sesión de Google"
+                >
+                  <UserCheck className="h-3.5 w-3.5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                  <span className="max-w-[74px] truncate">
+                    {activeUser.rol === 'Administrador' ? 'Admin' : 'Operario'}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -2890,68 +3664,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal cambio de usuario con PIN de 4 dígitos */}
-      {showPinModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <form
-            onSubmit={handleConfirmPin}
-            className={`${FARM_UI.card} w-full max-w-sm p-6 shadow-xl`}
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-                Cambiar de usuario
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowPinModal(false)}
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#6B4A2E] hover:bg-[#F7EBD5] dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]"
-              >
-                <X className="h-5 w-5" strokeWidth={2.25} />
-              </button>
-            </div>
-            <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-              Selecciona tu perfil y escribe tu PIN de 4 números. (Inicial: Admin 1234 · Operario 0000)
-            </p>
 
-            <div className="mt-4 space-y-3">
-              <select
-                value={pinTargetUserId}
-                onChange={(e) => {
-                  setPinTargetUserId(e.target.value);
-                  setPinError(null);
-                }}
-                className={`${FARM_UI.input} font-bold`}
-              >
-                {usuarios.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.nombre} ({u.rol})
-                  </option>
-                ))}
-              </select>
-
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={4}
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                placeholder="PIN de 4 dígitos"
-                autoFocus
-                className={`${FARM_UI.input} min-h-[54px] text-center text-2xl font-extrabold tracking-[0.5em] tabular-nums-mono`}
-              />
-              {pinError && <p className="text-xs font-bold text-[#C8372D] dark:text-[#E66358]">{pinError}</p>}
-            </div>
-
-            <button type="submit" className={`${FARM_UI.btnPrimary} mt-5 w-full`}>
-              Entrar
-            </button>
-          </form>
-        </div>
-      )}
 
       <TutorialModal
         open={showTutorial}
@@ -2985,27 +3698,47 @@ export default function App() {
           huevosPorPanal={huevosPorPanal}
           nextNumeroFacturaPreview={nextFacturaPreview.numeroFactura}
           serieDispositivo={deviceSerieLetra}
-          onClose={() => setShowNuevaVenta(false)}
+          facturarSinInternet={Boolean(settings.facturarSinInternet)}
+          editingVenta={editingVentaForPrecio}
+          onClose={() => {
+            setShowNuevaVenta(false);
+            setEditingVentaForPrecio(null);
+          }}
           onSaveCliente={(cli) =>
             putSyncRecord('clientesHuevo', cli, `Cliente ${cli.nombre} guardado.`)
           }
           onSaveVenta={async (venta, preciosNuevos = [], clienteActualizado = null) => {
-            const latestVentas = await db.ventasHuevo.toArray();
-            const freshNum = getNextFacturaNumber(
-              latestVentas,
-              settings.facturacionConfig,
-              deviceSerieLetra
+            const isEditingExisting = Boolean(
+              editingVentaForPrecio && venta.id === editingVentaForPrecio.id
             );
-            const ventaConFolio: VentaHuevo = {
-              ...venta,
-              numeroFactura: freshNum.numeroFactura,
-              serieDispositivo: freshNum.serieDispositivo,
-            };
+            let ventaConFolio: VentaHuevo = venta;
+            if (!isEditingExisting) {
+              const latestVentas = await db.ventasHuevo.toArray();
+              const freshNum = await assignFacturaNumberTransactional({
+                settings,
+                autor: `${activeUser.nombre} (${activeUser.rol})`,
+                deviceSerieLetra,
+                localVentas: latestVentas,
+              });
+              ventaConFolio = {
+                ...venta,
+                numeroFactura: freshNum.numeroFactura,
+                serieDispositivo: freshNum.serieDispositivo,
+                numeroPendiente: freshNum.numeroPendiente,
+              };
+            }
             const prevVenta = (await db.ventasHuevo.get(ventaConFolio.id)) as
               | (SyncMeta & Record<string, unknown>)
               | undefined;
             const extraOps: UndoExtraOp[] = [];
             await db.ventasHuevo.put(ventaConFolio);
+            void queueCloudSyncMutation(
+              'ventasHuevo',
+              ventaConFolio.id,
+              settings.granjaId,
+              'upsert',
+              true
+            );
             if (preciosNuevos.length > 0) {
               for (const p of preciosNuevos) {
                 const prevP = (await db.preciosCalidad.get(p.id)) as
@@ -3016,6 +3749,7 @@ export default function App() {
                   prevRecord: prevP ?? null,
                   newRecordId: p.id,
                 });
+                void queueCloudSyncMutation('preciosCalidad', p.id, settings.granjaId, 'upsert');
               }
               await db.preciosCalidad.bulkPut(preciosNuevos);
             }
@@ -3029,18 +3763,27 @@ export default function App() {
                 newRecordId: clienteActualizado.id,
               });
               await db.clientesHuevo.put(clienteActualizado);
+              void queueCloudSyncMutation(
+                'clientesHuevo',
+                clienteActualizado.id,
+                settings.granjaId,
+                'upsert'
+              );
             }
+            setEditingVentaForPrecio(null);
             await reloadAllFromDexie(settings);
-            let toastMessage = `Venta N° ${ventaConFolio.numeroFactura} registrada.`;
+            let toastMessage = isEditingExisting
+              ? `Valores completados en despacho N° ${ventaConFolio.numeroFactura}.`
+              : ventaConFolio.numeroPendiente
+              ? `Despacho guardado (${ventaConFolio.numeroFactura}). Se numerará al reconectar.`
+              : `Venta N° ${ventaConFolio.numeroFactura} registrada.`;
             if (preciosNuevos.length === 1) {
               const p = preciosNuevos[0];
-              toastMessage = `Venta N° ${ventaConFolio.numeroFactura} · Precio de ${getCalidadLabel(
+              toastMessage = `${toastMessage} · Precio de ${getCalidadLabel(
                 p.calidad
               )} actualizado a ${formatCOP(p.precioPorHuevoCOP)}`;
             } else if (preciosNuevos.length > 1) {
-              toastMessage = `Venta N° ${ventaConFolio.numeroFactura} · Precios actualizados: ${preciosNuevos
-                .map((p) => `${getCalidadLabel(p.calidad)} ${formatCOP(p.precioPorHuevoCOP)}`)
-                .join(' · ')}`;
+              toastMessage = `${toastMessage} · Precios actualizados.`;
             }
             showToast(toastMessage, {
               tabla: 'ventasHuevo',
@@ -3049,9 +3792,18 @@ export default function App() {
               label: toastMessage,
               extraOps,
             });
-            triggerEggDrop(`¡Venta N° ${ventaConFolio.numeroFactura} registrada!`);
+            triggerEggDrop(
+              ventaConFolio.valorPendiente
+                ? '¡Despacho de bodega registrado!'
+                : `¡Venta N° ${ventaConFolio.numeroFactura} registrada!`
+            );
 
-            if (activeUser.rol === 'Administrador') {
+            if (
+              activeUser.rol === 'Administrador' &&
+              !ventaConFolio.valorPendiente &&
+              !ventaConFolio.numeroPendiente &&
+              !isPendienteNumero(ventaConFolio.numeroFactura)
+            ) {
               const savedCalc = computeVentasEstado(
                 [ventaConFolio],
                 [],
@@ -3155,6 +3907,7 @@ export default function App() {
               | undefined;
             const extraOps: UndoExtraOp[] = [];
             await db.gastosGenerales.put(gasto);
+            void queueCloudSyncMutation('gastosGenerales', gasto.id, settings.granjaId, 'upsert');
 
             if (recurrente) {
               const prevRec = (await db.gastosRecurrentes.get(recurrente.id)) as
@@ -3166,6 +3919,12 @@ export default function App() {
                 newRecordId: recurrente.id,
               });
               await db.gastosRecurrentes.put(recurrente);
+              void queueCloudSyncMutation(
+                'gastosRecurrentes',
+                recurrente.id,
+                settings.granjaId,
+                'upsert'
+              );
             } else if (gasto.recurrenteOrigenId) {
               const origRec = await db.gastosRecurrentes.get(gasto.recurrenteOrigenId);
               if (origRec) {
@@ -3186,6 +3945,12 @@ export default function App() {
                   dispositivoId: settings.dispositivoId,
                   autor: `${activeUser.nombre} (${activeUser.rol})`,
                 });
+                void queueCloudSyncMutation(
+                  'gastosRecurrentes',
+                  origRec.id,
+                  settings.granjaId,
+                  'upsert'
+                );
               }
             }
 
@@ -3229,6 +3994,7 @@ export default function App() {
           onShareAbonoPng={openAbonoPng}
           onAnularFactura={handleAnularFactura}
           onReabrirFactura={handleReabrirFactura}
+          onCompletarValorVenta={handleCompletarValorVenta}
         />
       )}
 

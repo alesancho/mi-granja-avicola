@@ -241,16 +241,16 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
             <PackagePlus className="h-4 w-4" strokeWidth={2.25} />
             Nueva entrada de concentrado
           </button>
-          <button
-            type="button"
-            onClick={() => onOpenMovModal('otra_salida')}
-            className={FARM_UI.btnSecondary}
-          >
-            <Truck className="h-4 w-4" strokeWidth={2.25} />
-            Otra salida
-          </button>
           {isAdmin && (
             <>
+              <button
+                type="button"
+                onClick={() => onOpenMovModal('otra_salida')}
+                className={FARM_UI.btnSecondary}
+              >
+                <Truck className="h-4 w-4" strokeWidth={2.25} />
+                Otra salida
+              </button>
               <button
                 type="button"
                 onClick={() => onOpenMovModal('ajuste')}

@@ -637,7 +637,7 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
           {/* Foto del recibo / comprobante (comprimida offline) */}
           <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3.5 dark:border-[#5C402D] dark:bg-[#241710]">
             <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
-              Foto del recibo / factura (opcional, guardada sin internet)
+              Foto del recibo / factura (opcional · Solo en este teléfono, no se sube a la nube)
             </label>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <label className={`${FARM_UI.btnSecondary} !min-h-[42px] cursor-pointer !px-3.5 text-xs`}>

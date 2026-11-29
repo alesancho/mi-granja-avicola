@@ -3,16 +3,24 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Cloud,
+  CloudOff,
   Copy,
   Download,
+  History,
   QrCode,
   Radio,
+  RefreshCw,
   Share2,
   Smartphone,
   Upload,
+  UploadCloud,
 } from 'lucide-react';
 import {
   AppSettings,
+  CloudMigrationState,
+  CloudSyncState,
+  CloudUsageStats,
   LinkedDevice,
   SyncConflict,
   SyncPackagePayload,
@@ -26,8 +34,9 @@ import {
   SYNC_TABLES,
   SyncApplySummary,
 } from '../../services/syncService';
+import { getSavedMigrationState } from '../../services/firebaseSync';
 import { db } from '../../db/dexieDb';
-import { formatDateTimeCO } from '../../utils/formatters';
+import { formatCOP, formatDateTimeCO, formatInteger, formatNumber } from '../../utils/formatters';
 import { nextHlc } from '../../utils/hlc';
 import { FARM_UI } from '../../theme/farmTheme';
 import { HenNestIllustration } from '../ui/FarmIllustrations';
@@ -47,6 +56,12 @@ interface SyncViewProps {
   onOpenBodega?: () => void;
   onOpenConcentrado?: () => void;
   onOpenDinero?: () => void;
+  cloudSyncState?: CloudSyncState;
+  cloudUsageStats?: CloudUsageStats | null;
+  cloudHistoryLoaded?: boolean;
+  onFlushCloudNow?: () => Promise<void>;
+  onLoadFullHistory?: () => Promise<number>;
+  onRunCloudMigration?: () => Promise<CloudMigrationState>;
 }
 
 const FIELD_LABELS_ES: Record<string, string> = {
@@ -109,6 +124,11 @@ export const SyncView: React.FC<SyncViewProps> = ({
   onOpenBodega,
   onOpenConcentrado,
   onOpenDinero,
+  cloudSyncState,
+  cloudHistoryLoaded = true,
+  onFlushCloudNow,
+  onLoadFullHistory,
+  onRunCloudMigration,
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
   const [tab, setTab] = useState<'sincronizar' | 'conflictos'>(initialSection);
@@ -118,6 +138,9 @@ export const SyncView: React.FC<SyncViewProps> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastSummary, setLastSummary] = useState<SyncApplySummary | null>(null);
+  const [migrationState, setMigrationState] = useState<CloudMigrationState | null>(null);
+  const [migratingCloud, setMigratingCloud] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
 
   // WebRTC cercano (Opción B)
   const webRtcAvailable = isWebRTCSupported();
@@ -130,6 +153,12 @@ export const SyncView: React.FC<SyncViewProps> = ({
   useEffect(() => {
     setTab(initialSection);
   }, [initialSection]);
+
+  useEffect(() => {
+    if (isAdmin) {
+      getSavedMigrationState().then(setMigrationState).catch(() => {});
+    }
+  }, [isAdmin]);
 
   useEffect(() => {
     return () => {
@@ -385,15 +414,15 @@ export const SyncView: React.FC<SyncViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className={`text-xl sm:text-2xl ${FARM_UI.headingText}`}>
-            Sincronizar entre teléfonos
+            Sincronización en la nube y copias
           </h1>
           <p className={`text-sm ${FARM_UI.mutedText}`}>
-            Sin servidor ni internet · Cada teléfono conserva su copia completa
+            Sincronización automática en tiempo real con Firebase (plan gratuito) y copias locales .granja
           </p>
         </div>
         <HelpButton
-          title="Compartir datos entre teléfonos"
-          body="1) Ambos teléfonos deben tener el mismo código de granja (escaneando el QR). 2) Toca 'Compartir cambios' para enviar un archivo .granja por WhatsApp o Bluetooth. 3) En el otro teléfono toca 'Recibir cambios' y elige el archivo."
+          title="Nube y copias de seguridad"
+          body="Cuando tienes internet, tus cambios se envían automáticamente a la nube y los demás teléfonos autorizados los reciben al instante. Sin señal, la app guarda todo en el teléfono y lo sube al reconectar. Además puedes descargar copias locales .granja."
         />
       </div>
 
@@ -450,11 +479,234 @@ export const SyncView: React.FC<SyncViewProps> = ({
 
       {tab === 'sincronizar' ? (
         <div className="space-y-4">
-          {/* Opción A: Compartir cambios .granja */}
+          {/* Tarjeta 0: Sincronización en tiempo real con Firebase */}
+          <div className={`p-5 ${FARM_UI.card}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {cloudSyncState?.status === 'offline_pending' ||
+                cloudSyncState?.status === 'quota_exceeded' ? (
+                  <CloudOff className="h-5 w-5 text-[#D99110]" strokeWidth={2.25} />
+                ) : (
+                  <Cloud className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                )}
+                <h2 className={`text-base ${FARM_UI.headingText}`}>
+                  Sincronización en tiempo real con la nube (Firebase)
+                </h2>
+              </div>
+              <span
+                className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+                  cloudSyncState?.status === 'connected'
+                    ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
+                    : cloudSyncState?.status === 'quota_exceeded'
+                    ? 'bg-[#FCE8E6] text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]'
+                    : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                }`}
+              >
+                {cloudSyncState?.status === 'connected'
+                  ? 'Conectado'
+                  : cloudSyncState?.status === 'syncing'
+                  ? 'Enviando...'
+                  : cloudSyncState?.status === 'quota_exceeded'
+                  ? 'Cuota agotada hoy'
+                  : `Sin conexión (${cloudSyncState?.pendingCount ?? unsyncedCount} por enviar)`}
+              </span>
+            </div>
+
+            <p className={`mt-1 text-sm ${FARM_UI.mutedText}`}>
+              Por defecto se sincronizan en vivo los últimos 14 días para cuidar el plan gratuito.
+              {cloudSyncState?.lastSyncedAt
+                ? ` Última sincronización: ${formatDateTimeCO(cloudSyncState.lastSyncedAt)}.`
+                : ''}
+            </p>
+
+            <div className="mt-4 flex flex-wrap gap-2.5">
+              {onFlushCloudNow && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setErrorMsg(null);
+                    try {
+                      await onFlushCloudNow();
+                      setStatusMsg('Sincronización con la nube ejecutada.');
+                    } catch (err) {
+                      setErrorMsg(
+                        err instanceof Error ? err.message : 'No se pudo sincronizar ahora.'
+                      );
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className={`${FARM_UI.btnPrimary} !min-h-[46px] text-xs`}
+                >
+                  <RefreshCw className="h-4 w-4" strokeWidth={2.25} />
+                  Sincronizar ahora
+                </button>
+              )}
+
+              {!cloudHistoryLoaded && onLoadFullHistory && (
+                <button
+                  type="button"
+                  disabled={loadingHistory}
+                  onClick={async () => {
+                    setLoadingHistory(true);
+                    setErrorMsg(null);
+                    try {
+                      const count = await onLoadFullHistory();
+                      setStatusMsg(
+                        `Historial completo cargado desde la nube (${count} registros revisados).`
+                      );
+                    } catch (err) {
+                      setErrorMsg(
+                        err instanceof Error ? err.message : 'Error descargando historial.'
+                      );
+                    } finally {
+                      setLoadingHistory(false);
+                    }
+                  }}
+                  className={`${FARM_UI.btnSecondary} !min-h-[46px] text-xs`}
+                >
+                  <History className="h-4 w-4" strokeWidth={2.25} />
+                  {loadingHistory ? 'Descargando...' : 'Ver historial completo (>14 días)'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Subir mis datos locales a la nube (solo Administrador) */}
+          {isAdmin && onRunCloudMigration && (
+            <div className={`p-5 ${FARM_UI.card}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <UploadCloud className="h-5 w-5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                  <h2 className={`text-base ${FARM_UI.headingText}`}>
+                    Subir mis datos locales a la nube
+                  </h2>
+                </div>
+                {migrationState?.completedAt && (
+                  <span className="rounded-full bg-[#EDF5E6] px-3 py-1 text-xs font-extrabold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
+                    Migración completa
+                  </span>
+                )}
+              </div>
+
+              <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+                Sube todo el historial de este teléfono en lotes seguros (400 docs/lote, máx. 15.000 escrituras/día en plan gratuito). Si se pausa por límite diario, puedes reanudarla al día siguiente desde donde quedó.
+              </p>
+
+              {migrationState && migrationState.totalDocs > 0 && (
+                <div className="mt-3 space-y-2 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3.5 text-xs dark:border-[#5C402D] dark:bg-[#241710]">
+                  <div className="flex items-center justify-between font-bold">
+                    <span>
+                      Progreso: {formatInteger(migrationState.uploadedDocs)} /{' '}
+                      {formatInteger(migrationState.totalDocs)} documentos (lotes{' '}
+                      {migrationState.batchesDone}/{migrationState.totalBatches})
+                    </span>
+                    <span className="tabular-nums-mono">
+                      {Math.round(
+                        (migrationState.uploadedDocs / Math.max(1, migrationState.totalDocs)) * 100
+                      )}
+                      %
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#E5D1B3] dark:bg-[#3F2B20]">
+                    <div
+                      className="h-full bg-[#3F6B23] transition-all"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (migrationState.uploadedDocs / Math.max(1, migrationState.totalDocs)) *
+                              100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+
+                  {migrationState.pausedForQuotaUntilDate && (
+                    <p className="rounded-xl bg-[#FFF3D6] px-3 py-2 font-bold text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]">
+                      Pausada por límite diario del plan gratuito. Reanuda a partir de{' '}
+                      {migrationState.pausedForQuotaUntilDate}.
+                    </p>
+                  )}
+
+                  {migrationState.parity && (
+                    <div className="mt-2 rounded-xl border border-[#5B8C3A]/40 bg-[#EDF5E6] p-3 text-[#2A4B16] dark:border-[#82B95C]/40 dark:bg-[#233818] dark:text-[#B9E29A]">
+                      <p className="font-extrabold">
+                        Reporte de verificación (paridad antes/después):{' '}
+                        {migrationState.parity.ok ? 'Coincide 100%' : 'Revisar diferencias'}
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                        <span>
+                          Huevos: <strong>{formatInteger(migrationState.parity.postEggs)}</strong>
+                        </span>
+                        <span>
+                          Aves vivas: <strong>{formatInteger(migrationState.parity.postBirds)}</strong>
+                        </span>
+                        <span>
+                          Conc. neto:{' '}
+                          <strong>{formatNumber(migrationState.parity.postConcKg, 1)} kg</strong>
+                        </span>
+                        <span>
+                          Ventas ({migrationState.parity.postSalesCount}):{' '}
+                          <strong>{formatCOP(migrationState.parity.postSalesCOP)}</strong>
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="mt-3">
+                <button
+                  type="button"
+                  disabled={migratingCloud}
+                  onClick={async () => {
+                    setMigratingCloud(true);
+                    setErrorMsg(null);
+                    setStatusMsg(null);
+                    try {
+                      const next = await onRunCloudMigration();
+                      setMigrationState(next);
+                      if (next.pausedForQuotaUntilDate) {
+                        setStatusMsg(
+                          `Migración pausada parcialmente (${next.uploadedDocs}/${next.totalDocs}). Puedes reanudarla mañana.`
+                        );
+                      } else if (next.completedAt) {
+                        setStatusMsg(
+                          `Migración completada (${next.uploadedDocs} documentos subidos a Firebase).`
+                        );
+                      }
+                    } catch (err) {
+                      setErrorMsg(
+                        err instanceof Error ? err.message : 'Error subiendo datos a la nube.'
+                      );
+                    } finally {
+                      setMigratingCloud(false);
+                    }
+                  }}
+                  className={`${FARM_UI.btnYolk} !min-h-[46px] text-xs`}
+                >
+                  <UploadCloud className="h-4 w-4" strokeWidth={2.25} />
+                  {migratingCloud
+                    ? 'Subiendo a la nube...'
+                    : migrationState?.pausedForQuotaUntilDate
+                    ? 'Reanudar subida a la nube'
+                    : migrationState?.completedAt
+                    ? 'Volver a verificar y subir cambios'
+                    : 'Subir mis datos a la nube'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Opción A: Copias locales .granja */}
           <div className={`p-5 ${FARM_UI.card}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className={`text-base ${FARM_UI.headingText}`}>
-                1. Compartir y recibir cambios (.granja)
+                1. Copia de respaldo / compartir sin nube (.granja)
               </h2>
               <span className="rounded-full border border-[#DCC3A1] bg-[#F7EBD5] px-3 py-1 text-xs font-bold text-[#6B4A2E] tabular-nums-mono dark:border-[#5C402D] dark:bg-[#2C1D14] dark:text-[#DFC5A6]">
                 {unsyncedCount} sin compartir

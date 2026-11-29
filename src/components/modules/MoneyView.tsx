@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FileSpreadsheet, Lock, Receipt, ShoppingBag } from 'lucide-react';
+import { FileSpreadsheet, Lock, ShoppingBag } from 'lucide-react';
 import { FARM_UI } from '../../theme/farmTheme';
 import {
   CategoriaGastoConfig,
@@ -104,7 +104,8 @@ interface MoneyViewProps {
   onOpenNuevaVenta: () => void;
   onOpenOtraSalida: () => void;
   onDownloadExcel: () => void;
-  onOpenUserSwitch: () => void;
+  onCompletarValorVenta?: (venta: VentaHuevo) => void;
+  onOpenUserSwitch?: () => void;
 }
 
 export const MoneyView: React.FC<MoneyViewProps> = ({
@@ -162,14 +163,11 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   onOpenNuevaVenta,
   onOpenOtraSalida,
   onDownloadExcel,
-  onOpenUserSwitch,
+  onCompletarValorVenta,
 }) => {
   const [tab, setTab] = useState<
     'ventas' | 'cobros' | 'precios' | 'gastos' | 'costos_prod' | 'costos_lev' | 'parametros'
   >(initialTab ?? 'ventas');
-  const [operarioSubTab, setOperarioSubTab] = useState<'despachos' | 'gastos'>(
-    initialTab === 'gastos' ? 'gastos' : 'despachos'
-  );
   const [selectedWeekProd, setSelectedWeekProd] = useState<number>(
     costosProduccionCalculados.length > 0
       ? costosProduccionCalculados[costosProduccionCalculados.length - 1].semana
@@ -181,7 +179,6 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   useEffect(() => {
     if (initialTab) {
       setTab(initialTab);
-      if (initialTab === 'gastos') setOperarioSubTab('gastos');
     }
   }, [initialTab]);
 
@@ -190,7 +187,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
     [gastosGenerales]
   );
 
-  // Permisos: Operario puede registrar venta/otra salida o gastos simples SIN ver precios, cobros, costos ni totales de dinero
+  // Permisos: Operario solo registra despachos (cantidades) y salidas SIN ver precios, gastos, cobros, costos ni totales de dinero
   if (activeUser.rol !== 'Administrador') {
     const despachosOperario = ventasHuevo
       .filter((v) => !v.eliminadoEn && v.estado !== 'anulada')
@@ -199,125 +196,74 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
 
     return (
       <div className="space-y-4">
-        <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFFDF7] p-1 dark:border-[#5C402D] dark:bg-[#33231A]">
-          <button
-            type="button"
-            onClick={() => setOperarioSubTab('despachos')}
-            className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full px-4 text-xs font-bold transition-colors ${
-              operarioSubTab === 'despachos'
-                ? 'bg-[#C8372D] text-white'
-                : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
-            }`}
-          >
-            <ShoppingBag className="h-4 w-4" strokeWidth={2.25} />
-            Despachos
-          </button>
-          <button
-            type="button"
-            onClick={() => setOperarioSubTab('gastos')}
-            className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full px-4 text-xs font-bold transition-colors ${
-              operarioSubTab === 'gastos'
-                ? 'bg-[#C8372D] text-white'
-                : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
-            }`}
-          >
-            <Receipt className="h-4 w-4" strokeWidth={2.25} />
-            Gastos
-          </button>
+        <div className={`${FARM_UI.card} p-5`}>
+          <h1 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            Despachos y salidas de huevo
+          </h1>
+          <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+            Registra entregas a clientes por cantidad y calidad, o salidas sin venta. El Administrador completará los valores.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenNuevaVenta}
+              className={`${FARM_UI.btnPrimary} min-h-[52px] flex-1 text-base`}
+            >
+              <ShoppingBag className="h-5 w-5" strokeWidth={2.25} />
+              Nuevo despacho
+            </button>
+            <button
+              type="button"
+              onClick={onOpenOtraSalida}
+              className={`${FARM_UI.btnSecondary} min-h-[52px]`}
+            >
+              Otra salida
+            </button>
+          </div>
         </div>
 
-        {operarioSubTab === 'gastos' ? (
-          <GastosView
-            activeUser={activeUser}
-            lotes={lotes}
-            registrosLevante={allLevanteRaw}
-            registrosProduccion={allProduccionRaw}
-            gastos={gastosGenerales}
-            gastosRecurrentes={gastosRecurrentes}
-            ventasHuevo={ventasHuevo}
-            categoriasConfig={categoriasGastoConfig}
-            onOpenNuevoGasto={onOpenNuevoGasto}
-            onDeleteGasto={onDeleteGasto}
-            onAprobarGasto={onAprobarGasto}
-            onToggleRecurrente={onToggleRecurrente}
-            onDeleteRecurrente={onDeleteRecurrente}
-          />
-        ) : (
-          <>
-            <div className={`${FARM_UI.card} p-5`}>
-              <h1 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-                Despachos y salidas de huevo
-              </h1>
-              <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-                Registra entregas a clientes usando los precios vigentes de la granja o salidas sin venta.
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2.5">
-                <button
-                  type="button"
-                  onClick={onOpenNuevaVenta}
-                  className={`${FARM_UI.btnPrimary} min-h-[52px] flex-1 text-base`}
-                >
-                  <ShoppingBag className="h-5 w-5" strokeWidth={2.25} />
-                  Nueva venta
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenOtraSalida}
-                  className={`${FARM_UI.btnSecondary} min-h-[52px]`}
-                >
-                  Otra salida
-                </button>
-              </div>
+        <div className={FARM_UI.card}>
+          <div className="border-b border-[#DCC3A1] px-4 py-3 text-sm font-bold dark:border-[#5C402D]">
+            Últimos despachos de la granja ({despachosOperario.length})
+          </div>
+          {despachosOperario.length === 0 ? (
+            <div className="flex flex-col items-center p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <HenNestIllustration className="h-24 w-32" />
+              <p className="mt-2 font-semibold">Aún no hay entregas registradas.</p>
             </div>
-
-            <div className={FARM_UI.card}>
-              <div className="border-b border-[#DCC3A1] px-4 py-3 text-sm font-bold dark:border-[#5C402D]">
-                Últimos despachos de la granja ({despachosOperario.length})
-              </div>
-              {despachosOperario.length === 0 ? (
-                <div className="flex flex-col items-center p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-                  <HenNestIllustration className="h-24 w-32" />
-                  <p className="mt-2 font-semibold">Aún no hay entregas registradas.</p>
+          ) : (
+            <div className="divide-y divide-[#E8D6BC] px-4 dark:divide-[#5C402D]">
+              {despachosOperario.map((v) => (
+                <div key={v.id} className="flex items-center justify-between gap-2 py-3 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                      {formatDateCO(v.fecha)} · {v.clienteNombre}
+                    </p>
+                    <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">
+                      {v.items
+                        .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} h.`)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-bold tabular-nums-mono">
+                    {formatInteger(v.totalHuevos)} h.
+                  </span>
                 </div>
-              ) : (
-                <div className="divide-y divide-[#E8D6BC] px-4 dark:divide-[#5C402D]">
-                  {despachosOperario.map((v) => (
-                    <div key={v.id} className="flex items-center justify-between gap-2 py-3 text-xs">
-                      <div className="min-w-0">
-                        <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                          {formatDateCO(v.fecha)} · {v.clienteNombre}
-                        </p>
-                        <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">
-                          {v.items
-                            .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} h.`)
-                            .join(' · ')}
-                        </p>
-                      </div>
-                      <span className="shrink-0 font-bold tabular-nums-mono">
-                        {formatInteger(v.totalHuevos)} h.
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              ))}
             </div>
-          </>
-        )}
+          )}
+        </div>
 
         <div className={`${FARM_UI.card} p-6 text-center`}>
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#F7EBD5] text-[#6B4A2E] dark:bg-[#241710] dark:text-[#F7BC46]">
             <Lock className="h-5 w-5" strokeWidth={2.25} />
           </div>
           <p className="mt-3 text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-            Precios, cobros, costos y balances son exclusivos del Administrador
+            Precios, gastos, cobros, costos y balances son exclusivos del Administrador
           </p>
-          <button
-            type="button"
-            onClick={onOpenUserSwitch}
-            className={`${FARM_UI.btnSecondary} mt-3 min-h-[44px] px-4 text-xs`}
-          >
-            Cambiar a Administrador con PIN
-          </button>
+          <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+            Los permisos se asignan según tu cuenta de Google en Más → Personas.
+          </p>
         </div>
       </div>
     );
@@ -546,8 +492,10 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           metodoCosteoHuevo={metodoCosteoHuevo}
           farmWeightedAvgCostCOP={farmWeightedAvgCostCOP}
           asignacionesPorVentaId={asignacionesPorVentaId}
+          isAdmin={activeUser.rol === 'Administrador'}
           onOpenFactura={onOpenFactura}
           onShareFacturaPng={onShareFacturaPng}
+          onCompletarValorVenta={onCompletarValorVenta}
         />
       )}
 

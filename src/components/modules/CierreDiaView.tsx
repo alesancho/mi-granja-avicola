@@ -19,12 +19,16 @@ import {
   GuiaGeneticaCustom,
   Lote,
   MetodoProyeccionManana,
+  MovimientoConcentrado,
   OtraSalidaHuevo,
   PedidoHuevo,
+  ProductoConcentrado,
   RecogidaHuevo,
+  RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   SalidaHuevo,
+  TipoSalidaHuevo,
   UserProfile,
   VentaHuevo,
 } from '../../types/farm';
@@ -33,6 +37,7 @@ import {
   computeBodegaEstado,
   computeBodegaParaManana,
   computeCierresEstado,
+  computeConcentradoEstado,
   computeVentasEstado,
 } from '../../utils/calculations';
 import {
@@ -65,11 +70,14 @@ interface CierreDiaViewProps {
   cierresDia: CierreDiaBodega[];
   pedidosHuevo: PedidoHuevo[];
   guiasCustom: GuiaGeneticaCustom[];
+  productosConcentrado?: ProductoConcentrado[];
+  movimientosConcentrado?: MovimientoConcentrado[];
+  registrosAlimentoDia?: RegistroAlimentoDia[];
   huevosPorPanal: number;
   diasAlertaVejezHuevo: number;
   metodoProyeccionManana: MetodoProyeccionManana;
   onSaveCierre: (cierre: CierreDiaBodega) => Promise<void>;
-  onOpenUserSwitch: () => void;
+  onOpenUserSwitch?: () => void;
   onGoToRegister: () => void;
   onGoToBodega: () => void;
 }
@@ -92,11 +100,13 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
   cierresDia,
   pedidosHuevo,
   guiasCustom,
+  productosConcentrado = [],
+  movimientosConcentrado = [],
+  registrosAlimentoDia = [],
   huevosPorPanal,
   diasAlertaVejezHuevo,
   metodoProyeccionManana,
   onSaveCierre,
-  onOpenUserSwitch,
   onGoToRegister,
   onGoToBodega,
 }) => {
@@ -229,6 +239,32 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
       .filter((v) => v.raw.fecha === targetFecha)
       .reduce((acc, v) => acc + v.saldoPorCobrarCOP, 0);
 
+    const saldoFinalPorCalidad: Partial<Record<TipoSalidaHuevo, number>> = {};
+    for (const c of targetBodegaDia.porCalidad) {
+      saldoFinalPorCalidad[c.calidad] = c.saldoFinal;
+    }
+
+    let saldoConcentradoPorProducto: CierreDiaBodega['saldoConcentradoPorProducto'] | undefined;
+    if (productosConcentrado.length > 0) {
+      const concEstado = computeConcentradoEstado(
+        productosConcentrado,
+        movimientosConcentrado,
+        registrosLevante,
+        registrosProduccion,
+        lotes,
+        targetFecha,
+        registrosAlimentoDia
+      );
+      const mapConc: NonNullable<CierreDiaBodega['saldoConcentradoPorProducto']> = {};
+      for (const p of concEstado.productos) {
+        mapConc[p.producto.id] = {
+          kg: Number(p.saldoKg.toFixed(2)),
+          bultos: Number(p.saldoBultos.toFixed(3)),
+        };
+      }
+      saldoConcentradoPorProducto = mapConc;
+    }
+
     const record: CierreDiaBodega = {
       id: existing ? existing.id : generateUUID(),
       granjaId,
@@ -248,6 +284,8 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
       otrasSalidasHoyHuevos: targetBodegaDia.totalOtrasSalidas,
       ajustesHoyHuevos: targetBodegaDia.totalAjustes,
       saldoFinalHuevos: targetBodegaDia.totalSaldoFinal,
+      saldoFinalPorCalidad,
+      saldoConcentradoPorProducto,
       vendidoCOP: targetBodegaDia.vendidoCOP,
       ingresadoCOP: targetBodegaDia.ingresadoCOP,
       porCobrarCOP: porCobrarTarget,
@@ -593,16 +631,9 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
           <div className="flex items-center gap-2.5 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
             <Lock className="h-4 w-4 shrink-0" strokeWidth={2.25} />
             <span>
-              Solo el Administrador confirma el cierre diario y visualiza los montos en dinero.
+              Solo el Administrador confirma el cierre diario y visualiza los montos en dinero (rol asignado por cuenta de Google en Más → Personas).
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onOpenUserSwitch}
-            className={`${FARM_UI.btnSecondary} min-h-[40px] px-4 text-xs`}
-          >
-            Cambiar a Admin
-          </button>
         </div>
       )}
 

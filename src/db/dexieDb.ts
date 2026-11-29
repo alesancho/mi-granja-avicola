@@ -16,6 +16,7 @@ import {
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_FACTURACION_CONFIG,
   DEFAULT_INVENTARIO_CONFIG,
+  FarmMember,
   GastoGeneral,
   GastoRecurrente,
   GuiaGeneticaCustom,
@@ -32,8 +33,10 @@ import {
   RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
+  ResumenSemanaDoc,
   SalidaHuevo,
   SyncConflict,
+  SyncOutboxItem,
   UserProfile,
   VentaHuevo,
   VentaSemanal,
@@ -80,6 +83,9 @@ export class GranjaContableDB extends Dexie {
   cierresRecogida!: Table<CierreRecogidaLote, string>;
   registrosAlimentoDia!: Table<RegistroAlimentoDia, string>;
   alertasProductivas!: Table<AlertaProductiva, string>;
+  syncOutbox!: Table<SyncOutboxItem, string>;
+  resumenesSemana!: Table<ResumenSemanaDoc, string>;
+  farmMembers!: Table<FarmMember, string>;
   conflictos!: Table<SyncConflict, string>;
   dispositivosVinculados!: Table<LinkedDevice, string>;
   usuarios!: Table<UserProfile, string>;
@@ -218,6 +224,43 @@ export class GranjaContableDB extends Dexie {
       usuarios: 'id, nombre, rol',
       appMeta: 'key',
     });
+
+    this.version(6).stores({
+      lotes: 'id, granjaId, numeroLote, actualizadoEn, eliminadoEn',
+      manejosSanitarios: 'id, granjaId, loteId, diaVida, [loteId+diaVida], actualizadoEn, eliminadoEn',
+      registrosLevante: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      registrosProduccion: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      clasificacionesHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      salidasHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      movimientosInventario: 'id, granjaId, loteId, fecha, categoria, [loteId+fecha], actualizadoEn, eliminadoEn',
+      costosLevante: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      costosProduccion: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      ventasSemanales: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      guiasGeneticas: 'id, granjaId, lineaGenetica, etapa, semana, [lineaGenetica+etapa+semana], actualizadoEn, eliminadoEn',
+      clientesHuevo: 'id, granjaId, nombre, actualizadoEn, eliminadoEn',
+      preciosCalidad: 'id, granjaId, calidad, fechaVigencia, actualizadoEn, eliminadoEn',
+      ventasHuevo: 'id, granjaId, loteId, fecha, clienteId, [loteId+fecha], actualizadoEn, eliminadoEn',
+      cobrosAbono: 'id, granjaId, ventaId, clienteId, loteId, fecha, actualizadoEn, eliminadoEn',
+      otrasSalidasHuevo: 'id, granjaId, loteId, fecha, calidad, [loteId+fecha], actualizadoEn, eliminadoEn',
+      ajustesBodega: 'id, granjaId, fecha, calidad, actualizadoEn, eliminadoEn',
+      cierresDia: 'id, granjaId, fecha, confirmado, actualizadoEn, eliminadoEn',
+      pedidosHuevo: 'id, granjaId, fechaEntrega, clienteId, estado, actualizadoEn, eliminadoEn',
+      productosConcentrado: 'id, granjaId, fase, activo, actualizadoEn, eliminadoEn',
+      movimientosConcentrado: 'id, granjaId, productoId, fecha, tipo, actualizadoEn, eliminadoEn',
+      gastosGenerales: 'id, granjaId, fecha, categoriaId, revisadoPorAdmin, actualizadoEn, eliminadoEn',
+      gastosRecurrentes: 'id, granjaId, proximoVencimiento, activo, actualizadoEn, eliminadoEn',
+      recogidasHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], porVerificar, actualizadoEn, eliminadoEn',
+      cierresRecogida: 'id, granjaId, loteId, fecha, [loteId+fecha], cerrado, actualizadoEn, eliminadoEn',
+      registrosAlimentoDia: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      alertasProductivas: 'id, granjaId, loteId, fecha, tipo, nivel, estado, [loteId+fecha], actualizadoEn, eliminadoEn',
+      syncOutbox: 'id, tableName, docId, queuedAt',
+      resumenesSemana: 'id, granjaId, loteId, etapa, semana, actualizadoEn',
+      farmMembers: 'id, granjaId, email, rol, activo',
+      conflictos: 'id, tabla, registroId, resueltoEn',
+      dispositivosVinculados: 'id, granjaId, ultimaSincronizacionHlc',
+      usuarios: 'id, nombre, rol',
+      appMeta: 'key',
+    });
   }
 }
 
@@ -255,6 +298,14 @@ export function createDefaultSettings(): AppSettings {
     migradoRecogidasAlimentoV1: false,
     categoriasGastoConfig: DEFAULT_CATEGORIAS_GASTO.map((c) => ({ ...c })),
     sugerenciasGastoOtro: [],
+    facturarSinInternet: false,
+    pinLockEnabled: false,
+    pinLockCode: '1234',
+    cachedAuthEmail: null,
+    cachedAuthUid: null,
+    cachedAuthRole: null,
+    cachedAuthName: null,
+    cloudHistoryLoaded: false,
   };
 }
 

@@ -770,7 +770,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
 
     const nowISO = new Date().toISOString();
     const rec: RegistroAlimentoDia = {
-      id: existingAlimentoDia ? existingAlimentoDia.id : generateUUID(),
+      id: existingAlimentoDia ? existingAlimentoDia.id : `${lote.id}_${fecha}`,
       granjaId,
       dispositivoId,
       creadoEn: existingAlimentoDia ? existingAlimentoDia.creadoEn : nowISO,

@@ -7,6 +7,7 @@ import {
   Calendar,
   CalendarCheck,
   ChevronRight,
+  Cloud,
   Download,
   Egg,
   Eye,
@@ -15,6 +16,9 @@ import {
   FileText,
   HelpCircle,
   Layers,
+  Lock,
+  LogOut,
+  Mail,
   Moon,
   Plus,
   RefreshCw,
@@ -31,10 +35,13 @@ import {
   AlertasConfig,
   AppSettings,
   CategoriaGastoConfig,
+  CloudSyncState,
+  CloudUsageStats,
   DEFAULT_ALERTAS_CONFIG,
   DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_FACTURACION_CONFIG,
   FacturacionConfig,
+  FarmMember,
   MetodoCosteoHuevo,
   MetodoProyeccionManana,
   RUBROS_PRODUCCION_KEYS,
@@ -48,9 +55,12 @@ import {
 import { FARM_UI } from '../../theme/farmTheme';
 import {
   canUpdateNumeroInicialFacturacion,
+  evaluateCloudQuotaStatus,
   formatConsecutiveCode,
+  FREE_TIER_DAILY_READS,
+  FREE_TIER_DAILY_WRITES,
 } from '../../utils/calculations';
-import { formatDateTimeCO } from '../../utils/formatters';
+import { formatDateTimeCO, formatInteger } from '../../utils/formatters';
 import { HelpButton } from '../ui/TutorialModal';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
 import { renderCategoriaGastoIcon } from './NuevoGastoModal';
@@ -73,8 +83,20 @@ interface MoreHubViewProps {
   ventasHuevo?: VentaHuevo[];
   deviceSerieLetra?: string;
   onUpdateSettings: (partial: Partial<AppSettings>) => void;
-  onOpenUserSwitch: () => void;
-  onAddUser: (nombre: string, rol: UserProfile['rol'], pin: string) => void;
+  onOpenUserSwitch?: () => void;
+  onAddUser?: (nombre: string, rol: UserProfile['rol'], pin: string) => void;
+  farmMembers?: FarmMember[];
+  authEmail?: string | null;
+  cloudUsageStats?: CloudUsageStats | null;
+  cloudSyncState?: CloudSyncState;
+  onSignOutGoogle?: () => Promise<void>;
+  onSaveFarmMember?: (params: {
+    email: string;
+    nombre: string;
+    rol: 'Administrador' | 'Operario';
+    activo: boolean;
+  }) => Promise<void>;
+  onLockPhoneNow?: () => void;
   onOpenExcelModal: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
@@ -87,7 +109,6 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
   subVista,
   onChangeSubVista,
   settings,
-  usuarios,
   activeUser,
   unsyncedCount,
   conflictCount,
@@ -101,8 +122,13 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
   ventasHuevo = [],
   deviceSerieLetra = '',
   onUpdateSettings,
-  onOpenUserSwitch,
-  onAddUser,
+  farmMembers = [],
+  authEmail = null,
+  cloudUsageStats = null,
+  cloudSyncState,
+  onSignOutGoogle,
+  onSaveFarmMember,
+  onLockPhoneNow,
   onOpenExcelModal,
   onExportBackup,
   onImportBackup,
@@ -112,10 +138,14 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
   const [persisted, setPersisted] = useState<boolean | null>(null);
+  const [newEmail, setNewEmail] = useState('');
   const [newName, setNewName] = useState('');
   const [newRol, setNewRol] = useState<UserProfile['rol']>('Operario');
-  const [newPin, setNewPin] = useState('');
+  const [savingMember, setSavingMember] = useState(false);
   const [userError, setUserError] = useState<string | null>(null);
+  const [userSuccess, setUserSuccess] = useState<string | null>(null);
+  const [pinDraft, setPinDraft] = useState(settings.pinLockCode ?? '1234');
+  const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
   const [numInicialError, setNumInicialError] = useState<string | null>(null);
   const [numInicialDraft, setNumInicialDraft] = useState<string>(
     String(settings.facturacionConfig?.numeroInicial ?? 1)
@@ -230,10 +260,10 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
     },
     {
       id: 'sincronizar',
-      title: 'Compartir entre teléfonos',
-      subtitle: 'Enviar .granja, código QR y Wi-Fi cercano',
+      title: 'Sincronización en la nube y copias',
+      subtitle: 'Nube en tiempo real (Firebase) y respaldo .granja',
       icon: <RefreshCw className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
-      badge: unsyncedCount > 0 ? `${unsyncedCount} pendientes` : undefined,
+      badge: unsyncedCount > 0 ? `${unsyncedCount} por enviar` : undefined,
       badgeTone: 'green',
     },
     ...(conflictCount > 0
@@ -257,8 +287,8 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
     },
     {
       id: 'usuarios',
-      title: 'Usuarios y PIN (4 dígitos)',
-      subtitle: `Activo: ${activeUser.nombre} (${activeUser.rol})`,
+      title: 'Personas y acceso con Google',
+      subtitle: `Sesión: ${authEmail ?? activeUser.nombre} · ${activeUser.rol}`,
       icon: <Users className="h-5 w-5 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />,
     },
     {
@@ -272,6 +302,8 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
   ];
 
   if (subVista === 'usuarios') {
+    const activeMembers = farmMembers.filter((m) => !m.eliminadoEn);
+
     return (
       <div className="space-y-4">
         <button
@@ -283,107 +315,325 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           Volver a Más
         </button>
 
+        {/* Sesión actual de Google */}
         <div className={`p-5 ${FARM_UI.card}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className={`text-lg ${FARM_UI.headingText}`}>
-                Usuarios y roles con PIN
+                Personas y acceso con Google
               </h1>
               <p className={`text-xs ${FARM_UI.mutedText}`}>
-                Sin correos ni contraseñas largas: solo nombre y PIN numérico de 4 dígitos.
+                Cada teléfono inicia sesión con su cuenta de Google. El Administrador invita correos y asigna roles.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onOpenUserSwitch}
-              className={`${FARM_UI.btnPrimary} !min-h-[44px] !px-4 text-xs`}
-            >
-              Cambiar usuario
-            </button>
+            {onSignOutGoogle && (
+              <button
+                type="button"
+                onClick={() => void onSignOutGoogle()}
+                className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-xs`}
+              >
+                <LogOut className="h-4 w-4 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />
+                Cerrar sesión de Google
+              </button>
+            )}
           </div>
 
-          <div className="mt-4 divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
-            {usuarios.map((u) => (
-              <div key={u.id} className="flex items-center justify-between py-3 text-sm">
-                <div>
-                  <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                    {u.nombre}{' '}
-                    {u.id === activeUser.id && (
-                      <span className="ml-1 rounded-full bg-[#EDF5E6] px-2.5 py-0.5 text-xs font-bold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
-                        Activo
-                      </span>
-                    )}
-                  </p>
-                  <p className={`text-xs ${FARM_UI.mutedText}`}>
-                    {u.rol === 'Administrador'
-                      ? 'Administrador (acceso total: costos, ventas, ajustes y borrado)'
-                      : 'Operario (captura diaria, manejos, inventarios y tablero básico)'}
-                  </p>
-                </div>
-                <span className={`text-xs tabular-nums-mono ${FARM_UI.mutedText}`}>
-                  PIN ••••
-                </span>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3.5 text-sm dark:border-[#5C402D] dark:bg-[#241710]">
+            <div className="flex items-center gap-2.5">
+              <Mail className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+              <div>
+                <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                  {activeUser.nombre}
+                </p>
+                <p className={`text-xs ${FARM_UI.mutedText}`}>
+                  {authEmail || 'Sesión local en caché'}
+                </p>
               </div>
-            ))}
+            </div>
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+                isAdmin
+                  ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
+                  : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+              }`}
+            >
+              {activeUser.rol}
+            </span>
           </div>
+        </div>
+
+        {/* Lista de miembros e invitación (Admin) */}
+        <div className={`p-5 ${FARM_UI.card}`}>
+          <h2 className={`text-base ${FARM_UI.headingText}`}>
+            Personas autorizadas en {settings.granjaNombre}
+          </h2>
+          {!isAdmin && (
+            <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+              Solo el Administrador puede ver la lista completa de personas o invitar nuevos correos.
+            </p>
+          )}
 
           {isAdmin && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!newName.trim()) {
-                  setUserError('Escribe el nombre de la persona.');
-                  return;
-                }
-                if (!/^\d{4}$/.test(newPin)) {
-                  setUserError('El PIN debe tener exactamente 4 números.');
-                  return;
-                }
-                onAddUser(newName.trim(), newRol, newPin);
-                setNewName('');
-                setNewPin('');
-                setUserError(null);
-              }}
-              className="mt-5 space-y-3 border-t border-[#DCC3A1] pt-4 dark:border-[#5C402D]"
-            >
-              <h3 className={`text-sm ${FARM_UI.headingText}`}>
-                Crear nuevo perfil
-              </h3>
-              {userError && <p className="text-xs font-semibold text-[#C8372D] dark:text-[#E66358]">{userError}</p>}
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <input
-                  type="text"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Nombre"
-                  className={`${FARM_UI.input} !text-sm`}
-                />
-                <select
-                  value={newRol}
-                  onChange={(e) => setNewRol(e.target.value as UserProfile['rol'])}
-                  className={`${FARM_UI.input} !text-sm`}
-                >
-                  <option value="Operario">Operario</option>
-                  <option value="Administrador">Administrador</option>
-                </select>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={newPin}
-                  onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="PIN 4 dígitos"
-                  className={`${FARM_UI.input} !text-sm tabular-nums-mono`}
-                />
+            <>
+              <div className="mt-3 divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
+                {activeMembers.length === 0 ? (
+                  <p className={`py-3 text-xs ${FARM_UI.mutedText}`}>
+                    Aún no hay miembros sincronizados desde la nube.
+                  </p>
+                ) : (
+                  activeMembers.map((m) => {
+                    const isSelf =
+                      authEmail && m.email.toLowerCase() === authEmail.toLowerCase();
+                    return (
+                      <div
+                        key={m.email}
+                        className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                            {m.nombre}{' '}
+                            {isSelf && (
+                              <span className="ml-1 rounded-full bg-[#EDF5E6] px-2 py-0.5 text-[10px] font-bold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
+                                Tú
+                              </span>
+                            )}
+                            {!m.activo && (
+                              <span className="ml-1 rounded-full bg-[#FCE8E6] px-2 py-0.5 text-[10px] font-bold text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]">
+                                Suspendido
+                              </span>
+                            )}
+                          </p>
+                          <p className={`text-xs ${FARM_UI.mutedText}`}>{m.email}</p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            disabled={Boolean(isSelf) || savingMember}
+                            value={m.rol}
+                            onChange={async (e) => {
+                              if (!onSaveFarmMember) return;
+                              setSavingMember(true);
+                              setUserError(null);
+                              try {
+                                await onSaveFarmMember({
+                                  email: m.email,
+                                  nombre: m.nombre,
+                                  rol: e.target.value as 'Administrador' | 'Operario',
+                                  activo: m.activo,
+                                });
+                              } catch (err) {
+                                setUserError(
+                                  err instanceof Error ? err.message : 'No se pudo actualizar el rol.'
+                                );
+                              } finally {
+                                setSavingMember(false);
+                              }
+                            }}
+                            className={`${FARM_UI.input} !min-h-[38px] !w-auto !px-3 !py-1 text-xs`}
+                          >
+                            <option value="Operario">Operario</option>
+                            <option value="Administrador">Administrador</option>
+                          </select>
+
+                          {!isSelf && onSaveFarmMember && (
+                            <button
+                              type="button"
+                              disabled={savingMember}
+                              onClick={async () => {
+                                setSavingMember(true);
+                                setUserError(null);
+                                try {
+                                  await onSaveFarmMember({
+                                    email: m.email,
+                                    nombre: m.nombre,
+                                    rol: m.rol,
+                                    activo: !m.activo,
+                                  });
+                                } catch (err) {
+                                  setUserError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'No se pudo cambiar el estado.'
+                                  );
+                                } finally {
+                                  setSavingMember(false);
+                                }
+                              }}
+                              className={`${FARM_UI.btnSecondary} !min-h-[38px] !px-3 text-xs`}
+                            >
+                              {m.activo ? 'Desactivar' : 'Reactivar'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
+
+              {onSaveFarmMember && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setUserError(null);
+                    setUserSuccess(null);
+                    const emailClean = newEmail.trim().toLowerCase();
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailClean)) {
+                      setUserError('Escribe un correo de Google válido.');
+                      return;
+                    }
+                    if (!newName.trim()) {
+                      setUserError('Escribe el nombre de la persona.');
+                      return;
+                    }
+                    setSavingMember(true);
+                    try {
+                      await onSaveFarmMember({
+                        email: emailClean,
+                        nombre: newName.trim(),
+                        rol: newRol,
+                        activo: true,
+                      });
+                      setNewEmail('');
+                      setNewName('');
+                      setUserSuccess(
+                        `Se autorizó a ${emailClean} como ${newRol}. Al iniciar sesión con Google entrará a esta granja.`
+                      );
+                    } catch (err) {
+                      setUserError(
+                        err instanceof Error ? err.message : 'No se pudo guardar la persona.'
+                      );
+                    } finally {
+                      setSavingMember(false);
+                    }
+                  }}
+                  className="mt-5 space-y-3 border-t border-[#DCC3A1] pt-4 dark:border-[#5C402D]"
+                >
+                  <h3 className={`text-sm ${FARM_UI.headingText}`}>
+                    Agregar persona con cuenta de Google
+                  </h3>
+                  {userError && (
+                    <p className="text-xs font-semibold text-[#C8372D] dark:text-[#E66358]">
+                      {userError}
+                    </p>
+                  )}
+                  {userSuccess && (
+                    <p className="text-xs font-semibold text-[#3F6B23] dark:text-[#82B95C]">
+                      {userSuccess}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <input
+                      type="email"
+                      value={newEmail}
+                      onChange={(e) => setNewEmail(e.target.value)}
+                      placeholder="correo@gmail.com"
+                      className={`${FARM_UI.input} !text-sm`}
+                    />
+                    <input
+                      type="text"
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      placeholder="Nombre (ej. Juan)"
+                      className={`${FARM_UI.input} !text-sm`}
+                    />
+                    <select
+                      value={newRol}
+                      onChange={(e) => setNewRol(e.target.value as UserProfile['rol'])}
+                      className={`${FARM_UI.input} !text-sm`}
+                    >
+                      <option value="Operario">Operario</option>
+                      <option value="Administrador">Administrador</option>
+                    </select>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingMember}
+                    className={FARM_UI.btnPrimary}
+                  >
+                    <UserPlus className="h-4 w-4" strokeWidth={2.25} />
+                    {savingMember ? 'Guardando...' : 'Autorizar persona'}
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Bloqueo local del teléfono con PIN (privacidad en este dispositivo) */}
+        <div className={`p-5 ${FARM_UI.card}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Lock className="h-5 w-5 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />
+              <h2 className={`text-base ${FARM_UI.headingText}`}>
+                Bloqueo local del teléfono con PIN (4 dígitos)
+              </h2>
+            </div>
+            {settings.pinLockEnabled && onLockPhoneNow && (
               <button
-                type="submit"
-                className={FARM_UI.btnPrimary}
+                type="button"
+                onClick={onLockPhoneNow}
+                className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3.5 text-xs`}
               >
-                <UserPlus className="h-4 w-4" strokeWidth={2.25} />
-                Agregar usuario
+                <Lock className="h-3.5 w-3.5" strokeWidth={2.25} />
+                Bloquear pantalla ahora
               </button>
-            </form>
+            )}
+          </div>
+          <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+            Solo bloquea la pantalla de este teléfono; los permisos dependen de tu cuenta de Google.
+          </p>
+
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] px-3.5 text-sm font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.pinLockEnabled)}
+                onChange={(e) => {
+                  const enabled = e.target.checked;
+                  const codeValid = /^\d{4}$/.test(pinDraft) ? pinDraft : '1234';
+                  onUpdateSettings({ pinLockEnabled: enabled, pinLockCode: codeValid });
+                  setPinSavedMsg(enabled ? 'Bloqueo local activado.' : 'Bloqueo local desactivado.');
+                }}
+                className="h-4 w-4 accent-[#C8372D]"
+              />
+              Pedir PIN al abrir este teléfono
+            </label>
+
+            <div>
+              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                PIN local (4 números)
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={pinDraft}
+                onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="1234"
+                className={`mt-1 w-32 tabular-nums-mono ${FARM_UI.input} !text-sm`}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!/^\d{4}$/.test(pinDraft)) {
+                  setPinSavedMsg('El PIN debe tener exactamente 4 números.');
+                  return;
+                }
+                onUpdateSettings({ pinLockCode: pinDraft });
+                setPinSavedMsg('PIN local guardado en este teléfono.');
+              }}
+              className={`${FARM_UI.btnPrimary} !min-h-[44px] !px-4 text-xs`}
+            >
+              Guardar PIN
+            </button>
+          </div>
+          {pinSavedMsg && (
+            <p className="mt-2 text-xs font-semibold text-[#3F6B23] dark:text-[#82B95C]">
+              {pinSavedMsg}
+            </p>
           )}
         </div>
       </div>
@@ -958,7 +1208,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                     </span>
                   </p>
                   <p className={FARM_UI.mutedText}>
-                    Otros teléfonos sin internet usan serie A-, B- automáticamente para no chocar números.
+                    Con internet se asigna consecutivo único en la nube. Si activas facturar sin internet, se usan series A-, B- por teléfono.
                   </p>
                 </div>
                 {!esSeriePrincipal && (
@@ -971,6 +1221,142 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                   </button>
                 )}
               </div>
+
+              <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] p-3 text-xs dark:border-[#5C402D] dark:bg-[#2C1D14]">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.facturarSinInternet)}
+                  onChange={(e) => onUpdateSettings({ facturarSinInternet: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 accent-[#C8372D]"
+                />
+                <div>
+                  <span className="font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                    Facturar sin internet (usar series por teléfono)
+                  </span>
+                  <p className={FARM_UI.mutedText}>
+                    Si está desactivado, las ventas sin señal quedan como &quot;Pendiente de número&quot; y reciben consecutivo único al volver la conexión.
+                  </p>
+                </div>
+              </label>
+            </div>
+          );
+        })()}
+
+        {/* Uso de la nube (Plan gratuito Spark) */}
+        {(() => {
+          const safeStats = cloudUsageStats ?? {
+            readsToday: 0,
+            writesToday: 0,
+            quotaExceededFlag: false,
+          };
+          const quota = evaluateCloudQuotaStatus(safeStats);
+          const readsCount = safeStats.readsToday;
+          const writesCount = safeStats.writesToday;
+          const quotaMessage =
+            quota.level === 'exceeded'
+              ? 'Se alcanzó el límite diario gratuito de la nube. La app sigue guardando en el teléfono hasta mañana.'
+              : quota.level === 'critical_90'
+              ? 'Uso superior al 90 % del límite diario gratuito. Evita respaldos masivos hoy.'
+              : quota.level === 'warning_70'
+              ? 'Uso superior al 70 % del límite diario gratuito.'
+              : null;
+          return (
+            <div className={`p-5 ${FARM_UI.card}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Cloud className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                  <h2 className={`text-base ${FARM_UI.headingText}`}>
+                    Uso de la nube (Plan gratuito Spark)
+                  </h2>
+                </div>
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+                    quota.level === 'exceeded' || quota.level === 'critical_90'
+                      ? 'bg-[#FCE8E6] text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]'
+                      : quota.level === 'warning_70'
+                      ? 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                      : 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
+                  }`}
+                >
+                  {quota.level === 'exceeded'
+                    ? 'Cuota agotada hoy'
+                    : quota.level === 'critical_90'
+                    ? 'Alerta >90%'
+                    : quota.level === 'warning_70'
+                    ? 'Precaución >70%'
+                    : 'Dentro del plan gratis'}
+                </span>
+              </div>
+
+              <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+                Límite diario gratuito: {formatInteger(FREE_TIER_DAILY_READS)} lecturas y{' '}
+                {formatInteger(FREE_TIER_DAILY_WRITES)} escrituras al día. Si se alcanza, la app sigue funcionando sin internet hasta el día siguiente.
+              </p>
+
+              {quotaMessage && (
+                <div
+                  className={`mt-3 rounded-2xl border px-3.5 py-2.5 text-xs font-bold ${
+                    quota.level === 'exceeded' || quota.level === 'critical_90'
+                      ? 'border-[#C8372D] bg-[#FCE8E6] text-[#8E211A] dark:border-[#E66358] dark:bg-[#4A221F] dark:text-[#FFDAD6]'
+                      : 'border-[#D99110]/50 bg-[#FFF3D6] text-[#6B4200] dark:border-[#F2A81D]/40 dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                  }`}
+                >
+                  {quotaMessage}
+                </div>
+              )}
+
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span>Lecturas hoy</span>
+                    <span className="tabular-nums-mono">
+                      {formatInteger(readsCount)} / {formatInteger(FREE_TIER_DAILY_READS)} ({quota.readsPct}%)
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#E5D1B3] dark:bg-[#3F2B20]">
+                    <div
+                      className={`h-full transition-all ${
+                        quota.readsPct >= 90
+                          ? 'bg-[#C8372D]'
+                          : quota.readsPct >= 70
+                          ? 'bg-[#D99110]'
+                          : 'bg-[#3F6B23]'
+                      }`}
+                      style={{ width: `${Math.min(100, quota.readsPct)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span>Escrituras hoy</span>
+                    <span className="tabular-nums-mono">
+                      {formatInteger(writesCount)} / {formatInteger(FREE_TIER_DAILY_WRITES)} ({quota.writesPct}%)
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#E5D1B3] dark:bg-[#3F2B20]">
+                    <div
+                      className={`h-full transition-all ${
+                        quota.writesPct >= 90
+                          ? 'bg-[#C8372D]'
+                          : quota.writesPct >= 70
+                          ? 'bg-[#D99110]'
+                          : 'bg-[#3F6B23]'
+                      }`}
+                      style={{ width: `${Math.min(100, quota.writesPct)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {cloudSyncState?.lastSyncedAt && (
+                <p className={`mt-3 text-xs ${FARM_UI.mutedText}`}>
+                  Última sincronización en la nube:{' '}
+                  <strong className="text-[#3B2314] dark:text-[#FFF4E2]">
+                    {formatDateTimeCO(cloudSyncState.lastSyncedAt)}
+                  </strong>
+                </p>
+              )}
             </div>
           );
         })()}

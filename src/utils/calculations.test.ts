@@ -26,6 +26,7 @@ import {
   CostoLevanteSemana,
   OtraSalidaHuevo,
   PrecioCalidadHuevo,
+  SyncOutboxItem,
   UserProfile,
   VentaHuevo,
 } from '../types/farm';
@@ -33,10 +34,13 @@ import {
   buildCierreWhatsAppText,
   buildMigratedConcentradoData,
   buildPreciosPorUnidades,
+  buildResumenSemanaDocsForLote,
   calcularLineaVenta,
   calcularTotalesVenta,
   canUpdateNumeroInicialFacturacion,
   canUserEditDeleteRecogida,
+  chunkIntoBatches,
+  coalesceOutboxMutations,
   computeAmortizacionAvesSemana,
   computeBodegaEstado,
   computeBodegaParaManana,
@@ -50,17 +54,21 @@ import {
   computeGastosAsignadosALotePorSemana,
   computeGastosGeneralesEstado,
   computeLoteAnalytics,
+  computeMigrationParitySnapshot,
   computeRepartoGastoPorLote,
   computeResumenDinero,
   computeSaldoHuevosPorCalidad,
+  computeSaldosDesdeUltimoCierre,
   computeVentasEstado,
   convertirPrecioEntreUnidades,
   convertirUnidadAHuevos,
   detectFacturacionConflicts,
   detectaPalabraConcentrado,
   evaluateAlertasProductivasForLote,
+  evaluateCloudQuotaStatus,
   evaluateSeguimientoAlerta3Dias,
   formatConsecutiveCode,
+  formatRemoteChangeNotice,
   getNextFacturaNumber,
   getNextFechaRecurrente,
   getNextReciboNumber,
@@ -68,7 +76,10 @@ import {
   getPreciosProgramadosFuturos,
   getPrecioVigentePorCalidad,
   isDiaRecogidaCerrado,
+  isPendienteNumero,
   mergeSyncCollection,
+  PENDIENTE_NUMERO_LABEL,
+  planMigrationBatches,
   resolveDeviceSeriesLetter,
   validateNuevoAbono,
   validateRecogidaVsAvesVivas,
@@ -2788,5 +2799,237 @@ describe('Motor de cálculos de Granja Contable', () => {
     expect(seg.resultado).toBe('recuperado');
   });
 });
+
+describe('Utilidades de sincronización en la nube (Firebase Spark)', () => {
+  it('evalúa alertas de cuota gratuita al 70%, 90% y excedida', () => {
+    expect(
+      evaluateCloudQuotaStatus({ readsToday: 1000, writesToday: 500, quotaExceededFlag: false }).level
+    ).toBe('ok');
+    expect(
+      evaluateCloudQuotaStatus({ readsToday: 36000, writesToday: 100, quotaExceededFlag: false }).level
+    ).toBe('warning_70');
+    expect(
+      evaluateCloudQuotaStatus({ readsToday: 100, writesToday: 18500, quotaExceededFlag: false }).level
+    ).toBe('critical_90');
+    expect(
+      evaluateCloudQuotaStatus({ readsToday: 100, writesToday: 100, quotaExceededFlag: true }).level
+    ).toBe('exceeded');
+  });
+
+  it('divide lotes de migración en máximo 400 documentos y pausa al tope diario de 15,000', () => {
+    const items = Array.from({ length: 850 }, (_, i) => i);
+    const batches = chunkIntoBatches(items, 400);
+    expect(batches).toHaveLength(3);
+    expect(batches[0]).toHaveLength(400);
+    expect(batches[2]).toHaveLength(50);
+
+    const plan = planMigrationBatches(20000, 1000, 15000, 400);
+    expect(plan.allowedTodayDocs).toBe(14000);
+    expect(plan.remainingForTomorrowDocs).toBe(6000);
+    expect(plan.pausedByDailyCap).toBe(true);
+    expect(plan.batchesToday).toBe(35);
+  });
+
+  it('compacta mutaciones repetidas en la cola offline conservando la más reciente por documento', () => {
+    const raw: SyncOutboxItem[] = [
+      {
+        id: 'recogidasHuevo::r1',
+        tableName: 'recogidasHuevo',
+        docId: 'r1',
+        granjaId: 'G1',
+        action: 'upsert',
+        queuedAt: '2025-09-10T10:00:00.000Z',
+        attempts: 0,
+      },
+      {
+        id: 'recogidasHuevo::r1',
+        tableName: 'recogidasHuevo',
+        docId: 'r1',
+        granjaId: 'G1',
+        action: 'delete',
+        queuedAt: '2025-09-10T10:01:00.000Z',
+        attempts: 0,
+      },
+      {
+        id: 'ventasHuevo::v1',
+        tableName: 'ventasHuevo',
+        docId: 'v1',
+        granjaId: 'G1',
+        action: 'upsert',
+        queuedAt: '2025-09-10T09:59:00.000Z',
+        attempts: 0,
+      },
+    ];
+    const coalesced = coalesceOutboxMutations(raw);
+    expect(coalesced).toHaveLength(2);
+    expect(coalesced.find((x) => x.docId === 'r1')?.action).toBe('delete');
+  });
+
+  it('construye documentos resumenes_semana por etapa con IDs deterministas', () => {
+    const an = computeLoteAnalytics(
+      loteTest,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      DEFAULT_INVENTARIO_CONFIG,
+      DEFAULT_COSTOS_PARAMETROS
+    );
+    const docs = buildResumenSemanaDocsForLote({
+      lote: loteTest,
+      levanteSemanas: an.levanteSemanas,
+      produccionSemanas: an.produccionSemanas,
+      granjaId: 'ECOHUEV1',
+      dispositivoId: 'dev-a',
+      autor: 'Admin',
+    });
+    expect(Array.isArray(docs)).toBe(true);
+    for (const d of docs) {
+      expect(d.id).toMatch(/^res-lote-1-(lev|prod)-\d+$/);
+    }
+  });
+
+  it('calcula saldos actuales desde el último cierre confirmado más movimientos posteriores', () => {
+    const prodConc: ProductoConcentrado = {
+      ...baseMeta('prod-1'),
+      nombre: 'Postura Pico',
+      fase: 'pico',
+      marca: 'Finca',
+      kgPorBulto: 40,
+      stockMinimoBultos: 5,
+      activo: true,
+    };
+    const cierrePrevio: CierreDiaBodega = {
+      ...baseMeta('cie-1'),
+      fecha: '2025-09-10',
+      confirmado: true,
+      sinVentas: false,
+      saldoInicialHuevos: 0,
+      entraHoyHuevos: 1000,
+      vendidoHoyHuevos: 0,
+      otrasSalidasHoyHuevos: 0,
+      ajustesHoyHuevos: 0,
+      saldoFinalHuevos: 1000,
+      vendidoCOP: 0,
+      ingresadoCOP: 0,
+      porCobrarCOP: 0,
+      saldoFinalPorCalidad: { AA: 600, A: 400 },
+      saldoConcentradoPorProducto: { 'prod-1': { bultos: 10, kg: 400 } },
+      notas: '',
+    };
+    const clasPosterior: ClasificacionHuevoDiaria = {
+      ...baseMeta('clas-post'),
+      loteId: loteTest.id,
+      fecha: '2025-09-11',
+      AAAA: 0,
+      AAA: 0,
+      AA: 300,
+      A: 0,
+      B: 0,
+      C: 0,
+      Congolo: 0,
+      revolturaGrande: 0,
+      revolturaMediana: 0,
+      revolturaPequena: 0,
+      problemaColor: 0,
+      problemaCascara: 0,
+      vencido: 0,
+      roto: 0,
+      observaciones: '',
+    };
+    const ventaPosterior: VentaHuevo = {
+      ...baseMeta('ven-post'),
+      fecha: '2025-09-11',
+      clienteId: 'c1',
+      clienteNombre: 'Tienda',
+      numeroFactura: '01',
+      serieDispositivo: '',
+      items: [
+        {
+          calidad: 'A',
+          cantidad: 150,
+          unidad: 'huevos',
+          cantidadHuevos: 150,
+          precioPorUnidadCOP: 500,
+          subtotalCOP: 75000,
+        },
+      ],
+      totalHuevos: 150,
+      subtotalVentaCOP: 75000,
+      descuentoCOP: 0,
+      totalCobrarCOP: 75000,
+      formaPago: 'efectivo',
+      valorPagadoInicialCOP: 75000,
+      fechaLimitePago: null,
+      fechaCancelacion: '2025-09-11',
+      estado: 'pagada_cerrada',
+      notas: '',
+    };
+    const alimPosterior: RegistroAlimentoDia = {
+      ...baseMeta('lote-1_2025-09-11'),
+      loteId: loteTest.id,
+      fecha: '2025-09-11',
+      hora: '07:00',
+      etapa: 'produccion',
+      productoConcentradoId: 'prod-1',
+      consumoModo: 'bultos',
+      consumoCantidad: 2,
+      litrosAgua: 120,
+      observaciones: '',
+    };
+
+    const res = computeSaldosDesdeUltimoCierre({
+      cierresDia: [cierrePrevio],
+      clasificaciones: [clasPosterior],
+      recogidas: [],
+      ventas: [ventaPosterior],
+      otrasSalidas: [],
+      ajustesBodega: [],
+      productosConcentrado: [prodConc],
+      movimientosConcentrado: [],
+      registrosAlimentoDia: [alimPosterior],
+      lotes: [loteTest],
+    });
+
+    expect(res.ultimoCierreFecha).toBe('2025-09-10');
+    expect(res.saldoHuevosPorCalidad.AA).toBe(900);
+    expect(res.saldoHuevosPorCalidad.A).toBe(250);
+    expect(res.saldoHuevosTotal).toBe(1150);
+    expect(res.saldoConcentradoPorProducto['prod-1'].bultos).toBe(8);
+    expect(res.saldoConcentradoPorProducto['prod-1'].kg).toBe(320);
+  });
+
+  it('detecta numeración pendiente y formatea avisos breves de cambios remotos', () => {
+    expect(isPendienteNumero(PENDIENTE_NUMERO_LABEL)).toBe(true);
+    expect(isPendienteNumero('')).toBe(true);
+    expect(isPendienteNumero('F-004')).toBe(false);
+
+    const notice = formatRemoteChangeNotice(
+      'recogidasHuevo',
+      { autor: 'Juan Pérez (Operario)', loteId: loteTest.id },
+      [loteTest],
+      3
+    );
+    expect(notice).toBe('Juan Pérez registró la recogida 3 de Lote 3');
+
+    const parity = computeMigrationParitySnapshot({
+      lotes: [loteTest],
+      recogidas: [{ ...baseMeta('r1'), loteId: loteTest.id, fecha: '2025-09-10', hora: '09:00', cantidad: 850 }],
+      registrosProduccion: [],
+      registrosLevante: [],
+      movimientosConcentrado: [],
+      ventas: [],
+    });
+    expect(parity.ok).toBe(true);
+    expect(parity.preEggs).toBe(850);
+  });
+});
+
 
 

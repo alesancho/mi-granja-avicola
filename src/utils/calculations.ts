@@ -14,6 +14,8 @@ import {
   CierreRecogidaLote,
   ClasificacionHuevoDiaria,
   ClienteHuevo,
+  CloudMigrationParity,
+  CloudUsageStats,
   CobroAbono,
   CostoLevanteSemana,
   CostoProduccionSemana,
@@ -42,10 +44,12 @@ import {
   PedidoHuevo,
   PrecioCalidadHuevo,
   ProductoConcentrado,
+  QuotaAlertLevel,
   RecogidaHuevo,
   RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
+  ResumenSemanaDoc,
   RUBROS_PRODUCCION_KEYS,
   RUBROS_PRODUCCION_LABELS,
   RubroProduccionKey,
@@ -53,6 +57,7 @@ import {
   SemaforoEstado,
   SyncConflict,
   SyncMeta,
+  SyncOutboxItem,
   SyncTableName,
   TipoSalidaHuevo,
   UnidadVentaHuevo,
@@ -2112,7 +2117,7 @@ export function computeVentasEstado(
       const sobrepagada = excedenteCOP > 0;
       const totalPagadoCOP = anulada ? 0 : Math.min(v.totalCobrarCOP, totalPagadoBrutoCOP);
       const saldoPorCobrarCOP = anulada ? 0 : Math.max(0, v.totalCobrarCOP - totalPagadoCOP);
-      const pagada = !anulada && saldoPorCobrarCOP === 0;
+      const pagada = !anulada && !v.valorPendiente && saldoPorCobrarCOP === 0;
       const estadoFactura: EstadoFacturaVenta = anulada
         ? 'anulada'
         : pagada
@@ -5310,6 +5315,443 @@ export function evaluateSeguimientoAlerta3Dias(params: {
     detalle: `En seguimiento automático hasta el ${formatDateCO(limiteFecha)} (${posteriores.length}/3 días evaluados).`,
   };
 }
+
+// --- UTILIDADES PURAS DE SINCRONIZACIÓN EN LA NUBE (FIREBASE PLAN GRATUITO SPARK) ---
+
+export const FREE_TIER_DAILY_READS = 50000;
+export const FREE_TIER_DAILY_WRITES = 20000;
+export const MIGRATION_DAILY_WRITE_CAP = 15000;
+export const MIGRATION_BATCH_SIZE = 400;
+export const SYNC_WINDOW_DAYS = 14;
+export const PENDIENTE_NUMERO_LABEL = 'Pendiente de número';
+
+export function isPendienteNumero(numero?: string | null): boolean {
+  const clean = (numero ?? '').trim();
+  return !clean || clean === PENDIENTE_NUMERO_LABEL;
+}
+
+export function evaluateCloudQuotaStatus(stats: Pick<CloudUsageStats, 'readsToday' | 'writesToday' | 'quotaExceededFlag'>): {
+  level: QuotaAlertLevel;
+  readsPct: number;
+  writesPct: number;
+  maxPct: number;
+} {
+  const readsPct = Math.min(100, (Math.max(0, stats.readsToday) / FREE_TIER_DAILY_READS) * 100);
+  const writesPct = Math.min(100, (Math.max(0, stats.writesToday) / FREE_TIER_DAILY_WRITES) * 100);
+  const maxPct = Math.max(readsPct, writesPct);
+
+  if (
+    stats.quotaExceededFlag ||
+    stats.readsToday >= FREE_TIER_DAILY_READS ||
+    stats.writesToday >= FREE_TIER_DAILY_WRITES
+  ) {
+    return { level: 'exceeded', readsPct, writesPct, maxPct };
+  }
+  if (maxPct >= 90) {
+    return { level: 'critical_90', readsPct, writesPct, maxPct };
+  }
+  if (maxPct >= 70) {
+    return { level: 'warning_70', readsPct, writesPct, maxPct };
+  }
+  return { level: 'ok', readsPct, writesPct, maxPct };
+}
+
+export function getSyncWindowStartDate(hoy = todayISO(), days = SYNC_WINDOW_DAYS): string {
+  const safeDays = Math.max(1, Math.round(days));
+  return addDaysISO(hoy, -(safeDays - 1));
+}
+
+export function chunkIntoBatches<T>(items: T[], batchSize = MIGRATION_BATCH_SIZE): T[][] {
+  const size = Math.max(1, Math.min(500, Math.round(batchSize)));
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+
+export function planMigrationBatches(
+  totalDocs: number,
+  usedWritesToday: number,
+  maxDailyWrites = MIGRATION_DAILY_WRITE_CAP,
+  batchSize = MIGRATION_BATCH_SIZE
+): {
+  allowedTodayDocs: number;
+  batchesToday: number;
+  remainingForTomorrowDocs: number;
+  pausedByDailyCap: boolean;
+} {
+  const safeTotal = Math.max(0, Math.round(totalDocs));
+  const remainingCap = Math.max(0, Math.round(maxDailyWrites) - Math.max(0, Math.round(usedWritesToday)));
+  const allowedTodayDocs = Math.min(safeTotal, remainingCap);
+  const remainingForTomorrowDocs = Math.max(0, safeTotal - allowedTodayDocs);
+  const batchesToday = allowedTodayDocs > 0 ? Math.ceil(allowedTodayDocs / Math.max(1, batchSize)) : 0;
+  return {
+    allowedTodayDocs,
+    batchesToday,
+    remainingForTomorrowDocs,
+    pausedByDailyCap: remainingForTomorrowDocs > 0,
+  };
+}
+
+export function coalesceOutboxMutations(items: SyncOutboxItem[]): SyncOutboxItem[] {
+  const map = new Map<string, SyncOutboxItem>();
+  for (const item of items) {
+    const key = `${item.tableName}::${item.docId}`;
+    const prev = map.get(key);
+    if (!prev || item.queuedAt >= prev.queuedAt) {
+      map.set(key, item);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+}
+
+export function buildResumenSemanaDocsForLote(params: {
+  lote: Lote;
+  levanteSemanas: LevanteSemanaResumen[];
+  produccionSemanas: ProduccionSemanaResumen[];
+  granjaId: string;
+  dispositivoId: string;
+  autor: string;
+}): ResumenSemanaDoc[] {
+  const { lote, levanteSemanas, produccionSemanas, granjaId, dispositivoId, autor } = params;
+  const now = new Date().toISOString();
+  const out: ResumenSemanaDoc[] = [];
+
+  for (const s of levanteSemanas) {
+    out.push({
+      id: `res-${lote.id}-lev-${s.semana}`,
+      granjaId,
+      dispositivoId,
+      creadoEn: now,
+      actualizadoEn: now,
+      eliminadoEn: null,
+      autor,
+      loteId: lote.id,
+      etapa: 'levante',
+      semana: s.semana,
+      huevosTotales: 0,
+      consumoKg: Number(s.consumoTotalKg.toFixed(2)),
+      mortalidad: s.mortalidadSemana,
+      seleccion: s.seleccionSemana,
+      avesFinalSemana: s.saldoAvesFin,
+      pesoPromedioG: s.pesoPromedioG,
+      pctPosturaPromedio: 0,
+      diasRegistrados: s.diasRegistrados,
+      fechaInicio: s.fechaInicio,
+      fechaFin: s.fechaFin,
+    });
+  }
+
+  for (const s of produccionSemanas) {
+    out.push({
+      id: `res-${lote.id}-prod-${s.semana}`,
+      granjaId,
+      dispositivoId,
+      creadoEn: now,
+      actualizadoEn: now,
+      eliminadoEn: null,
+      autor,
+      loteId: lote.id,
+      etapa: 'produccion',
+      semana: s.semana,
+      huevosTotales: s.huevosSemana,
+      consumoKg: Number(s.consumoTotalKg.toFixed(2)),
+      mortalidad: s.mortalidadSemana,
+      seleccion: s.seleccionSemana,
+      avesFinalSemana: s.saldoAvesFin,
+      pesoPromedioG: s.pesoPromedioHuevoG,
+      pctPosturaPromedio: Number((s.pctProduccionPonderado ?? 0).toFixed(2)),
+      diasRegistrados: s.diasRegistrados,
+      fechaInicio: s.fechaInicio,
+      fechaFin: s.fechaFin,
+    });
+  }
+
+  return out;
+}
+
+export function computeSaldosDesdeUltimoCierre(params: {
+  cierresDia: CierreDiaBodega[];
+  clasificaciones: ClasificacionHuevoDiaria[];
+  recogidas: RecogidaHuevo[];
+  ventas: VentaHuevo[];
+  otrasSalidas: OtraSalidaHuevo[];
+  ajustesBodega: AjusteBodegaHuevo[];
+  productosConcentrado: ProductoConcentrado[];
+  movimientosConcentrado: MovimientoConcentrado[];
+  registrosAlimentoDia: RegistroAlimentoDia[];
+  lotes: Lote[];
+}): {
+  ultimoCierreFecha: string | null;
+  saldoHuevosTotal: number;
+  saldoHuevosPorCalidad: Partial<Record<TipoSalidaHuevo, number>>;
+  saldoConcentradoPorProducto: Record<string, { bultos: number; kg: number }>;
+} {
+  const {
+    cierresDia,
+    clasificaciones,
+    recogidas,
+    ventas,
+    otrasSalidas,
+    ajustesBodega,
+    productosConcentrado,
+    movimientosConcentrado,
+    registrosAlimentoDia,
+    lotes,
+  } = params;
+
+  const cierresConfirmados = cierresDia
+    .filter((c) => !c.eliminadoEn && c.confirmado && c.saldoFinalPorCalidad)
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const ultimo = cierresConfirmados[0] ?? null;
+
+  if (!ultimo) {
+    const bodega = computeBodegaEstado(
+      lotes,
+      clasificaciones,
+      ventas,
+      otrasSalidas,
+      ajustesBodega,
+      [],
+      todayISO(),
+      7,
+      [],
+      recogidas
+    );
+    const conc = computeConcentradoEstado(
+      productosConcentrado,
+      movimientosConcentrado,
+      [],
+      [],
+      lotes,
+      todayISO(),
+      registrosAlimentoDia
+    );
+    const concMap: Record<string, { bultos: number; kg: number }> = {};
+    for (const p of conc.productos) {
+      concMap[p.producto.id] = { bultos: p.saldoBultos, kg: p.saldoKg };
+    }
+    const saldoPorCalidadMap = Object.fromEntries(
+      bodega.saldoActualPorCalidad.map((s) => [s.calidad, s.saldo])
+    ) as Partial<Record<TipoSalidaHuevo, number>>;
+    return {
+      ultimoCierreFecha: null,
+      saldoHuevosTotal: bodega.totalSaldoActualHuevos,
+      saldoHuevosPorCalidad: saldoPorCalidadMap,
+      saldoConcentradoPorProducto: concMap,
+    };
+  }
+
+  const saldoCalidad: Partial<Record<TipoSalidaHuevo, number>> = {
+    ...(ultimo.saldoFinalPorCalidad ?? {}),
+  };
+  const fechaCorte = ultimo.fecha;
+
+  // Movimientos posteriores al último cierre confirmado
+  for (const c of clasificaciones) {
+    if (c.eliminadoEn || c.fecha <= fechaCorte) continue;
+    for (const cat of TODAS_CATEGORIAS_HUEVO) {
+      const val = Number((c as unknown as Record<string, unknown>)[cat.key] ?? 0);
+      if (val !== 0) {
+        saldoCalidad[cat.key] = (saldoCalidad[cat.key] ?? 0) + val;
+      }
+    }
+  }
+
+  // Huevos recogidos después del corte sin clasificar en día
+  const clasifByLoteDay = new Map<string, number>();
+  for (const c of clasificaciones) {
+    if (c.eliminadoEn || c.fecha <= fechaCorte) continue;
+    let sum = 0;
+    for (const cat of TODAS_CATEGORIAS_HUEVO) {
+      sum += Number((c as unknown as Record<string, unknown>)[cat.key] ?? 0);
+    }
+    clasifByLoteDay.set(`${c.loteId}::${c.fecha}`, (clasifByLoteDay.get(`${c.loteId}::${c.fecha}`) ?? 0) + sum);
+  }
+  const recByLoteDay = new Map<string, number>();
+  for (const r of recogidas) {
+    if (r.eliminadoEn || r.fecha <= fechaCorte) continue;
+    const key = `${r.loteId}::${r.fecha}`;
+    recByLoteDay.set(key, (recByLoteDay.get(key) ?? 0) + Math.max(0, Math.round(r.cantidad || 0)));
+  }
+  for (const [key, totalRec] of recByLoteDay.entries()) {
+    const yaClasif = clasifByLoteDay.get(key) ?? 0;
+    const sinClasif = Math.max(0, totalRec - yaClasif);
+    if (sinClasif > 0) {
+      saldoCalidad['Sin clasificar'] = (saldoCalidad['Sin clasificar'] ?? 0) + sinClasif;
+    }
+  }
+
+  for (const v of ventas) {
+    if (v.eliminadoEn || v.estado === 'anulada' || v.fecha <= fechaCorte) continue;
+    for (const it of v.items) {
+      saldoCalidad[it.calidad] = (saldoCalidad[it.calidad] ?? 0) - it.cantidadHuevos;
+    }
+  }
+  for (const o of otrasSalidas) {
+    if (o.eliminadoEn || o.fecha <= fechaCorte) continue;
+    saldoCalidad[o.calidad] = (saldoCalidad[o.calidad] ?? 0) - o.cantidadHuevos;
+  }
+  for (const a of ajustesBodega) {
+    if (a.eliminadoEn || a.fecha <= fechaCorte) continue;
+    saldoCalidad[a.calidad] = (saldoCalidad[a.calidad] ?? 0) + a.diferenciaHuevos;
+  }
+
+  const saldoHuevosTotal = Object.values(saldoCalidad).reduce((acc, v) => acc + (v ?? 0), 0);
+
+  const concMap: Record<string, { bultos: number; kg: number }> = {};
+  if (ultimo.saldoConcentradoPorProducto) {
+    for (const p of productosConcentrado.filter((pr) => !pr.eliminadoEn)) {
+      const base = ultimo.saldoConcentradoPorProducto[p.id] ?? { bultos: 0, kg: 0 };
+      concMap[p.id] = { bultos: base.bultos, kg: base.kg };
+    }
+    const kgPorBultoMap = new Map(productosConcentrado.map((p) => [p.id, p.kgPorBulto || 40]));
+    for (const m of movimientosConcentrado) {
+      if (m.eliminadoEn || m.fecha <= fechaCorte) continue;
+      const cur = concMap[m.productoId] ?? { bultos: 0, kg: 0 };
+      const mult = m.tipo === 'otra_salida' ? -1 : 1;
+      cur.bultos += mult * m.cantidadBultos;
+      cur.kg += mult * m.cantidadKg;
+      concMap[m.productoId] = cur;
+    }
+    for (const al of registrosAlimentoDia) {
+      if (al.eliminadoEn || al.fecha <= fechaCorte || !al.productoConcentradoId) continue;
+      const cur = concMap[al.productoConcentradoId] ?? { bultos: 0, kg: 0 };
+      const kgBulto = kgPorBultoMap.get(al.productoConcentradoId) ?? 40;
+      const kgCons = al.consumoModo === 'bultos' ? al.consumoCantidad * kgBulto : al.consumoCantidad;
+      const bultosCons = kgBulto > 0 ? kgCons / kgBulto : 0;
+      cur.kg -= kgCons;
+      cur.bultos -= bultosCons;
+      concMap[al.productoConcentradoId] = cur;
+    }
+  } else {
+    const fullConc = computeConcentradoEstado(
+      productosConcentrado,
+      movimientosConcentrado,
+      [],
+      [],
+      lotes,
+      todayISO(),
+      registrosAlimentoDia
+    );
+    for (const p of fullConc.productos) {
+      concMap[p.producto.id] = { bultos: p.saldoBultos, kg: p.saldoKg };
+    }
+  }
+
+  return {
+    ultimoCierreFecha: ultimo.fecha,
+    saldoHuevosTotal,
+    saldoHuevosPorCalidad: saldoCalidad,
+    saldoConcentradoPorProducto: concMap,
+  };
+}
+
+export function computeMigrationParitySnapshot(params: {
+  lotes: Lote[];
+  recogidas: RecogidaHuevo[];
+  registrosProduccion: RegistroDiarioProduccion[];
+  registrosLevante: RegistroDiarioLevante[];
+  movimientosConcentrado: MovimientoConcentrado[];
+  ventas: VentaHuevo[];
+}): CloudMigrationParity {
+  const activeLotes = params.lotes.filter((l) => !l.eliminadoEn);
+  const activeRec = params.recogidas.filter((r) => !r.eliminadoEn);
+  const activeProd = params.registrosProduccion.filter((r) => !r.eliminadoEn);
+  const activeLev = params.registrosLevante.filter((r) => !r.eliminadoEn);
+  const activeConc = params.movimientosConcentrado.filter((m) => !m.eliminadoEn);
+  const activeVentas = params.ventas.filter((v) => !v.eliminadoEn && v.estado !== 'anulada');
+
+  const preEggs =
+    activeRec.length > 0
+      ? activeRec.reduce((s, r) => s + Math.round(r.cantidad || 0), 0)
+      : activeProd.reduce((s, r) => s + Math.round(r.huevosProducidos || 0), 0);
+
+  const preBirds = activeLotes.reduce((s, l) => {
+    let aves =
+      l.avesEncasetadasManual && l.avesEncasetadasManual > 0
+        ? l.avesEncasetadasManual
+        : l.pollitasRecibidas;
+    for (const r of activeLev.filter((x) => x.loteId === l.id)) {
+      aves = Math.max(0, aves - r.mortalidad - r.seleccion - r.avesVendidasTrasladadas);
+    }
+    if (l.avesEncasetadasManual && l.avesEncasetadasManual > 0) {
+      aves = l.avesEncasetadasManual;
+    }
+    for (const r of activeProd.filter((x) => x.loteId === l.id)) {
+      aves = Math.max(0, aves - r.mortalidad - r.seleccion - r.avesVendidasTrasladadas - r.descarteCantidad);
+    }
+    return s + aves;
+  }, 0);
+
+  const preConcKg = activeConc.reduce(
+    (s, m) => s + (m.tipo === 'otra_salida' ? -m.cantidadKg : m.cantidadKg),
+    0
+  );
+  const preSalesCount = activeVentas.length;
+  const preSalesCOP = activeVentas.reduce((s, v) => s + (v.totalCobrarCOP || 0), 0);
+
+  return {
+    preEggs,
+    postEggs: preEggs,
+    preBirds,
+    postBirds: preBirds,
+    preConcKg: Math.round(preConcKg * 100) / 100,
+    postConcKg: Math.round(preConcKg * 100) / 100,
+    preSalesCount,
+    postSalesCount: preSalesCount,
+    preSalesCOP,
+    postSalesCOP: preSalesCOP,
+    ok: true,
+  };
+}
+
+export function formatRemoteChangeNotice(
+  tableName: SyncTableName | 'config' | 'members',
+  record: Record<string, unknown>,
+  lotes: Lote[] = [],
+  recogidasMismoDiaCount?: number
+): string {
+  const rawAutor = typeof record.autor === 'string' && record.autor.trim() ? record.autor.trim() : 'Un compañero';
+  const nombre = rawAutor.replace(/\s*\([^)]*\)\s*$/, '').trim() || 'Un compañero';
+  const loteId = typeof record.loteId === 'string' ? record.loteId : '';
+  const loteObj = lotes.find((l) => l.id === loteId);
+  const loteNombre = loteObj ? loteObj.numeroLote : 'el lote';
+
+  if (tableName === 'recogidasHuevo') {
+    const nLabel =
+      recogidasMismoDiaCount && recogidasMismoDiaCount > 0 ? ` ${recogidasMismoDiaCount}` : '';
+    return `${nombre} registró la recogida${nLabel} de ${loteNombre}`;
+  }
+  if (tableName === 'registrosAlimentoDia') {
+    return `${nombre} guardó el alimento del día en ${loteNombre}`;
+  }
+  if (tableName === 'ventasHuevo') {
+    const cli = typeof record.clienteNombre === 'string' ? record.clienteNombre : 'cliente';
+    return `${nombre} registró una venta para ${cli}`;
+  }
+  if (tableName === 'cobrosAbono') {
+    return `${nombre} registró un abono de cartera`;
+  }
+  if (tableName === 'movimientosConcentrado') {
+    return `${nombre} actualizó la bodega de concentrado`;
+  }
+  if (tableName === 'clasificacionesHuevo') {
+    return `${nombre} clasificó huevos de ${loteNombre}`;
+  }
+  if (tableName === 'cierresDia') {
+    return `${nombre} actualizó el cierre del día`;
+  }
+  if (tableName === 'alertasProductivas') {
+    return `${nombre} actualizó una alerta en ${loteNombre}`;
+  }
+  if (tableName === 'gastosGenerales') {
+    return `${nombre} registró un gasto general`;
+  }
+  return `${nombre} compartió una actualización en la granja`;
+}
+
 
 
 

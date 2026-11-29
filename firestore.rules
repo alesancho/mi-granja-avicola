@@ -1,0 +1,825 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Red de seguridad global: denegar todo por defecto
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Primitivas globales y control de identidad
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 140 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_.+\\-@]+$');
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isNullableStr(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isNullableDateStr(val) {
+      return val == null || isDateStr(val);
+    }
+
+    function hasValidSyncBase(data, farmId) {
+      return data.keys().hasAll([
+        'id',
+        'granjaId',
+        'dispositivoId',
+        'creadoEn',
+        'actualizadoEn',
+        'eliminadoEn',
+        'autor',
+        'autorUid',
+        'serverUpdatedAt'
+      ])
+      && isValidId(data.id)
+      && data.granjaId == farmId
+      && isNonEmptyStr(data.dispositivoId, 80)
+      && isNonEmptyStr(data.creadoEn, 64)
+      && isNonEmptyStr(data.actualizadoEn, 80)
+      && isNullableStr(data.eliminadoEn, 64)
+      && isNonEmptyStr(data.autor, 120)
+      && data.autorUid == request.auth.uid
+      && data.serverUpdatedAt == request.time;
+    }
+
+    function isImmutableOnUpdate() {
+      return incoming().id == existing().id
+        && incoming().granjaId == existing().granjaId
+        && incoming().creadoEn == existing().creadoEn;
+    }
+
+    function memberPath(farmId, email) {
+      return /databases/$(database)/documents/farms/$(farmId)/members/$(email);
+    }
+
+    function isFarmMember(farmId) {
+      return isVerifiedEmail()
+        && exists(memberPath(farmId, authEmail()))
+        && get(memberPath(farmId, authEmail())).data.activo == true
+        && get(memberPath(farmId, authEmail())).data.eliminadoEn == null;
+    }
+
+    function isFarmAdmin(farmId) {
+      return isFarmMember(farmId)
+        && get(memberPath(farmId, authEmail())).data.rol == 'Administrador';
+    }
+
+    // 3. Validadores de entidad (Anti-Update-Gap)
+    function isValidBootstrap(data) {
+      return data.keys().hasAll(['initialized', 'primaryFarmId', 'ownerUid', 'ownerEmail', 'createdAt', 'serverUpdatedAt'])
+        && data.keys().hasOnly(['initialized', 'primaryFarmId', 'ownerUid', 'ownerEmail', 'createdAt', 'serverUpdatedAt'])
+        && data.initialized == true
+        && isValidId(data.primaryFarmId)
+        && data.ownerUid == request.auth.uid
+        && data.ownerEmail == authEmail()
+        && isNonEmptyStr(data.createdAt, 64)
+        && data.serverUpdatedAt == request.time;
+    }
+
+    function isValidFarmRoot(data, farmId) {
+      return data.keys().hasAll(['id', 'nombre', 'ownerUid', 'ownerEmail', 'creadoEn', 'actualizadoEn', 'serverUpdatedAt'])
+        && data.keys().hasOnly(['id', 'nombre', 'ownerUid', 'ownerEmail', 'creadoEn', 'actualizadoEn', 'serverUpdatedAt'])
+        && data.id == farmId
+        && isNonEmptyStr(data.nombre, 120)
+        && data.ownerUid == request.auth.uid
+        && data.ownerEmail == authEmail()
+        && isNonEmptyStr(data.creadoEn, 64)
+        && isNonEmptyStr(data.actualizadoEn, 80)
+        && data.serverUpdatedAt == request.time;
+    }
+
+    function isValidMember(data, farmId, memberId) {
+      return data.keys().hasAll([
+        'id', 'granjaId', 'email', 'nombre', 'rol', 'uid', 'activo',
+        'creadoEn', 'actualizadoEn', 'eliminadoEn', 'autor', 'autorUid', 'serverUpdatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'granjaId', 'email', 'nombre', 'rol', 'uid', 'activo',
+        'creadoEn', 'actualizadoEn', 'eliminadoEn', 'autor', 'autorUid', 'serverUpdatedAt'
+      ])
+      && data.id == memberId
+      && isValidEmailId(memberId)
+      && data.granjaId == farmId
+      && data.email == memberId
+      && isNonEmptyStr(data.nombre, 100)
+      && data.rol in ['Administrador', 'Operario']
+      && isNullableStr(data.uid, 128)
+      && data.activo is bool
+      && isNonEmptyStr(data.creadoEn, 64)
+      && isNonEmptyStr(data.actualizadoEn, 80)
+      && isNullableStr(data.eliminadoEn, 64)
+      && isNonEmptyStr(data.autor, 120)
+      && data.autorUid == request.auth.uid
+      && data.serverUpdatedAt == request.time;
+    }
+
+    function isValidConfig(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll([
+          'granjaNombre', 'diasAlertaCobro', 'horaRecordatorioCierre',
+          'diasAlertaVejezHuevo', 'metodoProyeccionManana', 'modoVistaBodega',
+          'inventarioConfig', 'alertasConfig', 'facturacionConfig', 'facturarSinInternet'
+        ])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'granjaNombre', 'diasAlertaCobro', 'horaRecordatorioCierre',
+          'diasAlertaVejezHuevo', 'metodoProyeccionManana', 'modoVistaBodega',
+          'inventarioConfig', 'alertasConfig', 'facturacionConfig', 'facturarSinInternet',
+          'migradoConcentradoV1', 'migradoRecogidasAlimentoV1'
+        ])
+        && isNonEmptyStr(data.granjaNombre, 120)
+        && data.diasAlertaCobro is number && data.diasAlertaCobro >= 1 && data.diasAlertaCobro <= 365
+        && isStr(data.horaRecordatorioCierre, 10)
+        && data.diasAlertaVejezHuevo is number && data.diasAlertaVejezHuevo >= 1 && data.diasAlertaVejezHuevo <= 90
+        && data.metodoProyeccionManana in ['guia', 'promedio_7_dias']
+        && data.modoVistaBodega in ['panales', 'huevos', 'docenas']
+        && data.inventarioConfig is map
+        && data.alertasConfig is map
+        && data.facturacionConfig is map
+        && data.facturarSinInternet is bool;
+    }
+
+    function isValidLote(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll([
+          'razonSocial', 'lineaGenetica', 'numeroLote', 'fechaNacimiento',
+          'pollitasRecibidas', 'directorProduccion', 'granjaLevante', 'granjaProduccion',
+          'localizacion', 'altitud', 'numeroGalpon', 'tipoAlojamiento', 'programaLuz',
+          'equipoComederosBebederos', 'marcaAlimento', 'presentacionAlimento',
+          'semanaTrasladoProduccion', 'servicioTecnico', 'pesosHuevoConfig'
+        ])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'razonSocial', 'lineaGenetica', 'numeroLote', 'fechaNacimiento',
+          'pollitasRecibidas', 'avesEncasetadasManual', 'directorProduccion',
+          'granjaLevante', 'granjaProduccion', 'localizacion', 'altitud', 'numeroGalpon',
+          'tipoAlojamiento', 'programaLuz', 'equipoComederosBebederos', 'marcaAlimento',
+          'presentacionAlimento', 'semanaTrasladoProduccion', 'servicioTecnico', 'pesosHuevoConfig'
+        ])
+        && isStr(data.razonSocial, 120)
+        && isNonEmptyStr(data.lineaGenetica, 60)
+        && isNonEmptyStr(data.numeroLote, 80)
+        && isDateStr(data.fechaNacimiento)
+        && data.pollitasRecibidas is number && data.pollitasRecibidas >= 0 && data.pollitasRecibidas <= 1000000
+        && isStr(data.numeroGalpon, 40)
+        && data.pesosHuevoConfig is map;
+    }
+
+    function isValidRecogida(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['loteId', 'fecha', 'hora', 'cantidad'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'loteId', 'fecha', 'hora', 'cantidad', 'clasificacion', 'esMigrada',
+          'porVerificar', 'supera100Individual', 'verificadoConfirmado', 'verificadoNota',
+          'verificadoPor', 'verificadoEn', 'observaciones'
+        ])
+        && isValidId(data.loteId)
+        && isDateStr(data.fecha)
+        && isStr(data.hora, 10)
+        && data.cantidad is number && data.cantidad >= 0 && data.cantidad <= 2000000
+        && (!('verificadoNota' in data) || isStr(data.verificadoNota, 300))
+        && (!('observaciones' in data) || isStr(data.observaciones, 400));
+    }
+
+    function isValidAlimentoDia(data, farmId, alimentoId) {
+      return hasValidSyncBase(data, farmId)
+        && alimentoId == data.loteId + '_' + data.fecha
+        && data.keys().hasAll([
+          'loteId', 'fecha', 'hora', 'etapa', 'consumoModo',
+          'consumoCantidad', 'litrosAgua', 'observaciones'
+        ])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'loteId', 'fecha', 'hora', 'etapa', 'productoConcentradoId',
+          'consumoModo', 'consumoCantidad', 'litrosAgua', 'observaciones'
+        ])
+        && isValidId(data.loteId)
+        && isDateStr(data.fecha)
+        && isStr(data.hora, 10)
+        && data.etapa in ['levante', 'produccion']
+        && data.consumoModo in ['bultos', 'kg']
+        && data.consumoCantidad is number && data.consumoCantidad >= 0 && data.consumoCantidad <= 100000
+        && data.litrosAgua is number && data.litrosAgua >= 0 && data.litrosAgua <= 500000
+        && isStr(data.observaciones, 500);
+    }
+
+    function isValidAvesDia(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['tipoRegistro', 'loteId'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'tipoRegistro', 'loteId', 'fecha', 'mortalidad', 'seleccion',
+          'avesVendidasTrasladadas', 'litrosAgua', 'documentoEntradaAlimento',
+          'bultosEntran', 'consumoModo', 'consumoCantidad', 'productoConcentradoId',
+          'bultosTrasladados', 'huevosProducidos', 'descarteCantidad', 'descarteComprador',
+          'pesoPromedioG', 'uniformidadPct', 'observaciones',
+          'diaVida', 'fechaEjecutada', 'descripcion', 'via', 'dosisPedir',
+          'proveedorEjecutante', 'identificacionProducto', 'jornales',
+          'categoria', 'tipoMovimiento', 'cantidad', 'numeroDocumento'
+        ])
+        && data.tipoRegistro in ['levante', 'produccion', 'manejo', 'movimiento_inventario']
+        && isValidId(data.loteId)
+        && (!('fecha' in data) || isDateStr(data.fecha))
+        && (!('observaciones' in data) || isStr(data.observaciones, 500));
+    }
+
+    function isValidMovimientoHuevo(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['tipoMovimiento'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'tipoMovimiento', 'loteId', 'fecha', 'observaciones', 'notas',
+          'AAAA', 'AAA', 'AA', 'A', 'B', 'C', 'Congolo',
+          'revolturaGrande', 'revolturaMediana', 'revolturaPequena',
+          'problemaColor', 'problemaCascara', 'vencido', 'roto',
+          'calidad', 'cantidad', 'unidad', 'cantidadHuevos', 'motivo',
+          'conteoFisicoHuevos', 'saldoSistemaHuevos', 'diferenciaHuevos',
+          'fechaPedido', 'fechaEntrega', 'clienteId', 'clienteNombre',
+          'items', 'totalHuevos', 'estado', 'tipo', 'numeroDocumento', 'destinoCliente'
+        ])
+        && data.tipoMovimiento in ['clasificacion', 'otra_salida', 'ajuste', 'pedido', 'legacy_salida']
+        && (!('fecha' in data) || isDateStr(data.fecha))
+        && (!('observaciones' in data) || isStr(data.observaciones, 500))
+        && (!('notas' in data) || isStr(data.notas, 500));
+    }
+
+    function isValidMovimientoConcentrado(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['tipoRegistro'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'tipoRegistro', 'nombre', 'fase', 'marca', 'kgPorBulto', 'stockMinimoBultos', 'activo',
+          'fecha', 'productoId', 'tipo', 'cantidadBultos', 'cantidadKg',
+          'proveedor', 'numeroFactura', 'precioPendiente', 'motivo',
+          'conteoFisicoBultos', 'conteoFisicoKg', 'notas', 'origenLegacyKey'
+        ])
+        && data.tipoRegistro in ['producto', 'movimiento']
+        && (!('fecha' in data) || isDateStr(data.fecha))
+        && (!('notas' in data) || isStr(data.notas, 500));
+    }
+
+    function isValidCierreDia(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['tipoCierre', 'fecha'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'tipoCierre', 'fecha', 'confirmado', 'confirmadoPor', 'confirmadoEn', 'sinVentas',
+          'saldoInicialHuevos', 'entraHoyHuevos', 'vendidoHoyHuevos',
+          'otrasSalidasHoyHuevos', 'ajustesHoyHuevos', 'saldoFinalHuevos',
+          'saldoFinalPorCalidad', 'saldoConcentradoPorProducto', 'notas',
+          'loteId', 'cerrado', 'cerradoHora', 'cerradoPor', 'cerradoEn'
+        ])
+        && data.tipoCierre in ['bodega', 'recogida_lote']
+        && isDateStr(data.fecha);
+    }
+
+    function isValidVentaCantidad(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll([
+          'fecha', 'clienteId', 'clienteNombre', 'numeroFactura',
+          'items', 'totalHuevos', 'valorPendiente', 'notas'
+        ])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'loteId', 'fecha', 'horaCreacion', 'clienteId', 'clienteNombre',
+          'numeroFactura', 'serieDispositivo', 'numeroPendiente', 'items', 'totalHuevos',
+          'estado', 'valorPendiente', 'motivoAnulacion', 'anuladaEn', 'anuladaPor',
+          'reabiertaEn', 'reabiertaPor', 'motivoReapertura', 'notas', 'asignacionesLote'
+        ])
+        && isDateStr(data.fecha)
+        && isNonEmptyStr(data.clienteId, 100)
+        && isNonEmptyStr(data.clienteNombre, 120)
+        && isNonEmptyStr(data.numeroFactura, 60)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 30
+        && data.totalHuevos is number && data.totalHuevos >= 0 && data.totalHuevos <= 5000000
+        && data.valorPendiente is bool
+        && isStr(data.notas, 500);
+    }
+
+    function isValidVentaValorAdmin(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll([
+          'itemsPrecios', 'subtotalVentaCOP', 'descuentoCOP',
+          'totalCobrarCOP', 'formaPago', 'valorPagadoInicialCOP'
+        ])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'itemsPrecios', 'subtotalVentaCOP', 'descuentoCOP', 'totalCobrarCOP',
+          'formaPago', 'valorPagadoInicialCOP', 'fechaLimitePago', 'fechaCancelacion', 'estado'
+        ])
+        && data.itemsPrecios is list && data.itemsPrecios.size() <= 30
+        && data.subtotalVentaCOP is number && data.subtotalVentaCOP >= 0
+        && data.descuentoCOP is number && data.descuentoCOP >= 0
+        && data.totalCobrarCOP is number && data.totalCobrarCOP >= 0
+        && data.formaPago in ['efectivo', 'transferencia', 'credito']
+        && data.valorPagadoInicialCOP is number && data.valorPagadoInicialCOP >= 0
+        && (!('fechaLimitePago' in data) || isNullableDateStr(data.fechaLimitePago))
+        && (!('fechaCancelacion' in data) || isNullableDateStr(data.fechaCancelacion));
+    }
+
+    function isValidAbonoAdmin(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['ventaId', 'clienteId', 'fecha', 'montoCOP', 'formaPago', 'notas'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'ventaId', 'clienteId', 'loteId', 'numeroRecibo', 'serieDispositivo',
+          'numeroPendiente', 'fecha', 'montoCOP', 'formaPago', 'notas'
+        ])
+        && isValidId(data.ventaId)
+        && isNonEmptyStr(data.clienteId, 100)
+        && isDateStr(data.fecha)
+        && data.montoCOP is number && data.montoCOP >= 0 && data.montoCOP <= 1000000000
+        && data.formaPago in ['efectivo', 'transferencia']
+        && isStr(data.notas, 500);
+    }
+
+    function isValidPrecioAdmin(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['tipoPrecio'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'tipoPrecio', 'calidad', 'precioPorHuevoCOP', 'precioBandejaCOP', 'precioDocenaCOP',
+          'precioAnteriorPorHuevoCOP', 'fechaVigencia', 'origen', 'notas',
+          'clienteId', 'preciosEspeciales',
+          'valorResidualPct', 'semanasAmortizacion', 'precioBandejaCostosCOP',
+          'precioKgAlimentoDefectoCOP', 'metodoCosteoHuevo'
+        ])
+        && data.tipoPrecio in ['general', 'cliente_especial', 'parametros_costos'];
+    }
+
+    function isValidGastoAdmin(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['tipoGastoDoc'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'tipoGastoDoc', 'fecha', 'categoriaId', 'nombrePersonalizado', 'descripcion',
+          'valorCOP', 'proveedor', 'formaPago', 'loteIds', 'revisadoPorAdmin',
+          'recurrenteOrigenId', 'frecuencia', 'proximoVencimiento', 'ultimaAplicacion', 'activo',
+          'loteId', 'semana', 'esMensual', 'alistamiento', 'pollitas', 'alimentoManualOverride',
+          'tratamientos', 'fumigacionDesinfeccion', 'laboratorioControlInmune', 'vacunasManualOverride',
+          'manoObraNomina', 'horasExtras', 'manoObraTemporal', 'canonArriendoDepreciacion',
+          'gasCalefaccion', 'gastosComunes', 'agua', 'electricidad', 'telefonoInternet', 'varios',
+          'materiaPrima', 'gastosPersonal', 'honorarios', 'impuestos', 'arrendamientos',
+          'serviciosPublicos', 'gastosLegales', 'mantenimientoReparaciones', 'adecuacionInstalaciones',
+          'gastosViaje', 'depreciaciones', 'amortizacionManualOverride', 'vacunasMedicamentos',
+          'bandejaManualOverride', 'mortalidadManualOverride', 'diversos', 'observaciones',
+          'preciosPorTipo', 'cantidadesOverride', 'avesDescarteCantidad', 'avesDescartePrecioUnit',
+          'movimientoId', 'precioPorBultoCOP', 'totalCOP', 'valorVentaCOP',
+          'valorPorBulto', 'descartePrecioPromedio', 'costoLote', 'valorVentaSacosCOP',
+          'vendidoCOP', 'ingresadoCOP', 'porCobrarCOP', 'categoriasGastoConfig', 'sugerenciasGastoOtro'
+        ])
+        && data.tipoGastoDoc in [
+          'general', 'recurrente', 'costo_levante', 'costo_produccion',
+          'venta_semanal', 'concentrado_valor', 'aves_valor', 'cierre_valor', 'categorias_config'
+        ];
+    }
+
+    function isValidCliente(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['nombre', 'telefono', 'notas'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'nombre', 'telefono', 'notas'
+        ])
+        && isNonEmptyStr(data.nombre, 120)
+        && isStr(data.telefono, 40)
+        && isStr(data.notas, 400);
+    }
+
+    function isValidAlerta(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll([
+          'loteId', 'fecha', 'tipo', 'nivel', 'valorActual', 'diasBaseUsados', 'checklist', 'estado'
+        ])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'loteId', 'fecha', 'tipo', 'nivel', 'valorActual', 'valorBase10d', 'valorEsperado',
+          'valorGuia', 'caidaPuntos', 'desviacionPct', 'diasBaseUsados', 'checklist', 'estado',
+          'accionTomada', 'accionFecha', 'accionResponsable', 'seguimientoResultado', 'seguimientoDetalle'
+        ])
+        && isValidId(data.loteId)
+        && isDateStr(data.fecha)
+        && data.tipo in ['caida_postura', 'bajo_guia', 'consumo_alimento', 'mortalidad_alta']
+        && data.nivel in ['amarillo', 'rojo']
+        && data.valorActual is number
+        && data.diasBaseUsados is number
+        && data.checklist is map
+        && data.estado in ['activa', 'atendida'];
+    }
+
+    function isValidContador(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['siguienteNumero'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'siguienteNumero'
+        ])
+        && data.siguienteNumero is number
+        && data.siguienteNumero >= 1
+        && data.siguienteNumero <= 100000000;
+    }
+
+    function isValidResumenSemana(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll([
+          'loteId', 'etapa', 'semana', 'huevosTotales', 'consumoKg',
+          'mortalidad', 'seleccion', 'avesFinalSemana', 'pctPosturaPromedio', 'diasRegistrados'
+        ])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'loteId', 'etapa', 'semana', 'huevosTotales', 'consumoKg', 'mortalidad', 'seleccion',
+          'avesFinalSemana', 'pesoPromedioG', 'pctPosturaPromedio', 'diasRegistrados', 'fechaInicio', 'fechaFin'
+        ])
+        && isValidId(data.loteId)
+        && data.etapa in ['levante', 'produccion']
+        && data.semana is number && data.semana >= 1 && data.semana <= 200
+        && data.huevosTotales is number
+        && data.consumoKg is number
+        && data.mortalidad is number
+        && data.seleccion is number
+        && data.avesFinalSemana is number
+        && data.pctPosturaPromedio is number
+        && data.diasRegistrados is number;
+    }
+
+    function isValidGuiaLinea(data, farmId) {
+      return hasValidSyncBase(data, farmId)
+        && data.keys().hasAll(['lineaGenetica', 'levante', 'produccion'])
+        && data.keys().hasOnly([
+          'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
+          'autor', 'autorUid', 'serverUpdatedAt',
+          'lineaGenetica', 'levante', 'produccion'
+        ])
+        && isNonEmptyStr(data.lineaGenetica, 80)
+        && data.levante is list && data.levante.size() <= 40
+        && data.produccion is list && data.produccion.size() <= 120;
+    }
+
+    // 4. Consulta collectionGroup para encontrar la granja asignada al correo autenticado
+    match /{path=**}/members/{memberId} {
+      allow list: if isVerifiedEmail() && resource.data.email == authEmail();
+    }
+
+    // 5. Documento bootstrap inicial (solo lectura autenticada y creación única atómica)
+    match /meta/{docId} {
+      allow get: if isVerifiedEmail() && docId == 'bootstrap';
+      allow list: if false;
+      allow create: if isVerifiedEmail()
+        && docId == 'bootstrap'
+        && !exists(/databases/$(database)/documents/meta/bootstrap)
+        && isValidBootstrap(incoming());
+      allow update, delete: if false;
+    }
+
+    // 6. Granja raíz y todas sus subcolecciones
+    match /farms/{farmId} {
+      allow get: if isValidId(farmId) && isFarmMember(farmId);
+      allow list: if false;
+      allow create: if isVerifiedEmail()
+        && isValidId(farmId)
+        && isValidFarmRoot(incoming(), farmId)
+        && getAfter(memberPath(farmId, authEmail())).data.rol == 'Administrador';
+      allow update: if isValidId(farmId)
+        && isFarmAdmin(farmId)
+        && isValidFarmRoot(incoming(), farmId)
+        && incoming().id == existing().id
+        && incoming().creadoEn == existing().creadoEn
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().ownerEmail == existing().ownerEmail;
+      allow delete: if false;
+
+      // Subcolección members (PII restringido al propio usuario o Admin)
+      match /members/{memberId} {
+        allow get: if isValidId(farmId) && isValidEmailId(memberId)
+          && isFarmMember(farmId)
+          && (memberId == authEmail() || isFarmAdmin(farmId));
+        allow list: if isValidId(farmId)
+          && (isFarmAdmin(farmId) || resource.data.email == authEmail());
+        allow create: if isVerifiedEmail()
+          && isValidId(farmId)
+          && isValidMember(incoming(), farmId, memberId)
+          && (
+            isFarmAdmin(farmId)
+            || (
+              memberId == authEmail()
+              && incoming().rol == 'Administrador'
+              && incoming().uid == request.auth.uid
+              && getAfter(/databases/$(database)/documents/farms/$(farmId)).data.ownerUid == request.auth.uid
+            )
+          );
+        allow update: if isVerifiedEmail()
+          && isValidId(farmId)
+          && isValidMember(incoming(), farmId, memberId)
+          && incoming().id == existing().id
+          && incoming().granjaId == existing().granjaId
+          && incoming().email == existing().email
+          && incoming().creadoEn == existing().creadoEn
+          && (
+            isFarmAdmin(farmId)
+            || (
+              memberId == authEmail()
+              && isFarmMember(farmId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'nombre', 'actualizadoEn', 'autor', 'autorUid', 'dispositivoId', 'serverUpdatedAt'])
+              && incoming().rol == existing().rol
+              && incoming().activo == existing().activo
+              && incoming().eliminadoEn == existing().eliminadoEn
+              && incoming().uid == request.auth.uid
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Configuración compartida no financiera (solo Admin escribe)
+      match /config/{configId} {
+        allow get: if isValidId(farmId) && isValidId(configId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(configId) && isFarmAdmin(farmId) && isValidConfig(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(configId) && isFarmAdmin(farmId) && isValidConfig(incoming(), farmId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Lotes y galpones (solo Admin escribe)
+      match /lotes/{loteId} {
+        allow get: if isValidId(farmId) && isValidId(loteId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(loteId) && isFarmAdmin(farmId) && isValidLote(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(loteId) && isFarmAdmin(farmId) && isValidLote(incoming(), farmId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Recogidas de huevo diarias (Operario crea y edita/anula solo las suyas; Admin cualquiera)
+      match /recogidas/{recogidaId} {
+        allow get: if isValidId(farmId) && isValidId(recogidaId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(recogidaId) && isFarmMember(farmId) && isValidRecogida(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(recogidaId)
+          && isValidRecogida(incoming(), farmId)
+          && isImmutableOnUpdate()
+          && (
+            isFarmAdmin(farmId)
+            || (
+              isFarmMember(farmId)
+              && existing().autorUid == request.auth.uid
+              && incoming().fecha == existing().fecha
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'hora', 'cantidad', 'clasificacion', 'porVerificar', 'supera100Individual',
+                'verificadoConfirmado', 'verificadoNota', 'verificadoPor', 'verificadoEn',
+                'observaciones', 'eliminadoEn', 'actualizadoEn', 'dispositivoId', 'autor',
+                'autorUid', 'serverUpdatedAt'
+              ])
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Alimento y agua del día (ID fijo lote_fecha; Operario y Admin)
+      match /alimento_dia/{alimentoId} {
+        allow get: if isValidId(farmId) && isValidId(alimentoId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(alimentoId) && isFarmMember(farmId) && isValidAlimentoDia(incoming(), farmId, alimentoId);
+        allow update: if isValidId(farmId) && isValidId(alimentoId) && isFarmMember(farmId) && isValidAlimentoDia(incoming(), farmId, alimentoId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Aves del día, pesajes, manejos no financieros e inventarios físicos (Operario y Admin)
+      match /aves_dia/{aveDiaId} {
+        allow get: if isValidId(farmId) && isValidId(aveDiaId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(aveDiaId) && isFarmMember(farmId) && isValidAvesDia(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(aveDiaId) && isFarmMember(farmId) && isValidAvesDia(incoming(), farmId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Movimientos de huevo no financieros (Operario: clasificación / otra_salida; Admin: todos incl. ajuste y pedido)
+      match /movimientos_huevo/{movHuevoId} {
+        allow get: if isValidId(farmId) && isValidId(movHuevoId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(movHuevoId)
+          && isValidMovimientoHuevo(incoming(), farmId)
+          && (
+            isFarmAdmin(farmId)
+            || (isFarmMember(farmId) && incoming().tipoMovimiento in ['clasificacion', 'otra_salida'])
+          );
+        allow update: if isValidId(farmId) && isValidId(movHuevoId)
+          && isValidMovimientoHuevo(incoming(), farmId)
+          && isImmutableOnUpdate()
+          && (
+            isFarmAdmin(farmId)
+            || (isFarmMember(farmId) && existing().tipoMovimiento in ['clasificacion', 'otra_salida'] && incoming().tipoMovimiento == existing().tipoMovimiento)
+          );
+        allow delete: if false;
+      }
+
+      // Concentrado físico sin valores monetarios (Operario solo crea entradas con precioPendiente == true; Admin todo)
+      match /movimientos_concentrado/{movConcId} {
+        allow get: if isValidId(farmId) && isValidId(movConcId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(movConcId)
+          && isValidMovimientoConcentrado(incoming(), farmId)
+          && (
+            isFarmAdmin(farmId)
+            || (
+              isFarmMember(farmId)
+              && incoming().tipoRegistro == 'movimiento'
+              && incoming().tipo == 'entrada'
+              && incoming().precioPendiente == true
+            )
+          );
+        allow update: if isValidId(farmId) && isValidId(movConcId)
+          && isFarmAdmin(farmId)
+          && isValidMovimientoConcentrado(incoming(), farmId)
+          && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Cierres del día (solo Admin cierra bodega; Operario solo puede cerrar recogida_lote)
+      match /cierres_dia/{cierreId} {
+        allow get: if isValidId(farmId) && isValidId(cierreId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(cierreId)
+          && isValidCierreDia(incoming(), farmId)
+          && (
+            isFarmAdmin(farmId)
+            || (isFarmMember(farmId) && incoming().tipoCierre == 'recogida_lote')
+          );
+        allow update: if isValidId(farmId) && isValidId(cierreId)
+          && isValidCierreDia(incoming(), farmId)
+          && isImmutableOnUpdate()
+          && (
+            isFarmAdmin(farmId)
+            || (isFarmMember(farmId) && existing().tipoCierre == 'recogida_lote' && incoming().tipoCierre == 'recogida_lote')
+          );
+        allow delete: if false;
+      }
+
+      // Ventas (cantidades únicamente; Operario crea con valorPendiente == true, Admin edita/completa/anula)
+      match /ventas/{ventaId} {
+        allow get: if isValidId(farmId) && isValidId(ventaId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(ventaId)
+          && isValidVentaCantidad(incoming(), farmId)
+          && (
+            isFarmAdmin(farmId)
+            || (isFarmMember(farmId) && incoming().valorPendiente == true)
+          );
+        allow update: if isValidId(farmId) && isValidId(ventaId)
+          && isFarmAdmin(farmId)
+          && isValidVentaCantidad(incoming(), farmId)
+          && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Valores monetarios de ventas (SOLO ADMINISTRADOR: lectura y escritura prohibidas para Operario)
+      match /ventas_valores/{ventaId} {
+        allow get: if isValidId(farmId) && isValidId(ventaId) && isFarmAdmin(farmId);
+        allow list: if isValidId(farmId) && isFarmAdmin(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(ventaId) && isFarmAdmin(farmId) && isValidVentaValorAdmin(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(ventaId) && isFarmAdmin(farmId) && isValidVentaValorAdmin(incoming(), farmId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Abonos y cobros (SOLO ADMINISTRADOR)
+      match /abonos/{abonoId} {
+        allow get: if isValidId(farmId) && isValidId(abonoId) && isFarmAdmin(farmId);
+        allow list: if isValidId(farmId) && isFarmAdmin(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(abonoId) && isFarmAdmin(farmId) && isValidAbonoAdmin(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(abonoId) && isFarmAdmin(farmId) && isValidAbonoAdmin(incoming(), farmId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Precios vigentes, especiales y parámetros de costos (SOLO ADMINISTRADOR)
+      match /precios/{precioId} {
+        allow get: if isValidId(farmId) && isValidId(precioId) && isFarmAdmin(farmId);
+        allow list: if isValidId(farmId) && isFarmAdmin(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(precioId) && isFarmAdmin(farmId) && isValidPrecioAdmin(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(precioId) && isFarmAdmin(farmId) && isValidPrecioAdmin(incoming(), farmId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Gastos, costos semanales y valores de compras (SOLO ADMINISTRADOR)
+      match /gastos/{gastoId} {
+        allow get: if isValidId(farmId) && isValidId(gastoId) && isFarmAdmin(farmId);
+        allow list: if isValidId(farmId) && isFarmAdmin(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(gastoId) && isFarmAdmin(farmId) && isValidGastoAdmin(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(gastoId) && isFarmAdmin(farmId) && isValidGastoAdmin(incoming(), farmId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Clientes básicos (sin precios especiales; Operario crea al vender, Admin edita)
+      match /clientes/{clienteId} {
+        allow get: if isValidId(farmId) && isValidId(clienteId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(clienteId) && isFarmMember(farmId) && isValidCliente(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(clienteId) && isFarmAdmin(farmId) && isValidCliente(incoming(), farmId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Alertas productivas (Operario solo marca checklist; Admin atiende y edita todo)
+      match /alertas/{alertaId} {
+        allow get: if isValidId(farmId) && isValidId(alertaId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(alertaId) && isFarmMember(farmId) && isValidAlerta(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(alertaId)
+          && isValidAlerta(incoming(), farmId)
+          && isImmutableOnUpdate()
+          && (
+            isFarmAdmin(farmId)
+            || (
+              isFarmMember(farmId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'checklist', 'actualizadoEn', 'autor', 'autorUid', 'dispositivoId', 'serverUpdatedAt'
+              ])
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Contadores transaccionales de facturas y recibos
+      match /contadores/{contadorId} {
+        allow get: if isValidId(farmId) && isValidId(contadorId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(contadorId) && isFarmMember(farmId) && isValidContador(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(contadorId)
+          && isFarmMember(farmId)
+          && isValidContador(incoming(), farmId)
+          && isImmutableOnUpdate()
+          && incoming().siguienteNumero >= existing().siguienteNumero;
+        allow delete: if false;
+      }
+
+      // Resúmenes semanales por lote para históricos y Excel sin leer todo el historial
+      match /resumenes_semana/{resumenId} {
+        allow get: if isValidId(farmId) && isValidId(resumenId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(resumenId) && isFarmMember(farmId) && isValidResumenSemana(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(resumenId) && isFarmMember(farmId) && isValidResumenSemana(incoming(), farmId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+
+      // Guías genéticas (un documento por línea genética; solo Admin escribe)
+      match /guias/{lineaId} {
+        allow get: if isValidId(farmId) && isValidId(lineaId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId) && resource.data.granjaId == farmId;
+        allow create: if isValidId(farmId) && isValidId(lineaId) && isFarmAdmin(farmId) && isValidGuiaLinea(incoming(), farmId);
+        allow update: if isValidId(farmId) && isValidId(lineaId) && isFarmAdmin(farmId) && isValidGuiaLinea(incoming(), farmId) && isImmutableOnUpdate();
+        allow delete: if false;
+      }
+    }
+  }
+}

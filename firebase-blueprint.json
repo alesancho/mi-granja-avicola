@@ -1,0 +1,409 @@
+{
+  "entities": {
+    "BootstrapMeta": {
+      "title": "BootstrapMeta",
+      "description": "Estado inicial de inicialización de la granja principal.",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean" },
+        "primaryFarmId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["initialized", "primaryFarmId", "ownerUid", "ownerEmail"]
+    },
+    "FarmRoot": {
+      "title": "FarmRoot",
+      "description": "Documento raíz de una granja avícola.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nombre": { "type": "string", "maxLength": 120 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "creadoEn": { "type": "string", "maxLength": 64 },
+        "actualizadoEn": { "type": "string", "maxLength": 80 }
+      },
+      "required": ["id", "nombre", "ownerUid", "ownerEmail", "creadoEn", "actualizadoEn"]
+    },
+    "FarmMember": {
+      "title": "FarmMember",
+      "description": "Miembro autorizado de la granja (Administrador u Operario) identificado por su correo de Google.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "granjaId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "nombre": { "type": "string", "maxLength": 100 },
+        "rol": { "type": "string", "enum": ["Administrador", "Operario"] },
+        "uid": { "type": "string", "maxLength": 128 },
+        "activo": { "type": "boolean" },
+        "creadoEn": { "type": "string", "maxLength": 64 },
+        "actualizadoEn": { "type": "string", "maxLength": 80 },
+        "eliminadoEn": { "type": "string", "maxLength": 64 },
+        "autor": { "type": "string", "maxLength": 120 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "email", "nombre", "rol", "activo", "creadoEn", "actualizadoEn"]
+    },
+    "FarmConfig": {
+      "title": "FarmConfig",
+      "description": "Configuración compartida no financiera de la granja.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "granjaNombre": { "type": "string", "maxLength": 120 },
+        "actualizadoEn": { "type": "string", "maxLength": 80 },
+        "autor": { "type": "string", "maxLength": 120 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "granjaNombre", "actualizadoEn", "autorUid"]
+    },
+    "Lote": {
+      "title": "Lote",
+      "description": "Ficha técnica del lote o galpón.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "numeroLote": { "type": "string", "maxLength": 80 },
+        "lineaGenetica": { "type": "string", "maxLength": 60 },
+        "fechaNacimiento": { "type": "string", "maxLength": 20 },
+        "pollitasRecibidas": { "type": "number" },
+        "eliminadoEn": { "type": "string", "maxLength": 64 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "numeroLote", "fechaNacimiento", "pollitasRecibidas", "actualizadoEn", "autor", "autorUid"]
+    },
+    "RecogidaHuevo": {
+      "title": "RecogidaHuevo",
+      "description": "Recogida individual de huevo al día.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 100 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "loteId": { "type": "string", "maxLength": 80 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "hora": { "type": "string", "maxLength": 10 },
+        "cantidad": { "type": "number" },
+        "autor": { "type": "string", "maxLength": 120 },
+        "autorUid": { "type": "string", "maxLength": 128 },
+        "eliminadoEn": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "granjaId", "loteId", "fecha", "hora", "cantidad", "creadoEn", "actualizadoEn", "autor", "autorUid"]
+    },
+    "AlimentoDia": {
+      "title": "AlimentoDia",
+      "description": "Registro único por lote y día de alimento y agua (ID fijo lote_fecha).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 140 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "loteId": { "type": "string", "maxLength": 80 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "hora": { "type": "string", "maxLength": 10 },
+        "etapa": { "type": "string", "enum": ["levante", "produccion"] },
+        "consumoModo": { "type": "string", "enum": ["bultos", "kg"] },
+        "consumoCantidad": { "type": "number" },
+        "litrosAgua": { "type": "number" },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "loteId", "fecha", "etapa", "consumoModo", "consumoCantidad", "litrosAgua", "creadoEn", "actualizadoEn", "autor", "autorUid"]
+    },
+    "AvesDia": {
+      "title": "AvesDia",
+      "description": "Mortalidad, selección, pesajes, manejos sanitarios e inventarios no financieros.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "tipoRegistro": { "type": "string", "enum": ["levante", "produccion", "manejo", "movimiento_inventario"] },
+        "loteId": { "type": "string", "maxLength": 80 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "tipoRegistro", "loteId", "creadoEn", "actualizadoEn", "autor", "autorUid"]
+    },
+    "MovimientoHuevo": {
+      "title": "MovimientoHuevo",
+      "description": "Clasificaciones, otras salidas, ajustes de bodega y pedidos (sin valores monetarios).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "tipoMovimiento": { "type": "string", "enum": ["clasificacion", "otra_salida", "ajuste", "pedido", "legacy_salida"] },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "tipoMovimiento", "creadoEn", "actualizadoEn", "autor", "autorUid"]
+    },
+    "MovimientoConcentrado": {
+      "title": "MovimientoConcentrado",
+      "description": "Catálogo de concentrados y movimientos físicos (solo cantidades, sin precios ni costos).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "tipoRegistro": { "type": "string", "enum": ["producto", "movimiento"] },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "tipo": { "type": "string", "enum": ["entrada", "otra_salida", "ajuste"] },
+        "cantidadBultos": { "type": "number" },
+        "cantidadKg": { "type": "number" },
+        "precioPendiente": { "type": "boolean" },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "tipoRegistro", "creadoEn", "actualizadoEn", "autor", "autorUid"]
+    },
+    "CierreDia": {
+      "title": "CierreDia",
+      "description": "Cierres diarios de bodega con saldos físicos y cierres de recogidas por lote.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "tipoCierre": { "type": "string", "enum": ["bodega", "recogida_lote"] },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "tipoCierre", "fecha", "creadoEn", "actualizadoEn", "autor", "autorUid"]
+    },
+    "VentaCantidad": {
+      "title": "VentaCantidad",
+      "description": "Despacho y cantidades de venta de huevo visibles para todos los miembros (sin precios ni totales en dinero).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "clienteId": { "type": "string", "maxLength": 100 },
+        "clienteNombre": { "type": "string", "maxLength": 120 },
+        "numeroFactura": { "type": "string", "maxLength": 60 },
+        "totalHuevos": { "type": "number" },
+        "valorPendiente": { "type": "boolean" },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "fecha", "clienteId", "clienteNombre", "numeroFactura", "totalHuevos", "valorPendiente", "creadoEn", "actualizadoEn", "autor", "autorUid"]
+    },
+    "VentaValorAdmin": {
+      "title": "VentaValorAdmin",
+      "description": "Valores monetarios de cada venta (solo Administrador).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "subtotalVentaCOP": { "type": "number" },
+        "descuentoCOP": { "type": "number" },
+        "totalCobrarCOP": { "type": "number" },
+        "formaPago": { "type": "string", "enum": ["efectivo", "transferencia", "credito"] },
+        "valorPagadoInicialCOP": { "type": "number" },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "subtotalVentaCOP", "descuentoCOP", "totalCobrarCOP", "formaPago", "valorPagadoInicialCOP", "actualizadoEn", "autorUid"]
+    },
+    "AbonoAdmin": {
+      "title": "AbonoAdmin",
+      "description": "Abonos y cobros de cartera (solo Administrador).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "ventaId": { "type": "string", "maxLength": 120 },
+        "clienteId": { "type": "string", "maxLength": 100 },
+        "montoCOP": { "type": "number" },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "ventaId", "clienteId", "montoCOP", "fecha", "creadoEn", "actualizadoEn", "autor", "autorUid"]
+    },
+    "PrecioAdmin": {
+      "title": "PrecioAdmin",
+      "description": "Lista de precios vigentes, precios especiales por cliente y parámetros de costos (solo Administrador).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "tipoPrecio": { "type": "string", "enum": ["general", "cliente_especial", "parametros_costos"] },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "tipoPrecio", "actualizadoEn", "autorUid"]
+    },
+    "GastoAdmin": {
+      "title": "GastoAdmin",
+      "description": "Gastos generales, recurrentes, costos semanales y valores de compras de concentrado/insumos (solo Administrador).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 140 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "tipoGastoDoc": { "type": "string", "enum": ["general", "recurrente", "costo_levante", "costo_produccion", "venta_semanal", "concentrado_valor", "aves_valor", "cierre_valor", "categorias_config"] },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "tipoGastoDoc", "actualizadoEn", "autorUid"]
+    },
+    "ClienteBasico": {
+      "title": "ClienteBasico",
+      "description": "Directorio básico de clientes sin precios especiales.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 100 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "nombre": { "type": "string", "maxLength": 120 },
+        "telefono": { "type": "string", "maxLength": 40 },
+        "notas": { "type": "string", "maxLength": 400 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "nombre", "creadoEn", "actualizadoEn", "autor", "autorUid"]
+    },
+    "AlertaProductiva": {
+      "title": "AlertaProductiva",
+      "description": "Alertas por caída de postura, consumo o mortalidad con lista de verificación.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 140 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "loteId": { "type": "string", "maxLength": 80 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "tipo": { "type": "string", "enum": ["caida_postura", "bajo_guia", "consumo_alimento", "mortalidad_alta"] },
+        "nivel": { "type": "string", "enum": ["amarillo", "rojo"] },
+        "estado": { "type": "string", "enum": ["activa", "atendida"] },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "loteId", "fecha", "tipo", "nivel", "estado", "checklist", "actualizadoEn", "autorUid"]
+    },
+    "Contador": {
+      "title": "Contador",
+      "description": "Contadores atómicos para consecutivos de facturas y recibos.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 40 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "siguienteNumero": { "type": "number" },
+        "actualizadoEn": { "type": "string", "maxLength": 80 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "siguienteNumero", "actualizadoEn", "autorUid"]
+    },
+    "ResumenSemana": {
+      "title": "ResumenSemana",
+      "description": "Resumen agregado semanal por lote para gráficos, tablero y Excel histórico.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 140 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "loteId": { "type": "string", "maxLength": 80 },
+        "etapa": { "type": "string", "enum": ["levante", "produccion"] },
+        "semana": { "type": "number" },
+        "huevosTotales": { "type": "number" },
+        "consumoKg": { "type": "number" },
+        "mortalidad": { "type": "number" },
+        "seleccion": { "type": "number" },
+        "avesFinalSemana": { "type": "number" },
+        "pctPosturaPromedio": { "type": "number" },
+        "diasRegistrados": { "type": "number" },
+        "actualizadoEn": { "type": "string", "maxLength": 80 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "loteId", "etapa", "semana", "actualizadoEn", "autorUid"]
+    },
+    "GuiaLinea": {
+      "title": "GuiaLinea",
+      "description": "Guía genética personalizada almacenada como un documento por línea.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "lineaGenetica": { "type": "string", "maxLength": 80 },
+        "actualizadoEn": { "type": "string", "maxLength": 80 },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "lineaGenetica", "actualizadoEn", "autorUid"]
+    }
+  },
+  "firestore": {
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/BootstrapMeta" },
+      "description": "Estado global de inicialización de la granja."
+    },
+    "/farms/{farmId}": {
+      "schema": { "$ref": "#/entities/FarmRoot" },
+      "description": "Documento raíz de cada granja."
+    },
+    "/farms/{farmId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/FarmMember" },
+      "description": "Miembros autorizados por correo Google y rol."
+    },
+    "/farms/{farmId}/config/{configId}": {
+      "schema": { "$ref": "#/entities/FarmConfig" },
+      "description": "Configuración compartida no financiera."
+    },
+    "/farms/{farmId}/lotes/{loteId}": {
+      "schema": { "$ref": "#/entities/Lote" },
+      "description": "Lotes y galpones."
+    },
+    "/farms/{farmId}/recogidas/{recogidaId}": {
+      "schema": { "$ref": "#/entities/RecogidaHuevo" },
+      "description": "Recogidas de huevo diarias."
+    },
+    "/farms/{farmId}/alimento_dia/{alimentoId}": {
+      "schema": { "$ref": "#/entities/AlimentoDia" },
+      "description": "Registro único por lote y día de alimento y agua."
+    },
+    "/farms/{farmId}/aves_dia/{aveDiaId}": {
+      "schema": { "$ref": "#/entities/AvesDia" },
+      "description": "Mortalidad, selección, pesajes, manejos sanitarios e inventarios."
+    },
+    "/farms/{farmId}/movimientos_huevo/{movHuevoId}": {
+      "schema": { "$ref": "#/entities/MovimientoHuevo" },
+      "description": "Clasificaciones y salidas físicas de bodega de huevo."
+    },
+    "/farms/{farmId}/movimientos_concentrado/{movConcId}": {
+      "schema": { "$ref": "#/entities/MovimientoConcentrado" },
+      "description": "Productos y movimientos físicos de concentrado (solo cantidades)."
+    },
+    "/farms/{farmId}/cierres_dia/{cierreId}": {
+      "schema": { "$ref": "#/entities/CierreDia" },
+      "description": "Cierres diarios de bodega con saldos y cierres de recogida."
+    },
+    "/farms/{farmId}/ventas/{ventaId}": {
+      "schema": { "$ref": "#/entities/VentaCantidad" },
+      "description": "Ventas y despachos de huevo (solo cantidades y cliente)."
+    },
+    "/farms/{farmId}/ventas_valores/{ventaId}": {
+      "schema": { "$ref": "#/entities/VentaValorAdmin" },
+      "description": "Valores monetarios de ventas (solo Administrador)."
+    },
+    "/farms/{farmId}/abonos/{abonoId}": {
+      "schema": { "$ref": "#/entities/AbonoAdmin" },
+      "description": "Cobros y abonos de cartera (solo Administrador)."
+    },
+    "/farms/{farmId}/precios/{precioId}": {
+      "schema": { "$ref": "#/entities/PrecioAdmin" },
+      "description": "Precios por calidad, precios especiales y parámetros de costos (solo Administrador)."
+    },
+    "/farms/{farmId}/gastos/{gastoId}": {
+      "schema": { "$ref": "#/entities/GastoAdmin" },
+      "description": "Gastos generales, recurrentes, costos semanales y costos de compras (solo Administrador)."
+    },
+    "/farms/{farmId}/clientes/{clienteId}": {
+      "schema": { "$ref": "#/entities/ClienteBasico" },
+      "description": "Clientes básicos sin precios especiales."
+    },
+    "/farms/{farmId}/alertas/{alertaId}": {
+      "schema": { "$ref": "#/entities/AlertaProductiva" },
+      "description": "Alertas productivas y lista de verificación."
+    },
+    "/farms/{farmId}/contadores/{contadorId}": {
+      "schema": { "$ref": "#/entities/Contador" },
+      "description": "Contadores transaccionales de facturas y recibos."
+    },
+    "/farms/{farmId}/resumenes_semana/{resumenId}": {
+      "schema": { "$ref": "#/entities/ResumenSemana" },
+      "description": "Resúmenes semanales precalculados por lote para históricos."
+    },
+    "/farms/{farmId}/guias/{lineaId}": {
+      "schema": { "$ref": "#/entities/GuiaLinea" },
+      "description": "Guías genéticas personalizadas (un documento por línea)."
+    }
+  }
+}

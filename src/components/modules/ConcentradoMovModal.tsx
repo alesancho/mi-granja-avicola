@@ -124,7 +124,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
-    setShowNewProd(activeProducts.length === 0);
+    setShowNewProd(isAdmin && activeProducts.length === 0);
 
     if (editingMovimiento) {
       setFecha(editingMovimiento.fecha);
@@ -429,7 +429,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
           <div>
             <div className="flex items-center justify-between">
               <label className={`text-xs font-bold ${FARM_UI.mutedText}`}>Producto</label>
-              {mode === 'entrada' && (
+              {isAdmin && mode === 'entrada' && (
                 <button
                   type="button"
                   onClick={() => setShowNewProd((v) => !v)}
@@ -440,6 +440,11 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                 </button>
               )}
             </div>
+            {!isAdmin && activeProducts.length === 0 && (
+              <div className="mt-1.5 rounded-2xl border border-[#D99110]/45 bg-[#FFF3D6] px-3 py-2 text-xs font-semibold text-[#6B4200] dark:border-[#F2A81D]/40 dark:bg-[#4A3211] dark:text-[#FCE09A]">
+                Aún no hay productos de concentrado configurados. Pide al Administrador que cree el primer producto.
+              </div>
+            )}
             {activeProducts.length > 0 && (
               <select
                 disabled={mode === 'completar_precio'}
@@ -467,7 +472,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
             )}
           </div>
 
-          {showNewProd && (
+          {isAdmin && showNewProd && (
             <div className={`${FARM_UI.cardSoft} space-y-2.5 p-3.5`}>
               <p className="text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
                 Nuevo producto de concentrado

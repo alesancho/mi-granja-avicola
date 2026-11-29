@@ -1,6 +1,6 @@
 # Granja Contable — Manual rápido de uso
 
-Aplicación contable y de registros productivos para granjas de gallinas ponedoras comerciales en Colombia. Funciona **100 % sin internet**, guarda todo en el teléfono (IndexedDB) y permite sincronizar datos entre celulares de la misma granja sin servidor central.
+Aplicación contable y de registros productivos para granjas de gallinas ponedoras comerciales en Colombia. Funciona **sin internet** con almacenamiento local (IndexedDB + caché persistente) y sincroniza **en tiempo real** entre todos los teléfonos de la granja mediante **Firebase (Cloud Firestore y Google Auth, plan gratuito Spark)**.
 
 ---
 
@@ -19,44 +19,52 @@ Aplicación contable y de registros productivos para granjas de gallinas ponedor
 
 ---
 
-## 2. Usuarios y PIN de 4 dígitos
+## 2. Acceso con Google, roles y bloqueo local con PIN
 
-La aplicación no pide correos ni contraseñas largas. Por defecto trae dos perfiles iniciales (que puedes cambiar o ampliar en **Más > Usuarios y PIN**):
-- **Administrador** (PIN inicial: `1234`): acceso completo a lotes, costos, ventas, balances, Excel, borrado y ajustes.
-- **Operario** (PIN inicial: `0000`): registro diario de aves, huevos, alimento, agua, vacunas e inventarios, además del tablero básico.
-
----
-
-## 3. Cómo compartir información entre teléfonos de la misma granja
-
-Cada teléfono guarda su propia copia completa y funciona de manera independiente. Para unir los datos:
-
-### Paso único: emparejar los teléfonos
-1. En el teléfono del **Administrador**, entra a **Más > Compartir entre teléfonos**. Verás un código de granja de 8 caracteres y un código QR.
-2. En el teléfono del **Operario**, entra a **Más > Compartir entre teléfonos**, toca **Escanear QR** (o escribe el código de 8 letras) y toca **Unirme**.
-
-### Opción principal: compartir archivo `.granja` (WhatsApp, Bluetooth o correo)
-1. En **Más > Compartir entre teléfonos**, toca **"Compartir cambios"**.
-2. Se genera un archivo cifrado `.granja` únicamente con los cambios recientes. Envíalo por WhatsApp, correo o Bluetooth al otro teléfono.
-3. En el otro teléfono, abre **Más > Compartir entre teléfonos**, toca **"Recibir cambios (.granja)"** y selecciona el archivo recibido.
-4. La aplicación combina los datos automáticamente, conserva el cambio más reciente y te muestra cuántos registros nuevos o actualizados entraron. Si dos teléfonos modificaron el mismo día sin haberse sincronizado antes, aparecerá una alerta en **Conflictos** con las dos versiones lado a lado para elegir la correcta sin perder información.
-
-### Opción alternativa: sincronizar cerca (mismo Wi-Fi, sin internet)
-1. Si ambos teléfonos están conectados al mismo router Wi-Fi, toca **"Iniciar envío cercano"** en un teléfono y escanea el QR desde el otro usando **"Escanear QR cercano"**.
+1. **Primer inicio de sesión**: La primera persona que entra con su cuenta de Google crea la granja y queda automáticamente como **Administrador**.
+2. **Invitar operarios o administradores**: Desde **Más > Personas**, el Administrador escribe el **correo de Google** y el rol (**Administrador** u **Operario**). Cuando esa persona inicie sesión con Google en su teléfono, quedará unida a la granja con su rol (sin poder ver ni editar precios, cartera o gastos si es Operario). Si alguien intenta entrar sin estar en la lista, verá **"No tienes acceso a esta granja"**.
+3. **Bloqueo local del teléfono con PIN de 4 dígitos**: En **Más > Personas** puedes activar un PIN local de 4 números como bloqueo privado de la pantalla de tu celular (no cambia de rol; los permisos dependen siempre de la cuenta de Google).
+4. **Configuración en Firebase Console (requerida para producción)**:
+   - Activa **Authentication > Sign-in method > Google**.
+   - En **Authentication > Settings > Authorized domains**, asegúrate de incluir:
+     - `localhost`
+     - `ais-dev-5snluveh7lsppll52ubiwg-355593534539.us-east1.run.app`
+     - `ais-pre-5snluveh7lsppll52ubiwg-355593534539.us-east1.run.app`
 
 ---
 
-## 4. Exportación a Excel y copias de respaldo
+## 3. Sincronización en tiempo real, modo sin conexión y plan gratuito Spark
 
-- En **Más > Descargar Excel (.xlsx)** puedes exportar todo un lote, un rango de fechas o toda la granja en un archivo `.xlsx` con las hojas `Iniciar`, `Manejos`, `Levante`, `PROD`, `INVENTARIOS`, `Sem-L`, `ECONO`, `Pr-Sem` y `Guías`, con encabezados fijos, formatos en pesos colombianos (COP) y fórmulas de Excel.
-- En **Más > Ajustes y respaldos** puedes guardar copias completas en formato `.json` cuando la app muestre el recordatorio semanal.
+- **Indicador superior**: Muestra **"Conectado"** (verde) cuando sincroniza en vivo, **"Enviando..."** al guardar, o **"Sin conexión: X cambios por enviar"** (amarillo) cuando estás sin señal en el galpón. Todo cambio entra al instante en el teléfono y sube automáticamente al recuperar internet.
+- **Facturas y recibos consecutivos**: Al tener internet, la numeración única se asigna automáticamente con transacción en la nube. Sin internet quedan como **"Pendiente de número"** y se numeran al reconectar (o puedes activar **"Facturar sin internet"** con series por teléfono en **Más > Ajustes**).
+- **Ahorro en plan gratuito Spark (50.000 lecturas / 20.000 escrituras diarias)**: La app escucha en tiempo real los últimos **14 días** y guarda resúmenes semanales. En **Semana** o **Más > Sincronización en la nube** puedes pulsar **"Ver historial completo (>14 días)"** cuando necesites consultar registros antiguos.
+- **Migración inicial de datos previos**: Si ya tenías registros locales antes de conectar la nube, el Administrador puede subirlos con seguridad en **Más > Sincronización en la nube > Subir mis datos locales a la nube** (en lotes con pausa automática al tope gratuito diario).
+- **Respaldo manual `.granja`**: Se conserva como respaldo secundario en **Más > Sincronización en la nube**.
 
 ---
 
-## 5. Desarrollo y pruebas técnicas
+## 4. Prueba rápida con dos cuentas (Administrador + Operario)
+
+1. Abre la app con tu cuenta principal de Google (**Administrador**) y crea tu granja.
+2. En **Más > Personas**, agrega un segundo correo de Google con rol **Operario**.
+3. Abre una ventana de incógnito o un segundo teléfono con ese segundo correo:
+   - El **Operario** podrá registrar recogidas, alimento del día, salidas de bodega y despachos (sin ver precios, cobros ni gastos).
+   - Al guardar una recogida como Operario, aparecerá en vivo en la pantalla del Administrador junto con un aviso breve, y el Administrador podrá asignar valor al despacho pendiente.
+
+---
+
+## 5. Exportación a Excel y copias de respaldo
+
+- En **Más > Descargar Excel (.xlsx)** puedes exportar todo un lote, un rango de fechas o toda la granja en un archivo `.xlsx` con las hojas `Iniciar`, `Manejos`, `Levante`, `PROD`, `INVENTARIOS`, `Sem-L`, `ECONO`, `Pr-Sem` y `Guías`.
+- En **Más > Ajustes y respaldos** puedes guardar copias completas en formato `.json`.
+
+---
+
+## 6. Desarrollo y pruebas técnicas
 
 ```bash
 npm install
-npm test        # Ejecuta pruebas unitarias del motor de cálculos y fusión P2P
+npm test        # Ejecuta pruebas unitarias del motor de cálculos, fusión y sincronización nube
 npm run build   # Compila la PWA lista para producción
 ```
+

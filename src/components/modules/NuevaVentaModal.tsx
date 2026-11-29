@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Plus, Tag, Trash2, UserPlus, X } from 'lucide-react';
 import { FARM_UI } from '../../theme/farmTheme';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../../types/farm';
 import {
   CALIDADES_VENTA_HUEVO,
+  PENDIENTE_NUMERO_LABEL,
   SaldoHuevoCalidad,
   buildPreciosPorUnidades,
   calcularLineaVenta,
@@ -46,6 +47,8 @@ interface NuevaVentaModalProps {
   huevosPorPanal?: number;
   nextNumeroFacturaPreview?: string;
   serieDispositivo?: string;
+  facturarSinInternet?: boolean;
+  editingVenta?: VentaHuevo | null;
   onClose: () => void;
   onSaveCliente: (cli: ClienteHuevo) => Promise<void>;
   onSaveVenta: (
@@ -80,6 +83,8 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   huevosPorPanal = 30,
   nextNumeroFacturaPreview = '01',
   serieDispositivo = '',
+  facturarSinInternet = false,
+  editingVenta = null,
   onClose,
   onSaveCliente,
   onSaveVenta,
@@ -87,6 +92,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   const UNIDAD_LABELS = getUnidadLabels(huevosPorPanal);
   const isAdmin = activeUser.rol === 'Administrador';
   const hoy = todayISO();
+  const isEditingValor = Boolean(editingVenta && isAdmin);
 
   const activeClientes = useMemo(
     () =>
@@ -102,8 +108,10 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
     return map;
   }, [saldoPorCalidad]);
 
-  const [fecha, setFecha] = useState(hoy);
-  const [clienteId, setClienteId] = useState<string>(activeClientes[0]?.id ?? '');
+  const [fecha, setFecha] = useState(editingVenta?.fecha ?? hoy);
+  const [clienteId, setClienteId] = useState<string>(
+    editingVenta?.clienteId ?? activeClientes[0]?.id ?? ''
+  );
 
   const selectedCliente = useMemo(
     () => activeClientes.find((c) => c.id === clienteId) ?? null,
@@ -111,6 +119,28 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   );
 
   const buildInitialRows = (cli: ClienteHuevo | null, refFecha: string): DraftRow[] => {
+    if (editingVenta && editingVenta.items.length > 0) {
+      return editingVenta.items.map((it) => {
+        const vigente = getPrecioVigentePorCalidad(
+          it.calidad,
+          preciosCalidad,
+          refFecha,
+          cli,
+          huevosPorPanal
+        );
+        const precioUnit =
+          it.precioPorUnidadCOP > 0
+            ? it.precioPorUnidadCOP
+            : getPrecioPorUnidadDesdeVigente(vigente, it.unidad, huevosPorPanal);
+        return {
+          calidad: it.calidad,
+          cantidad: String(it.cantidad),
+          unidad: it.unidad,
+          precioPorUnidad: String(precioUnit),
+          precioEditadoManual: it.precioPorUnidadCOP > 0,
+        };
+      });
+    }
     const conSaldo = saldoPorCalidad.filter((s) => s.saldo > 0);
     const baseList =
       conSaldo.length > 0
@@ -118,8 +148,13 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
         : (['AA', 'A'] as TipoSalidaHuevo[]);
     return baseList.map((calidad) => {
       const unidad: UnidadVentaHuevo = 'bandejas_30';
-      const vigente = getPrecioVigentePorCalidad(calidad, preciosCalidad, refFecha, cli, huevosPorPanal);
-      const precioUnit = getPrecioPorUnidadDesdeVigente(vigente, unidad, huevosPorPanal);
+      const vigente = isAdmin
+        ? getPrecioVigentePorCalidad(calidad, preciosCalidad, refFecha, cli, huevosPorPanal)
+        : null;
+      const precioUnit =
+        isAdmin && vigente
+          ? getPrecioPorUnidadDesdeVigente(vigente, unidad, huevosPorPanal)
+          : 0;
       return {
         calidad,
         cantidad: '',
@@ -131,18 +166,33 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   };
 
   const [rows, setRows] = useState<DraftRow[]>(() =>
-    buildInitialRows(activeClientes[0] ?? null, hoy)
+    buildInitialRows(
+      activeClientes.find((c) => c.id === (editingVenta?.clienteId ?? activeClientes[0]?.id)) ??
+        activeClientes[0] ??
+        null,
+      editingVenta?.fecha ?? hoy
+    )
   );
   const [soloParaEstaVenta, setSoloParaEstaVenta] = useState(false);
-  const [descuento, setDescuento] = useState('0');
-  const [formaPago, setFormaPago] = useState<FormaPagoVenta>('efectivo');
-  const [valorPagado, setValorPagado] = useState('');
+  const [descuento, setDescuento] = useState(
+    editingVenta ? String(editingVenta.descuentoCOP || 0) : '0'
+  );
+  const [formaPago, setFormaPago] = useState<FormaPagoVenta>(
+    editingVenta?.formaPago ?? 'efectivo'
+  );
+  const [valorPagado, setValorPagado] = useState(
+    editingVenta ? String(editingVenta.valorPagadoInicialCOP || 0) : ''
+  );
   const [pagadoEditadoManual, setPagadoEditadoManual] = useState(false);
-  const [fechaLimitePago, setFechaLimitePago] = useState('');
-  const [notas, setNotas] = useState('');
+  const [fechaLimitePago, setFechaLimitePago] = useState(
+    editingVenta?.fechaLimitePago ?? ''
+  );
+  const [notas, setNotas] = useState(editingVenta?.notas ?? '');
 
   // Alta rápida de cliente
-  const [showNewClient, setShowNewClient] = useState(activeClientes.length === 0);
+  const [showNewClient, setShowNewClient] = useState(
+    !editingVenta && activeClientes.length === 0
+  );
   const [newCliNombre, setNewCliNombre] = useState('');
   const [newCliTelefono, setNewCliTelefono] = useState('');
 
@@ -154,6 +204,26 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   const [confirmStockOverride, setConfirmStockOverride] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setErrorMsg(null);
+    setConfirmStockOverride(false);
+    if (editingVenta) {
+      const cli = activeClientes.find((c) => c.id === editingVenta.clienteId) ?? null;
+      setFecha(editingVenta.fecha);
+      setClienteId(editingVenta.clienteId);
+      setRows(buildInitialRows(cli, editingVenta.fecha));
+      setDescuento(String(editingVenta.descuentoCOP || 0));
+      setFormaPago(editingVenta.formaPago);
+      setValorPagado(String(editingVenta.valorPagadoInicialCOP || 0));
+      setPagadoEditadoManual(false);
+      setFechaLimitePago(editingVenta.fechaLimitePago ?? '');
+      setNotas(editingVenta.notas ?? '');
+      setShowNewClient(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingVenta?.id]);
 
   if (!open) return null;
 
@@ -185,16 +255,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
     .filter((r) => Number(r.cantidad) > 0)
     .map((r) => {
       const qty = Math.max(0, Number(r.cantidad) || 0);
-      const vigente = getPrecioVigentePorCalidad(
-        r.calidad,
-        preciosCalidad,
-        fecha,
-        selectedCliente,
-        huevosPorPanal
-      );
-      const priceUnit = isAdmin
-        ? Math.max(0, Number(r.precioPorUnidad) || 0)
-        : getPrecioPorUnidadDesdeVigente(vigente, r.unidad, huevosPorPanal);
+      const priceUnit = isAdmin ? Math.max(0, Number(r.precioPorUnidad) || 0) : 0;
       return calcularLineaVenta(r.calidad, qty, r.unidad, priceUnit, huevosPorPanal);
     });
 
@@ -248,7 +309,12 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
 
   const exceededQualities = computedItems
     .map((it) => {
-      const saldoDisp = saldoMap.get(it.calidad) ?? 0;
+      const prevEditedQty = isEditingValor
+        ? editingVenta?.items
+            .filter((oldIt) => oldIt.calidad === it.calidad)
+            .reduce((acc, oldIt) => acc + oldIt.cantidadHuevos, 0) ?? 0
+        : 0;
+      const saldoDisp = (saldoMap.get(it.calidad) ?? 0) + prevEditedQty;
       return {
         calidad: it.calidad,
         label: getCalidadLabel(it.calidad),
@@ -419,32 +485,37 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
         : 0;
       const saldoInicial = Math.max(0, totales.totalCobrarCOP - resolvedPagado);
       const esCreditoPendiente =
-        resolvedFormaPago === 'credito' || saldoInicial > 0;
+        !isAdmin || resolvedFormaPago === 'credito' || saldoInicial > 0;
 
       const venta: VentaHuevo = {
-        id: generateUUID(),
+        id: isEditingValor && editingVenta ? editingVenta.id : generateUUID(),
         granjaId,
         dispositivoId,
-        creadoEn: now,
+        creadoEn: isEditingValor && editingVenta ? editingVenta.creadoEn : now,
         actualizadoEn: nextHlc(dispositivoId),
         eliminadoEn: null,
         autor,
         loteId: 'GRANJA',
         fecha,
-        horaCreacion,
+        horaCreacion: isEditingValor && editingVenta ? editingVenta.horaCreacion : horaCreacion,
         clienteId: resolvedClienteId,
         clienteNombre: resolvedClienteNombre,
-        numeroFactura: nextNumeroFacturaPreview,
-        serieDispositivo,
+        numeroFactura:
+          isEditingValor && editingVenta ? editingVenta.numeroFactura : nextNumeroFacturaPreview,
+        serieDispositivo:
+          isEditingValor && editingVenta ? editingVenta.serieDispositivo : serieDispositivo,
+        numeroPendiente:
+          isEditingValor && editingVenta ? editingVenta.numeroPendiente : undefined,
+        valorPendiente: !isAdmin,
         estado: esCreditoPendiente ? 'pendiente' : 'pagada_cerrada',
         fechaLimitePago:
           isAdmin && esCreditoPendiente && fechaLimitePago ? fechaLimitePago : null,
         fechaCancelacion: esCreditoPendiente ? null : fecha,
         items: computedItems,
         totalHuevos: totales.totalHuevos,
-        subtotalVentaCOP: totales.subtotalVentaCOP,
-        descuentoCOP: totales.descuentoCOP,
-        totalCobrarCOP: totales.totalCobrarCOP,
+        subtotalVentaCOP: isAdmin ? totales.subtotalVentaCOP : 0,
+        descuentoCOP: isAdmin ? totales.descuentoCOP : 0,
+        totalCobrarCOP: isAdmin ? totales.totalCobrarCOP : 0,
         formaPago: resolvedFormaPago,
         valorPagadoInicialCOP: resolvedPagado,
         notas: notas.trim(),
@@ -528,10 +599,14 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
               id="nueva-venta-title"
               className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]"
             >
-              Nueva venta de huevo
+              {isEditingValor ? 'Completar valor de venta' : isAdmin ? 'Nueva venta de huevo' : 'Nuevo despacho de huevo'}
             </h2>
             <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-              Bodega única de la granja · Precios vigentes preestablecidos
+              {isEditingValor
+                ? 'Asigna precios y forma de pago al despacho registrado por el operario'
+                : isAdmin
+                ? 'Bodega única de la granja · Precios vigentes preestablecidos'
+                : 'Registra cantidades por calidad · El Administrador asignará el valor'}
             </p>
           </div>
           <button
@@ -616,16 +691,36 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
               <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
                 N° Factura consecutivo
               </label>
-              <input
-                type="text"
-                readOnly
-                value={nextNumeroFacturaPreview}
-                aria-label="Número de factura consecutivo automático"
-                className={`mt-1 cursor-default bg-[#F7EBD5]/70 font-extrabold text-[#3B2314] tabular-nums-mono dark:bg-[#241710] dark:text-[#F7BC46] ${FARM_UI.input}`}
-              />
-              <p className="mt-1 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
-                Se asigna automáticamente al guardar
-              </p>
+              {(() => {
+                const isOfflineNoSeries =
+                  !isEditingValor &&
+                  !facturarSinInternet &&
+                  typeof navigator !== 'undefined' &&
+                  !navigator.onLine;
+                const displayFolio = isEditingValor
+                  ? editingVenta?.numeroFactura || nextNumeroFacturaPreview
+                  : isOfflineNoSeries
+                  ? PENDIENTE_NUMERO_LABEL
+                  : nextNumeroFacturaPreview;
+                return (
+                  <>
+                    <input
+                      type="text"
+                      readOnly
+                      value={displayFolio}
+                      aria-label="Número de factura consecutivo automático"
+                      className={`mt-1 cursor-default bg-[#F7EBD5]/70 font-extrabold text-[#3B2314] tabular-nums-mono dark:bg-[#241710] dark:text-[#F7BC46] ${FARM_UI.input}`}
+                    />
+                    <p className="mt-1 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                      {isEditingValor
+                        ? 'Conserva el consecutivo del despacho'
+                        : isOfflineNoSeries
+                        ? 'Sin internet: se asignará consecutivo único al conectar'
+                        : 'Se asigna consecutivo en la nube al guardar'}
+                    </p>
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -1072,7 +1167,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
             className={FARM_UI.btnPrimary}
           >
             <CheckCircle2 className="h-5 w-5" strokeWidth={2.25} />
-            {saving ? 'Guardando...' : 'Guardar venta'}
+            {saving ? 'Guardando...' : isEditingValor ? 'Guardar valores' : isAdmin ? 'Guardar venta' : 'Guardar despacho'}
           </button>
         </div>
       </form>

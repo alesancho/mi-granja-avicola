@@ -5,6 +5,7 @@ import {
   CalendarCheck,
   CheckCircle2,
   Clock,
+  Cloud,
   Egg,
   FileSpreadsheet,
   PackagePlus,
@@ -121,6 +122,9 @@ interface DashboardViewProps {
   onOpenGastos: () => void;
   onGoToTab: (tab: NavTabPrincipal, subMas?: SubVistaMas) => void;
   onDownloadExcel: () => void;
+  cloudHistoryLoaded?: boolean;
+  loadingFullHistory?: boolean;
+  onLoadFullHistory?: () => Promise<unknown>;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -177,6 +181,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenGastos,
   onGoToTab,
   onDownloadExcel,
+  cloudHistoryLoaded = true,
+  loadingFullHistory = false,
+  onLoadFullHistory,
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
   const nowHHMM = new Date().toTimeString().slice(0, 5);
@@ -1046,9 +1053,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Gráficas */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-                Curvas semanales ({lote.lineaGenetica})
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                  Curvas semanales ({lote.lineaGenetica})
+                </h2>
+                {!cloudHistoryLoaded && onLoadFullHistory && (
+                  <button
+                    type="button"
+                    disabled={loadingFullHistory}
+                    onClick={() => void onLoadFullHistory()}
+                    className={`${FARM_UI.btnSecondary} !min-h-[38px] !px-3.5 text-xs`}
+                  >
+                    <Cloud className="h-3.5 w-3.5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                    {loadingFullHistory ? 'Cargando historial...' : 'Ver historial completo (>14 días)'}
+                  </button>
+                )}
+              </div>
               <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFFDF7] p-1 dark:border-[#5C402D] dark:bg-[#33231A]">
                 {(['produccion', 'levante', 'todo'] as const).map((sc) => (
                   <button

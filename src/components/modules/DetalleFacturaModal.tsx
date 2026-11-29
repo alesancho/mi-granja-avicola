@@ -5,6 +5,7 @@ import {
   Coins,
   Lock,
   LockOpen,
+  Pencil,
   Share2,
   Trash2,
   X,
@@ -14,9 +15,11 @@ import {
   CobroAbono,
   FormaPagoVenta,
   UserProfile,
+  VentaHuevo,
 } from '../../types/farm';
 import {
   getCalidadLabel,
+  isPendienteNumero,
   validateNuevoAbono,
   VentaHuevoCalculada,
 } from '../../utils/calculations';
@@ -42,6 +45,7 @@ interface DetalleFacturaModalProps {
   onShareAbonoPng: (vc: VentaHuevoCalculada, abono: CobroAbono) => void;
   onAnularFactura: (ventaId: string, motivo: string) => Promise<void>;
   onReabrirFactura: (ventaId: string, motivo: string) => Promise<void>;
+  onCompletarValorVenta?: (venta: VentaHuevo) => void;
 }
 
 export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
@@ -58,6 +62,7 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
   onShareAbonoPng,
   onAnularFactura,
   onReabrirFactura,
+  onCompletarValorVenta,
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
   const [showAbonoForm, setShowAbonoForm] = useState(false);
@@ -78,9 +83,11 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
 
   if (!ventaCalc) return null;
   const v = ventaCalc.raw;
+  const facturaPendienteNumero = Boolean(v.numeroPendiente || isPendienteNumero(v.numeroFactura));
   const puedeAbonar =
     isAdmin &&
     !ventaCalc.anulada &&
+    !v.valorPendiente &&
     ventaCalc.saldoPorCobrarCOP > 0 &&
     (!ventaCalc.bloqueadaEdicion || Boolean(v.reabiertaEn));
 
@@ -173,11 +180,22 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className={`text-lg ${FARM_UI.headingText}`}>
-                Factura N° <span className="tabular-nums-mono">{v.numeroFactura || 'S/N'}</span>
+                {facturaPendienteNumero ? (
+                  <span>Factura · Pendiente de número</span>
+                ) : (
+                  <>
+                    Factura N° <span className="tabular-nums-mono">{v.numeroFactura || 'S/N'}</span>
+                  </>
+                )}
               </h2>
               <span className={`rounded-full px-3 py-0.5 text-xs font-extrabold ${statusBadge.cls}`}>
                 {statusBadge.label}
               </span>
+              {v.valorPendiente && !ventaCalc.anulada && (
+                <span className="rounded-full bg-[#FEF4DA] px-3 py-0.5 text-xs font-extrabold text-[#6B4200] dark:bg-[#473317] dark:text-[#FCE09A]">
+                  Pendiente de valor
+                </span>
+              )}
             </div>
             <p className={`text-xs ${FARM_UI.mutedText}`}>
               {formatDateCO(v.fecha)}
@@ -196,6 +214,27 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
 
         {/* Contenido */}
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          {isAdmin && v.valorPendiente && !ventaCalc.anulada && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D99110] bg-[#FEF4DA] p-3.5 text-xs text-[#6B4200] dark:border-[#F2A81D] dark:bg-[#473317] dark:text-[#FCE09A]">
+              <p className="font-bold">
+                Este despacho fue registrado por un operario sin precios. Completa los valores para emitir el comprobante y habilitar abonos.
+              </p>
+              {onCompletarValorVenta && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onCompletarValorVenta(v);
+                  }}
+                  className={`${FARM_UI.btnYolk} !min-h-[38px] !px-4 text-xs`}
+                >
+                  <Pencil className="h-3.5 w-3.5" strokeWidth={2.25} />
+                  Completar valor
+                </button>
+              )}
+            </div>
+          )}
+
           {ventaCalc.anulada && (
             <div className="rounded-2xl border border-[#C8372D] bg-[#FCE8E6] p-3.5 text-xs text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
               <p className="font-extrabold">
@@ -339,43 +378,58 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
                 </p>
               ) : (
                 <div className="divide-y divide-[#E5D1B3] rounded-2xl border border-[#E5D1B3] bg-[#FFFDF7] px-3.5 dark:divide-[#5C402D] dark:border-[#5C402D] dark:bg-[#2C1D14]">
-                  {ventaCalc.abonos.map((ab) => (
-                    <div key={ab.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
-                      <div>
-                        <p className="font-bold">
-                          {ab.numeroRecibo ? `Recibo N° ${ab.numeroRecibo} · ` : ''}
-                          {formatDateCO(ab.fecha)} ·{' '}
-                          <span className="text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
-                            {formatCOP(ab.montoCOP)}
-                          </span>
-                        </p>
-                        <p className={FARM_UI.mutedText}>
-                          {ab.formaPago === 'transferencia' ? 'Transferencia' : 'Efectivo'}
-                          {ab.notas ? ` · ${ab.notas}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onShareAbonoPng(ventaCalc, ab)}
-                          className={`${FARM_UI.btnSecondary} !min-h-[38px] !px-3 text-[11px]`}
-                        >
-                          <Share2 className="h-3.5 w-3.5" strokeWidth={2.25} />
-                          Recibo PNG
-                        </button>
-                        {!ventaCalc.bloqueadaEdicion && !ventaCalc.anulada && (
+                  {ventaCalc.abonos.map((ab) => {
+                    const abPendiente = Boolean(
+                      ab.numeroPendiente || isPendienteNumero(ab.numeroRecibo)
+                    );
+                    return (
+                      <div key={ab.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                        <div>
+                          <p className="font-bold">
+                            {abPendiente ? (
+                              <span className="mr-1.5 rounded-full bg-[#FEF4DA] px-2 py-0.5 text-[10px] font-extrabold text-[#6B4200] dark:bg-[#473317] dark:text-[#FCE09A]">
+                                Pendiente de número
+                              </span>
+                            ) : ab.numeroRecibo ? (
+                              `Recibo N° ${ab.numeroRecibo} · `
+                            ) : (
+                              ''
+                            )}
+                            {formatDateCO(ab.fecha)} ·{' '}
+                            <span className="text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+                              {formatCOP(ab.montoCOP)}
+                            </span>
+                          </p>
+                          <p className={FARM_UI.mutedText}>
+                            {ab.formaPago === 'transferencia' ? 'Transferencia' : 'Efectivo'}
+                            {ab.notas ? ` · ${ab.notas}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => onDeleteAbono(ab.id)}
-                            className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358] dark:hover:bg-[#4A221F]"
-                            aria-label="Anular o borrar abono"
+                            disabled={abPendiente}
+                            title={abPendiente ? 'Disponible al asignar número de recibo' : 'Compartir recibo PNG'}
+                            onClick={() => onShareAbonoPng(ventaCalc, ab)}
+                            className={`${FARM_UI.btnSecondary} !min-h-[38px] !px-3 text-[11px] disabled:cursor-not-allowed disabled:opacity-45`}
                           >
-                            <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                            <Share2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                            Recibo PNG
                           </button>
-                        )}
+                          {!ventaCalc.bloqueadaEdicion && !ventaCalc.anulada && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteAbono(ab.id)}
+                              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358] dark:hover:bg-[#4A221F]"
+                              aria-label="Anular o borrar abono"
+                            >
+                              <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -555,8 +609,14 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
             {isAdmin && (
               <button
                 type="button"
+                disabled={Boolean(v.valorPendiente || facturaPendienteNumero)}
+                title={
+                  v.valorPendiente || facturaPendienteNumero
+                    ? 'Disponible cuando tenga número y valor'
+                    : 'Compartir comprobante PNG'
+                }
                 onClick={() => onShareFacturaPng(ventaCalc)}
-                className={`${FARM_UI.btnPrimary} !min-h-[46px] !px-4 text-xs`}
+                className={`${FARM_UI.btnPrimary} !min-h-[46px] !px-4 text-xs disabled:cursor-not-allowed disabled:opacity-45`}
               >
                 <Share2 className="h-4 w-4" strokeWidth={2.25} />
                 Comprobante PNG
