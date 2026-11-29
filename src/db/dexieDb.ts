@@ -2,13 +2,16 @@
 import Dexie, { Table } from 'dexie';
 import {
   AjusteBodegaHuevo,
+  AlertaProductiva,
   AppSettings,
   CierreDiaBodega,
+  CierreRecogidaLote,
   ClasificacionHuevoDiaria,
   ClienteHuevo,
   CobroAbono,
   CostoLevanteSemana,
   CostoProduccionSemana,
+  DEFAULT_ALERTAS_CONFIG,
   DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_FACTURACION_CONFIG,
@@ -25,6 +28,8 @@ import {
   PedidoHuevo,
   PrecioCalidadHuevo,
   ProductoConcentrado,
+  RecogidaHuevo,
+  RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   SalidaHuevo,
@@ -39,6 +44,7 @@ import {
   DEFAULT_PRECIOS_HUEVO_COP,
   verifyBodegaMigrationParity,
 } from '../utils/calculations';
+import { todayISO } from '../utils/formatters';
 import { generateFarmCode, generateUUID, nextHlc } from '../utils/hlc';
 
 export interface AppMetaEntry {
@@ -70,6 +76,10 @@ export class GranjaContableDB extends Dexie {
   movimientosConcentrado!: Table<MovimientoConcentrado, string>;
   gastosGenerales!: Table<GastoGeneral, string>;
   gastosRecurrentes!: Table<GastoRecurrente, string>;
+  recogidasHuevo!: Table<RecogidaHuevo, string>;
+  cierresRecogida!: Table<CierreRecogidaLote, string>;
+  registrosAlimentoDia!: Table<RegistroAlimentoDia, string>;
+  alertasProductivas!: Table<AlertaProductiva, string>;
   conflictos!: Table<SyncConflict, string>;
   dispositivosVinculados!: Table<LinkedDevice, string>;
   usuarios!: Table<UserProfile, string>;
@@ -174,6 +184,40 @@ export class GranjaContableDB extends Dexie {
       usuarios: 'id, nombre, rol',
       appMeta: 'key',
     });
+
+    this.version(5).stores({
+      lotes: 'id, granjaId, numeroLote, actualizadoEn, eliminadoEn',
+      manejosSanitarios: 'id, granjaId, loteId, diaVida, [loteId+diaVida], actualizadoEn, eliminadoEn',
+      registrosLevante: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      registrosProduccion: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      clasificacionesHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      salidasHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      movimientosInventario: 'id, granjaId, loteId, fecha, categoria, [loteId+fecha], actualizadoEn, eliminadoEn',
+      costosLevante: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      costosProduccion: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      ventasSemanales: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      guiasGeneticas: 'id, granjaId, lineaGenetica, etapa, semana, [lineaGenetica+etapa+semana], actualizadoEn, eliminadoEn',
+      clientesHuevo: 'id, granjaId, nombre, actualizadoEn, eliminadoEn',
+      preciosCalidad: 'id, granjaId, calidad, fechaVigencia, actualizadoEn, eliminadoEn',
+      ventasHuevo: 'id, granjaId, loteId, fecha, clienteId, [loteId+fecha], actualizadoEn, eliminadoEn',
+      cobrosAbono: 'id, granjaId, ventaId, clienteId, loteId, fecha, actualizadoEn, eliminadoEn',
+      otrasSalidasHuevo: 'id, granjaId, loteId, fecha, calidad, [loteId+fecha], actualizadoEn, eliminadoEn',
+      ajustesBodega: 'id, granjaId, fecha, calidad, actualizadoEn, eliminadoEn',
+      cierresDia: 'id, granjaId, fecha, confirmado, actualizadoEn, eliminadoEn',
+      pedidosHuevo: 'id, granjaId, fechaEntrega, clienteId, estado, actualizadoEn, eliminadoEn',
+      productosConcentrado: 'id, granjaId, fase, activo, actualizadoEn, eliminadoEn',
+      movimientosConcentrado: 'id, granjaId, productoId, fecha, tipo, actualizadoEn, eliminadoEn',
+      gastosGenerales: 'id, granjaId, fecha, categoriaId, revisadoPorAdmin, actualizadoEn, eliminadoEn',
+      gastosRecurrentes: 'id, granjaId, proximoVencimiento, activo, actualizadoEn, eliminadoEn',
+      recogidasHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], porVerificar, actualizadoEn, eliminadoEn',
+      cierresRecogida: 'id, granjaId, loteId, fecha, [loteId+fecha], cerrado, actualizadoEn, eliminadoEn',
+      registrosAlimentoDia: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      alertasProductivas: 'id, granjaId, loteId, fecha, tipo, nivel, estado, [loteId+fecha], actualizadoEn, eliminadoEn',
+      conflictos: 'id, tabla, registroId, resueltoEn',
+      dispositivosVinculados: 'id, granjaId, ultimaSincronizacionHlc',
+      usuarios: 'id, nombre, rol',
+      appMeta: 'key',
+    });
   }
 }
 
@@ -206,7 +250,9 @@ export function createDefaultSettings(): AppSettings {
       adminDispositivoId: dispositivoId,
       seriesPorDispositivo: {},
     },
+    alertasConfig: { ...DEFAULT_ALERTAS_CONFIG },
     migradoConcentradoV1: false,
+    migradoRecogidasAlimentoV1: false,
     categoriasGastoConfig: DEFAULT_CATEGORIAS_GASTO.map((c) => ({ ...c })),
     sugerenciasGastoOtro: [],
   };
@@ -227,6 +273,10 @@ export async function loadSettings(): Promise<AppSettings> {
         seriesPorDispositivo: {
           ...(partial.facturacionConfig?.seriesPorDispositivo ?? {}),
         },
+      },
+      alertasConfig: {
+        ...DEFAULT_ALERTAS_CONFIG,
+        ...(partial.alertasConfig ?? {}),
       },
     };
   }
@@ -529,3 +579,156 @@ export async function ensureBasePreciosCalidad(settings: AppSettings): Promise<v
   });
   await db.preciosCalidad.bulkPut(baseRows);
 }
+
+/**
+ * Migra los datos diarios existentes sin perder nada:
+ * 1) `registrosProduccion.huevosProducidos > 0` pasa a una `"Recogida 1 (migrada)"` en `recogidasHuevo`.
+ * 2) Consumo de alimento y agua diario de `registrosLevante` y `registrosProduccion` pasa a `registrosAlimentoDia`.
+ * Es idempotente y conserva los identificadores HLC originales para evitar falsos conflictos en sincronización.
+ */
+export async function migrateRegistrosDiariosSeparados(
+  settings: AppSettings,
+  forceCheck = false
+): Promise<boolean> {
+  if (!forceCheck) {
+    const existingMeta = await db.appMeta.get('recogidas_alimento_migrated_v1');
+    if (existingMeta?.value) return false;
+  }
+
+  const [levante, produccion, recogidasExistentes, alimentoExistente, cierresExistentes] =
+    await Promise.all([
+      db.registrosLevante.toArray(),
+      db.registrosProduccion.toArray(),
+      db.recogidasHuevo.toArray(),
+      db.registrosAlimentoDia.toArray(),
+      db.cierresRecogida.toArray(),
+    ]);
+
+  const recogidaDayKeys = new Set(
+    recogidasExistentes.filter((r) => !r.eliminadoEn).map((r) => `${r.loteId}::${r.fecha}`)
+  );
+  const alimentoDayKeys = new Set(
+    alimentoExistente.filter((a) => !a.eliminadoEn).map((a) => `${a.loteId}::${a.fecha}`)
+  );
+  const cierreDayKeys = new Set(
+    cierresExistentes.filter((c) => !c.eliminadoEn).map((c) => `${c.loteId}::${c.fecha}`)
+  );
+
+  const hoy = todayISO();
+  const recogidasToPut: RecogidaHuevo[] = [];
+  const cierresToPut: CierreRecogidaLote[] = [];
+  const alimentoToPut: RegistroAlimentoDia[] = [];
+
+  for (const r of produccion) {
+    if (r.eliminadoEn) continue;
+    const key = `${r.loteId}::${r.fecha}`;
+
+    if (r.huevosProducidos > 0 && !recogidaDayKeys.has(key)) {
+      recogidasToPut.push({
+        id: `mig-rec-${r.id}`,
+        granjaId: r.granjaId || settings.granjaId,
+        dispositivoId: r.dispositivoId || settings.dispositivoId,
+        creadoEn: r.creadoEn,
+        actualizadoEn: r.actualizadoEn,
+        eliminadoEn: null,
+        autor: r.autor || 'Migración',
+        loteId: r.loteId,
+        fecha: r.fecha,
+        hora: '12:00',
+        cantidad: Math.round(r.huevosProducidos),
+        esMigrada: true,
+        observaciones: 'Recogida 1 (migrada)',
+      });
+      recogidaDayKeys.add(key);
+
+      if (r.fecha < hoy && !cierreDayKeys.has(key)) {
+        cierresToPut.push({
+          id: `mig-cie-${r.id}`,
+          granjaId: r.granjaId || settings.granjaId,
+          dispositivoId: r.dispositivoId || settings.dispositivoId,
+          creadoEn: r.creadoEn,
+          actualizadoEn: r.actualizadoEn,
+          eliminadoEn: null,
+          autor: r.autor || 'Migración',
+          loteId: r.loteId,
+          fecha: r.fecha,
+          cerrado: true,
+          cerradoHora: '17:00',
+          cerradoPor: 'Migración',
+          cerradoEn: r.creadoEn,
+        });
+        cierreDayKeys.add(key);
+      }
+    }
+
+    if ((r.consumoCantidad > 0 || r.litrosAgua > 0) && !alimentoDayKeys.has(key)) {
+      alimentoToPut.push({
+        id: `mig-ali-p-${r.id}`,
+        granjaId: r.granjaId || settings.granjaId,
+        dispositivoId: r.dispositivoId || settings.dispositivoId,
+        creadoEn: r.creadoEn,
+        actualizadoEn: r.actualizadoEn,
+        eliminadoEn: null,
+        autor: r.autor || 'Migración',
+        loteId: r.loteId,
+        fecha: r.fecha,
+        hora: '07:00',
+        etapa: 'produccion',
+        productoConcentradoId: r.productoConcentradoId,
+        consumoModo: r.consumoModo,
+        consumoCantidad: r.consumoCantidad,
+        litrosAgua: r.litrosAgua,
+        observaciones: r.observaciones || '',
+      });
+      alimentoDayKeys.add(key);
+    }
+  }
+
+  for (const r of levante) {
+    if (r.eliminadoEn) continue;
+    const key = `${r.loteId}::${r.fecha}`;
+    if ((r.consumoCantidad > 0 || r.litrosAgua > 0) && !alimentoDayKeys.has(key)) {
+      alimentoToPut.push({
+        id: `mig-ali-l-${r.id}`,
+        granjaId: r.granjaId || settings.granjaId,
+        dispositivoId: r.dispositivoId || settings.dispositivoId,
+        creadoEn: r.creadoEn,
+        actualizadoEn: r.actualizadoEn,
+        eliminadoEn: null,
+        autor: r.autor || 'Migración',
+        loteId: r.loteId,
+        fecha: r.fecha,
+        hora: '07:00',
+        etapa: 'levante',
+        productoConcentradoId: r.productoConcentradoId,
+        consumoModo: r.consumoModo,
+        consumoCantidad: r.consumoCantidad,
+        litrosAgua: r.litrosAgua,
+        observaciones: r.observaciones || '',
+      });
+      alimentoDayKeys.add(key);
+    }
+  }
+
+  await db.transaction(
+    'rw',
+    [db.recogidasHuevo, db.cierresRecogida, db.registrosAlimentoDia, db.appMeta],
+    async () => {
+      if (recogidasToPut.length > 0) await db.recogidasHuevo.bulkPut(recogidasToPut);
+      if (cierresToPut.length > 0) await db.cierresRecogida.bulkPut(cierresToPut);
+      if (alimentoToPut.length > 0) await db.registrosAlimentoDia.bulkPut(alimentoToPut);
+      await db.appMeta.put({
+        key: 'recogidas_alimento_migrated_v1',
+        value: {
+          migratedAt: new Date().toISOString(),
+          granjaId: settings.granjaId,
+          recogidasMigradas: recogidasToPut.length,
+          alimentoMigrado: alimentoToPut.length,
+        },
+      });
+    }
+  );
+
+  return recogidasToPut.length > 0 || alimentoToPut.length > 0;
+}
+

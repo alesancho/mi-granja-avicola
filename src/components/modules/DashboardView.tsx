@@ -13,10 +13,13 @@ import {
 } from 'lucide-react';
 import { FARM_CHART_COLORS, FARM_UI } from '../../theme/farmTheme';
 import {
+  AlertaProductiva,
+  AlertasConfig,
   CategoriaGastoConfig,
   ClienteHuevo,
   FASE_CONCENTRADO_LABELS,
   GastoRecurrente,
+  GuiaGeneticaCustom,
   Lote,
   NavTabPrincipal,
   PedidoHuevo,
@@ -30,8 +33,10 @@ import {
   ConcentradoBodegaEstado,
   CostoProduccionCalculado,
   HuevoEnvejecidoAlerta,
+  LevanteDiaCalculado,
   LevanteSemanaResumen,
   ManejoSanitarioCalculado,
+  ProduccionDiaCalculado,
   ProduccionSemanaResumen,
   StockCategoriaResumen,
   VentaSemanaResumen,
@@ -54,6 +59,7 @@ import {
 import { MetricCard } from '../ui/MetricCard';
 import { ChartPoint, SimpleLineChart } from '../ui/SimpleLineChart';
 import { HelpButton } from '../ui/TutorialModal';
+import { AlertaPosturaCard } from './AlertaPosturaCard';
 import { BodegaMananaCard } from './BodegaMananaCard';
 
 interface DashboardViewProps {
@@ -77,8 +83,21 @@ interface DashboardViewProps {
   clientesHuevo: ClienteHuevo[];
   onSavePedido: (p: PedidoHuevo) => Promise<void>;
   onDeletePedido: (id: string) => Promise<void>;
+  levanteDias: LevanteDiaCalculado[];
+  produccionDias: ProduccionDiaCalculado[];
   levanteSemanas: LevanteSemanaResumen[];
   produccionSemanas: ProduccionSemanaResumen[];
+  guiasCustom: GuiaGeneticaCustom[];
+  alertasLote: AlertaProductiva[];
+  alertasConfig: AlertasConfig;
+  porVerificarCount: number;
+  faltaAlimentoHoy: boolean;
+  recogidasHoyParcial: boolean;
+  onToggleAlertaChecklist: (alertaId: string, itemKey: string) => Promise<void>;
+  onAtenderAlerta: (
+    alertaId: string,
+    payload: { accionTomada: string; accionFecha: string; accionResponsable: string }
+  ) => Promise<void>;
   costosProduccionCalculados: CostoProduccionCalculado[];
   ventasYBalance: VentaSemanaResumen[];
   vendidoEstaSemanaCOP: number;
@@ -123,8 +142,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   clientesHuevo,
   onSavePedido,
   onDeletePedido,
+  levanteDias,
+  produccionDias,
   levanteSemanas,
   produccionSemanas,
+  guiasCustom,
+  alertasLote,
+  alertasConfig,
+  porVerificarCount,
+  faltaAlimentoHoy,
+  recogidasHoyParcial,
+  onToggleAlertaChecklist,
+  onAtenderAlerta,
   costosProduccionCalculados,
   ventasYBalance,
   vendidoEstaSemanaCOP,
@@ -332,6 +361,55 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Alertas productivas (caída de postura, bajo guía, consumo alimento o mortalidad alta) */}
+      <AlertaPosturaCard
+        lote={lote}
+        activeUser={activeUser}
+        alertasLote={alertasLote}
+        produccionDias={produccionDias}
+        levanteDias={levanteDias}
+        guiasCustom={guiasCustom}
+        alertasConfig={alertasConfig}
+        onToggleChecklist={onToggleAlertaChecklist}
+        onAtenderAlerta={onAtenderAlerta}
+      />
+
+      {/* Insignia "Por verificar" (> 100 % aves vivas) + recordatorio discreto de alimento */}
+      {porVerificarCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#C8372D] bg-[#FDECEA] px-4 py-3 text-xs text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+          <div className="flex items-center gap-2 font-extrabold">
+            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+            <span>
+              Por verificar: {porVerificarCount} recogida(s) superan las aves vivas del lote.
+              Excluido de alertas hasta confirmar o corregir.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onGoToTab('registrar')}
+            className="min-h-[36px] rounded-full bg-[#C8372D] px-3.5 font-extrabold text-white"
+          >
+            Revisar en Registrar
+          </button>
+        </div>
+      )}
+
+      {faltaAlimentoHoy && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] px-4 py-2.5 text-xs text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#DFC5A6]">
+          <span className="flex items-center gap-2 font-semibold">
+            <Wheat className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" />
+            Falta registrar el alimento de hoy en {lote.numeroLote}
+          </span>
+          <button
+            type="button"
+            onClick={() => onGoToTab('registrar')}
+            className="min-h-[34px] font-extrabold text-[#C8372D] hover:underline dark:text-[#F7BC46]"
+          >
+            Registrar alimento
+          </button>
+        </div>
+      )}
 
       {/* Tarjeta destacada: Cierre del día */}
       <div
@@ -814,14 +892,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             />
 
             <MetricCard
-              title="% Postura vs guía"
+              title={
+                isProdStage && activeWeek === edadSemanasHoy && recogidasHoyParcial
+                  ? '% Postura vs guía (parcial)'
+                  : '% Postura vs guía'
+              }
               value={isProdStage ? formatPercent(prodWeek.pctProduccionPonderado, 1) : '-'}
               subtitle={
                 isProdStage && prodWeek.diferenciaPuntosProd !== null
                   ? `Dif: ${prodWeek.diferenciaPuntosProd >= 0 ? '+' : ''}${formatNumber(
                       prodWeek.diferenciaPuntosProd,
                       1
-                    )} pts`
+                    )} pts${activeWeek === edadSemanasHoy && recogidasHoyParcial ? ' · día en curso' : ''}`
                   : 'Desde semana 19'
               }
               guideLine={

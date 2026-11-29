@@ -49,8 +49,40 @@ interface SyncViewProps {
   onOpenDinero?: () => void;
 }
 
+const FIELD_LABELS_ES: Record<string, string> = {
+  fecha: 'Fecha',
+  hora: 'Hora',
+  cantidad: 'Huevos recogidos',
+  consumoModo: 'Unidad alimento',
+  consumoCantidad: 'Cantidad alimento',
+  litrosAgua: 'Agua (L)',
+  observaciones: 'Observaciones',
+  autor: 'Autor',
+  cerrado: 'Cerrado',
+  cerradoHora: 'Hora cierre',
+  cerradoPor: 'Cerrado por',
+  tipo: 'Tipo',
+  nivel: 'Nivel',
+  estado: 'Estado',
+  accionTomada: 'Acción tomada',
+  accionFecha: 'Fecha acción',
+  accionResponsable: 'Responsable',
+  porVerificar: 'Por verificar',
+  verificadoNota: 'Nota verificación',
+};
+
 function summarizeRecord(rec: Record<string, unknown>): { label: string; value: string }[] {
-  const skip = new Set(['id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn', 'loteId']);
+  const skip = new Set([
+    'id',
+    'granjaId',
+    'dispositivoId',
+    'creadoEn',
+    'actualizadoEn',
+    'eliminadoEn',
+    'loteId',
+    'productoConcentradoId',
+    'checklist',
+  ]);
   const out: { label: string; value: string }[] = [];
   if (rec.eliminadoEn) {
     out.push({ label: 'Estado', value: 'Eliminado' });
@@ -58,7 +90,8 @@ function summarizeRecord(rec: Record<string, unknown>): { label: string; value: 
   for (const [k, v] of Object.entries(rec)) {
     if (skip.has(k) || v === null || v === undefined || v === '' || v === 0) continue;
     if (typeof v === 'object') continue;
-    out.push({ label: k, value: String(v) });
+    const valStr = typeof v === 'boolean' ? (v ? 'Sí' : 'No') : String(v);
+    out.push({ label: FIELD_LABELS_ES[k] ?? k, value: valStr });
   }
   return out;
 }

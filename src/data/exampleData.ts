@@ -1,5 +1,7 @@
 import { ISA_BROWN_GUIA_LEVANTE, ISA_BROWN_GUIA_PRODUCCION } from './isaBrownGuide';
 import {
+  AlertaProductiva,
+  CierreRecogidaLote,
   ClasificacionHuevoDiaria,
   ClienteHuevo,
   CobroAbono,
@@ -17,6 +19,8 @@ import {
   OtraSalidaHuevo,
   PrecioCalidadHuevo,
   ProductoConcentrado,
+  RecogidaHuevo,
+  RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   SalidaHuevo,
@@ -53,6 +57,10 @@ export interface FullDatasetBundle {
   movimientosConcentrado: MovimientoConcentrado[];
   gastosGenerales: GastoGeneral[];
   gastosRecurrentes: GastoRecurrente[];
+  recogidasHuevo: RecogidaHuevo[];
+  cierresRecogida: CierreRecogidaLote[];
+  registrosAlimentoDia: RegistroAlimentoDia[];
+  alertasProductivas: AlertaProductiva[];
 }
 
 export function createExampleDataset(granjaId: string, dispositivoId: string): FullDatasetBundle {
@@ -211,6 +219,10 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
   };
   const productosConcentrado: ProductoConcentrado[] = [prodConcLevante, prodConcPostura];
   const movimientosConcentrado: MovimientoConcentrado[] = [];
+  const recogidasHuevo: RecogidaHuevo[] = [];
+  const cierresRecogida: CierreRecogidaLote[] = [];
+  const registrosAlimentoDia: RegistroAlimentoDia[] = [];
+  const alertasProductivas: AlertaProductiva[] = [];
 
   let avesVivas = 1020;
   let alimentoSaldoKg = 0;
@@ -280,6 +292,20 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
       pesoPromedioG,
       uniformidadPct,
       observaciones: esDiaPesaje ? `Pesaje muestra semana ${semana}` : '',
+    });
+
+    registrosAlimentoDia.push({
+      ...meta(autorOperario),
+      id: `mig-ali-${loteId}-${fecha}`,
+      loteId,
+      fecha,
+      hora: '07:00',
+      etapa: 'levante',
+      productoConcentradoId: prodConcLevante.id,
+      consumoModo: 'kg',
+      consumoCantidad: consumoKg,
+      litrosAgua,
+      observaciones: '',
     });
   }
 
@@ -439,6 +465,51 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
       pesoPromedioG: esDiaPesaje ? Math.round(guia.pesoAveG * 1.004) : null,
       uniformidadPct: esDiaPesaje ? 89 : null,
       observaciones: esDiaPesaje ? `Control postura S${semana}` : '',
+    });
+
+    const recogidaManana = Math.round(huevosProducidos * 0.65);
+    const recogidaTarde = Math.max(0, huevosProducidos - recogidaManana);
+    recogidasHuevo.push({
+      ...meta(autorOperario),
+      loteId,
+      fecha,
+      hora: '09:30',
+      cantidad: recogidaManana,
+      porVerificar: false,
+      verificadoNota: '',
+    });
+    if (recogidaTarde > 0) {
+      recogidasHuevo.push({
+        ...meta(autorOperario),
+        loteId,
+        fecha,
+        hora: '15:30',
+        cantidad: recogidaTarde,
+        porVerificar: false,
+        verificadoNota: '',
+      });
+    }
+    cierresRecogida.push({
+      ...meta(autorOperario),
+      id: `mig-cie-${loteId}-${fecha}`,
+      loteId,
+      fecha,
+      cerrado: true,
+      cerradoHora: '17:00',
+      cerradoPor: autorOperario,
+    });
+    registrosAlimentoDia.push({
+      ...meta(autorOperario),
+      id: `mig-ali-${loteId}-${fecha}`,
+      loteId,
+      fecha,
+      hora: '07:30',
+      etapa: 'produccion',
+      productoConcentradoId: prodConcPostura.id,
+      consumoModo: 'kg',
+      consumoCantidad: consumoKg,
+      litrosAgua,
+      observaciones: '',
     });
 
     const sinClasif = dia % 4 === 0 ? 4 : 0;
@@ -690,5 +761,9 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
     movimientosConcentrado,
     gastosGenerales,
     gastosRecurrentes,
+    recogidasHuevo,
+    cierresRecogida,
+    registrosAlimentoDia,
+    alertasProductivas,
   };
 }

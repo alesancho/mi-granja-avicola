@@ -21,6 +21,7 @@ import {
   Lote,
   ModoVistaBodega,
   OtraSalidaHuevo,
+  RecogidaHuevo,
   SalidaHuevo,
   TipoSalidaHuevo,
   UserProfile,
@@ -49,6 +50,7 @@ interface BodegaHuevoViewProps {
   activeUser: UserProfile;
   lotes: Lote[];
   clasificaciones: ClasificacionHuevoDiaria[];
+  recogidasHuevo?: RecogidaHuevo[];
   ventasHuevo: VentaHuevo[];
   otrasSalidas: OtraSalidaHuevo[];
   ajustesBodega: AjusteBodegaHuevo[];
@@ -78,6 +80,7 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
   activeUser,
   lotes,
   clasificaciones,
+  recogidasHuevo = [],
   ventasHuevo,
   otrasSalidas,
   ajustesBodega,
@@ -120,7 +123,8 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
         legacySalidas,
         fecha,
         diasAlertaVejezHuevo,
-        cobrosAbono
+        cobrosAbono,
+        recogidasHuevo
       ),
     [
       lotes,
@@ -132,6 +136,7 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
       fecha,
       diasAlertaVejezHuevo,
       cobrosAbono,
+      recogidasHuevo,
     ]
   );
 

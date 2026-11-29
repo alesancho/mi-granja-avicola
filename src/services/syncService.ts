@@ -44,6 +44,10 @@ export const SYNC_TABLES: SyncTableName[] = [
   'movimientosConcentrado',
   'gastosGenerales',
   'gastosRecurrentes',
+  'recogidasHuevo',
+  'cierresRecogida',
+  'registrosAlimentoDia',
+  'alertasProductivas',
 ];
 
 async function deriveAesKey(granjaCode: string, salt: Uint8Array): Promise<CryptoKey> {
@@ -241,9 +245,10 @@ export async function applySyncPayload(
   }
 
   // Verificar si tras sumar ventas concurrentes quedó alguna calidad de la bodega en saldo negativo
-  const [lotesAll, clasAll, ventasAll, otrasAll, ajustesAll, legacyAll] = await Promise.all([
+  const [lotesAll, clasAll, recogidasAll, ventasAll, otrasAll, ajustesAll, legacyAll] = await Promise.all([
     db.lotes.toArray(),
     db.clasificacionesHuevo.toArray(),
+    db.recogidasHuevo.toArray(),
     db.ventasHuevo.toArray(),
     db.otrasSalidasHuevo.toArray(),
     db.ajustesBodega.toArray(),
@@ -257,7 +262,9 @@ export async function applySyncPayload(
     ajustesAll,
     legacyAll,
     todayISO(),
-    settings.diasAlertaVejezHuevo ?? 7
+    settings.diasAlertaVejezHuevo ?? 7,
+    [],
+    recogidasAll
   );
   const hpp = settings.inventarioConfig?.huevosPorBandejaNormal ?? 30;
   const negConflicts: SyncConflict[] = [];
@@ -302,9 +309,10 @@ export async function applySyncPayload(
   }
 
   // Verificar si tras sumar consumos/salidas concurrentes quedó algún concentrado en negativo
-  const [levAll, prodAll, prodsConcAll, movsConcAll] = await Promise.all([
+  const [levAll, prodAll, alimAll, prodsConcAll, movsConcAll] = await Promise.all([
     db.registrosLevante.toArray(),
     db.registrosProduccion.toArray(),
+    db.registrosAlimentoDia.toArray(),
     db.productosConcentrado.toArray(),
     db.movimientosConcentrado.toArray(),
   ]);
@@ -314,7 +322,8 @@ export async function applySyncPayload(
     levAll,
     prodAll,
     lotesAll,
-    '9999-12-31'
+    '9999-12-31',
+    alimAll
   );
   const negConcIds = new Set<string>();
   for (const negConc of concPostSync.productosNegativos) {

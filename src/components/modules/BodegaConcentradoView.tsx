@@ -18,6 +18,7 @@ import {
   Lote,
   MovimientoConcentrado,
   ProductoConcentrado,
+  RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   UserProfile,
@@ -37,6 +38,7 @@ interface BodegaConcentradoViewProps {
   movimientos: MovimientoConcentrado[];
   registrosLevante: RegistroDiarioLevante[];
   registrosProduccion: RegistroDiarioProduccion[];
+  registrosAlimentoDia?: RegistroAlimentoDia[];
   onSaveProducto: (prod: ProductoConcentrado) => Promise<void>;
   onDeleteMovimiento: (id: string) => void;
   onOpenMovModal: (
@@ -55,6 +57,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
   movimientos,
   registrosLevante,
   registrosProduccion,
+  registrosAlimentoDia = [],
   onSaveProducto,
   onDeleteMovimiento,
   onOpenMovModal,
@@ -83,9 +86,10 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
         registrosLevante,
         registrosProduccion,
         lotes,
-        '9999-12-31'
+        '9999-12-31',
+        registrosAlimentoDia
       ),
-    [productos, movimientos, registrosLevante, registrosProduccion, lotes]
+    [productos, movimientos, registrosLevante, registrosProduccion, lotes, registrosAlimentoDia]
   );
 
   const movById = useMemo(() => new Map(movimientos.map((m) => [m.id, m])), [movimientos]);

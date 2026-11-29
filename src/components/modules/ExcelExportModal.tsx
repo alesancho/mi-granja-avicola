@@ -79,9 +79,9 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
         </div>
 
         <p className={`mt-2 text-xs ${FARM_UI.mutedText}`}>
-          Incluye las hojas: Iniciar, Manejos, Levante, PROD, INVENTARIOS, Sem-L, ECONO, Pr-Sem,
-          Guías, VENTAS, COBROS, PRECIOS, BODEGA, CIERRES, CONCENTRADO, COMPRAS y GASTOS con
-          fórmulas reales y pesos colombianos (COP).
+          Incluye las hojas: Iniciar, Manejos, Levante, PROD, RECOGIDAS, ALERTAS, INVENTARIOS, Sem-L,
+          ECONO, Pr-Sem, Guías, VENTAS, COBROS, PRECIOS, BODEGA, CIERRES, CONCENTRADO, COMPRAS y
+          GASTOS con fórmulas reales y pesos colombianos (COP).
         </p>
 
         <div className="mt-4 space-y-3">

@@ -11,6 +11,7 @@ import {
   MotivoOtraSalidaConcentrado,
   MovimientoConcentrado,
   ProductoConcentrado,
+  RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   UserProfile,
@@ -36,6 +37,7 @@ interface ConcentradoMovModalProps {
   movimientos: MovimientoConcentrado[];
   registrosLevante: RegistroDiarioLevante[];
   registrosProduccion: RegistroDiarioProduccion[];
+  registrosAlimentoDia?: RegistroAlimentoDia[];
   lotes: Lote[];
   onSaveMovimiento: (mov: MovimientoConcentrado) => Promise<void>;
   onSaveProducto: (prod: ProductoConcentrado) => Promise<void>;
@@ -69,6 +71,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
   movimientos,
   registrosLevante,
   registrosProduccion,
+  registrosAlimentoDia = [],
   lotes,
   onSaveMovimiento,
   onSaveProducto,
@@ -112,9 +115,10 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
         registrosLevante,
         registrosProduccion,
         lotes,
-        '9999-12-31'
+        '9999-12-31',
+        registrosAlimentoDia
       ),
-    [productos, movimientos, registrosLevante, registrosProduccion, lotes]
+    [productos, movimientos, registrosLevante, registrosProduccion, lotes, registrosAlimentoDia]
   );
 
   useEffect(() => {
@@ -304,6 +308,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
         movimientosConcentrado: movimientos,
         registrosLevante,
         registrosProduccion,
+        registrosAlimentoDia,
         lotes,
       });
       if (!check.ok) {

@@ -7,8 +7,11 @@ import {
 } from '../data/isaBrownGuide';
 import {
   AjusteBodegaHuevo,
+  AlertaProductiva,
+  AlertasConfig,
   CategoriaGastoConfig,
   CierreDiaBodega,
+  CierreRecogidaLote,
   ClienteHuevo,
   CobroAbono,
   CostosParametros,
@@ -25,6 +28,8 @@ import {
   PedidoHuevo,
   PrecioCalidadHuevo,
   ProductoConcentrado,
+  RecogidaHuevo,
+  RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   ClasificacionHuevoDiaria,
@@ -131,6 +136,11 @@ export function buildExcelWorkbook(
     movimientosConcentrado?: MovimientoConcentrado[];
     gastosGenerales?: GastoGeneral[];
     categoriasGastoConfig?: CategoriaGastoConfig[];
+    recogidasHuevo?: RecogidaHuevo[];
+    cierresRecogida?: CierreRecogidaLote[];
+    registrosAlimentoDia?: RegistroAlimentoDia[];
+    alertasProductivas?: AlertaProductiva[];
+    alertasConfig?: Partial<AlertasConfig>;
   },
   options: ExcelExportOptions
 ): XLSX.WorkBook {
@@ -211,7 +221,13 @@ export function buildExcelWorkbook(
       allData.otrasSalidasHuevo ?? [],
       undefined,
       concentradoDataArg,
-      gastosDataArg
+      gastosDataArg,
+      {
+        recogidasHuevo: allData.recogidasHuevo,
+        cierresRecogida: allData.cierresRecogida,
+        registrosAlimentoDia: allData.registrosAlimentoDia,
+        alertasConfig: allData.alertasConfig,
+      }
     );
     return [
       l.razonSocial,
@@ -266,7 +282,13 @@ export function buildExcelWorkbook(
       (allData.otrasSalidasHuevo ?? []).filter((o) => inDateRange(o.fecha)),
       undefined,
       concentradoDataArg,
-      gastosDataArg
+      gastosDataArg,
+      {
+        recogidasHuevo: (allData.recogidasHuevo ?? []).filter((r) => inDateRange(r.fecha)),
+        cierresRecogida: (allData.cierresRecogida ?? []).filter((c) => inDateRange(c.fecha)),
+        registrosAlimentoDia: (allData.registrosAlimentoDia ?? []).filter((a) => inDateRange(a.fecha)),
+        alertasConfig: allData.alertasConfig,
+      }
     );
 
     // 2. Manejos
@@ -781,7 +803,8 @@ export function buildExcelWorkbook(
     allData.salidasHuevo,
     todayISO(),
     7,
-    allData.cobrosAbono ?? []
+    allData.cobrosAbono ?? [],
+    allData.recogidasHuevo ?? []
   );
   const bodegaRows: unknown[][] = [];
   for (const dia of bodegaCalc.dias) {
@@ -893,7 +916,8 @@ export function buildExcelWorkbook(
     allData.registrosLevante,
     allData.registrosProduccion,
     allData.lotes,
-    options.scope === 'rango' && options.hastaFecha ? options.hastaFecha : '9999-12-31'
+    options.scope === 'rango' && options.hastaFecha ? options.hastaFecha : '9999-12-31',
+    allData.registrosAlimentoDia ?? []
   );
 
   const concSaldosHeaders = [
@@ -1138,6 +1162,70 @@ export function buildExcelWorkbook(
     }
   }
   XLSX.utils.book_append_sheet(wb, wsGastos, 'GASTOS');
+
+  // 18. RECOGIDAS (Detalle de cada recogida diaria por hora, lote y autor)
+  const targetLotesSet = new Set(targetLotes.map((l) => l.id));
+  const recogidasList = (allData.recogidasHuevo ?? [])
+    .filter((r) => !r.eliminadoEn && targetLotesSet.has(r.loteId) && inDateRange(r.fecha))
+    .sort((a, b) => `${b.fecha} ${b.hora}`.localeCompare(`${a.fecha} ${a.hora}`));
+  const recogidasHeaders = ['Fecha', 'Hora', 'Lote', 'Cantidad', 'Autor', 'Estado'];
+  const recogidasRows: unknown[][] = recogidasList.map((r) => [
+    toExcelDate(r.fecha),
+    r.hora,
+    loteNameById.get(r.loteId) ?? r.loteId,
+    r.cantidad,
+    r.autor,
+    r.porVerificar
+      ? 'Por verificar'
+      : r.verificadoNota
+      ? `Confirmada (${r.verificadoNota})`
+      : r.esMigrada
+      ? 'Migrada'
+      : 'Normal',
+  ]);
+  const wsRecogidas = XLSX.utils.aoa_to_sheet([recogidasHeaders, ...recogidasRows], {
+    cellDates: true,
+  });
+  styleSheet(wsRecogidas, recogidasHeaders, recogidasRows.length, [], [0]);
+  XLSX.utils.book_append_sheet(wb, wsRecogidas, 'RECOGIDAS');
+
+  // 19. ALERTAS (Alertas productivas y sanitarias por caída de postura, consumo o mortalidad)
+  const TIPO_ALERTA_LABELS: Record<string, string> = {
+    caida_postura: 'Caída brusca de postura',
+    bajo_guia: 'Postura por debajo de guía',
+    consumo_alimento: 'Caída en consumo de alimento',
+    mortalidad_alta: 'Mortalidad diaria alta',
+  };
+  const alertasList = (allData.alertasProductivas ?? [])
+    .filter((a) => !a.eliminadoEn && targetLotesSet.has(a.loteId) && inDateRange(a.fecha))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const alertasHeaders = [
+    'Fecha',
+    'Lote',
+    'Tipo',
+    'Valor',
+    'Esperado',
+    'Caída',
+    'Estado',
+    'Acción tomada',
+  ];
+  const alertasRows: unknown[][] = alertasList.map((a) => [
+    toExcelDate(a.fecha),
+    loteNameById.get(a.loteId) ?? a.loteId,
+    `${TIPO_ALERTA_LABELS[a.tipo] ?? a.tipo} (${a.nivel.toUpperCase()})`,
+    Number(a.valorActual.toFixed(2)),
+    a.valorEsperado !== null ? Number(a.valorEsperado.toFixed(2)) : null,
+    a.caidaPuntos !== null
+      ? Number(a.caidaPuntos.toFixed(2))
+      : a.desviacionPct !== null && a.desviacionPct !== undefined
+      ? Number(a.desviacionPct.toFixed(1))
+      : null,
+    a.estado === 'atendida' ? 'Atendida' : 'Activa',
+    [a.accionTomada, a.accionResponsable, a.accionFecha].filter(Boolean).join(' · '),
+  ]);
+  const wsAlertas = XLSX.utils.aoa_to_sheet([alertasHeaders, ...alertasRows], { cellDates: true });
+  styleSheet(wsAlertas, alertasHeaders, alertasRows.length, [], [0]);
+  XLSX.utils.book_append_sheet(wb, wsAlertas, 'ALERTAS');
 
   // Hoja extra opcional con detalle de los 17 rubros de Producción si hay datos
   void RUBROS_PRODUCCION_KEYS;

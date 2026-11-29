@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AlertaProductiva,
   CierreDiaBodega,
+  CierreRecogidaLote,
+  DEFAULT_ALERTAS_CONFIG,
   DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_EGG_WEIGHTS,
@@ -13,6 +16,8 @@ import {
   MovimientoInventario,
   PedidoHuevo,
   ProductoConcentrado,
+  RecogidaHuevo,
+  RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   ClasificacionHuevoDiaria,
@@ -21,6 +26,7 @@ import {
   CostoLevanteSemana,
   OtraSalidaHuevo,
   PrecioCalidadHuevo,
+  UserProfile,
   VentaHuevo,
 } from '../types/farm';
 import {
@@ -30,6 +36,7 @@ import {
   calcularLineaVenta,
   calcularTotalesVenta,
   canUpdateNumeroInicialFacturacion,
+  canUserEditDeleteRecogida,
   computeAmortizacionAvesSemana,
   computeBodegaEstado,
   computeBodegaParaManana,
@@ -51,6 +58,8 @@ import {
   convertirUnidadAHuevos,
   detectFacturacionConflicts,
   detectaPalabraConcentrado,
+  evaluateAlertasProductivasForLote,
+  evaluateSeguimientoAlerta3Dias,
   formatConsecutiveCode,
   getNextFacturaNumber,
   getNextFechaRecurrente,
@@ -58,9 +67,11 @@ import {
   getPrecioPorUnidadDesdeVigente,
   getPreciosProgramadosFuturos,
   getPrecioVigentePorCalidad,
+  isDiaRecogidaCerrado,
   mergeSyncCollection,
   resolveDeviceSeriesLetter,
   validateNuevoAbono,
+  validateRecogidaVsAvesVivas,
   validateSalidaConcentrado,
   verifyBodegaMigrationParity,
 } from './calculations';
@@ -2268,6 +2279,513 @@ describe('Motor de cálculos de Granja Contable', () => {
     );
     expect(resumenSoloAbonoPeriodo2.totalVendidoCOP).toBe(0);
     expect(resumenSoloAbonoPeriodo2.dineroRecibidoCOP).toBe(30000);
+  });
+
+  it('PARTE A: suma recogidas múltiples, ingresa "Sin clasificar" el mismo día a Bodega y sincroniza sin pisarse', () => {
+    const fecha = '2025-09-01'; // semana 21 (loteTest 2025-04-15)
+    const rec1: RecogidaHuevo = {
+      ...baseMeta('rec-1', 'tel-op1', '0000000002000-0001-tel-op1'),
+      autor: 'Carlos (Operario)',
+      loteId: loteTest.id,
+      fecha,
+      hora: '08:30',
+      cantidad: 500,
+      clasificacion: { AA: 300, A: 200 },
+    };
+    const rec2: RecogidaHuevo = {
+      ...baseMeta('rec-2', 'tel-op2', '0000000002001-0001-tel-op2'),
+      autor: 'María (Operario)',
+      loteId: loteTest.id,
+      fecha,
+      hora: '14:30',
+      cantidad: 400, // sin clasificar -> entra como "Sin clasificar" el mismo día
+    };
+
+    // Al sincronizar dos teléfonos con recogidas distintas del mismo lote y día, no hay conflicto y se suman
+    const syncRes = mergeSyncCollection<RecogidaHuevo>('recogidasHuevo', [rec1], [rec2], '');
+    expect(syncRes.conflictos).toHaveLength(0);
+    expect(syncRes.merged).toHaveLength(2);
+
+    const an = computeLoteAnalytics(
+      loteTest,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      DEFAULT_INVENTARIO_CONFIG,
+      DEFAULT_COSTOS_PARAMETROS,
+      [],
+      [],
+      undefined,
+      undefined,
+      undefined,
+      {
+        recogidasHuevo: syncRes.merged,
+        cierresRecogida: [],
+        registrosAlimentoDia: [],
+        fechaReferencia: fecha,
+        horaActual: '15:00',
+      }
+    );
+
+    expect(an.produccionDias).toHaveLength(1);
+    expect(an.produccionDias[0].raw.huevosProducidos).toBe(900);
+    expect(an.produccionDias[0].recogidasCount).toBe(2);
+    expect(an.produccionDias[0].esParcial).toBe(true); // No cerrada ni llegada hora límite
+    expect(an.produccionDias[0].pctProduccionDiaria).toBeCloseTo(90, 2);
+
+    // En Bodega Única entran 300 AA, 200 A y 400 Sin clasificar ese mismo día
+    const bodega = computeBodegaEstado([loteTest], [], [], [], [], [], fecha, 7, [], syncRes.merged);
+    expect(bodega.saldoActualPorCalidad.find((s) => s.calidad === 'AA')!.saldo).toBe(300);
+    expect(bodega.saldoActualPorCalidad.find((s) => s.calidad === 'A')!.saldo).toBe(200);
+    expect(bodega.saldoActualPorCalidad.find((s) => s.calidad === 'Sin clasificar')!.saldo).toBe(400);
+    expect(bodega.totalSaldoActualHuevos).toBe(900);
+  });
+
+  it('PARTE A: valida límite del 100 % de aves vivas y permisos de edición Operario vs Administrador', () => {
+    // Validación > 100 % del día y > 100 % de una sola recogida
+    const valOk = validateRecogidaVsAvesVivas({
+      cantidadNueva: 450,
+      totalDiaConNueva: 950,
+      avesVivas: 1000,
+    });
+    expect(valOk.supera100Dia).toBe(false);
+    expect(valOk.supera100Individual).toBe(false);
+
+    const valDia = validateRecogidaVsAvesVivas({
+      cantidadNueva: 600,
+      totalDiaConNueva: 1050,
+      avesVivas: 1000,
+    });
+    expect(valDia.supera100Dia).toBe(true);
+    expect(valDia.supera100Individual).toBe(false);
+    expect(valDia.alertaRojaMsg).toContain('1.050');
+
+    const valIndividual = validateRecogidaVsAvesVivas({
+      cantidadNueva: 1020,
+      totalDiaConNueva: 1020,
+      avesVivas: 1000,
+    });
+    expect(valIndividual.supera100Dia).toBe(true);
+    expect(valIndividual.supera100Individual).toBe(true);
+    expect(valIndividual.alertaAmarillaMsg).toBeTruthy();
+
+    // Permisos: Operario edita solo las suyas del mismo día; Admin edita cualquiera
+    const opCarlos: UserProfile = { id: 'u-carlos', nombre: 'Carlos', rol: 'Operario', pin: '0000' };
+    const opMaria: UserProfile = { id: 'u-maria', nombre: 'María', rol: 'Operario', pin: '0000' };
+    const adminUser: UserProfile = { id: 'u-admin', nombre: 'Alejandro', rol: 'Administrador', pin: '1234' };
+
+    const recHoyCarlos: RecogidaHuevo = {
+      ...baseMeta('r-c1'),
+      autor: 'Carlos (Operario)',
+      loteId: loteTest.id,
+      fecha: '2025-09-05',
+      hora: '09:00',
+      cantidad: 300,
+    };
+    const recAyerCarlos: RecogidaHuevo = { ...recHoyCarlos, id: 'r-c2', fecha: '2025-09-04' };
+
+    expect(canUserEditDeleteRecogida(recHoyCarlos, opCarlos, '2025-09-05')).toBe(true);
+    expect(canUserEditDeleteRecogida(recHoyCarlos, opMaria, '2025-09-05')).toBe(false);
+    expect(canUserEditDeleteRecogida(recAyerCarlos, opCarlos, '2025-09-05')).toBe(false);
+    expect(canUserEditDeleteRecogida(recAyerCarlos, adminUser, '2025-09-05')).toBe(true);
+    expect(canUserEditDeleteRecogida(recHoyCarlos, adminUser, '2025-09-05')).toBe(true);
+  });
+
+  it('PARTE B: alimento único diario ajusta saldo de concentrado por diferencia y detecta conflicto al sincronizar', () => {
+    const prodConc: ProductoConcentrado = {
+      ...baseMeta('pc-1'),
+      nombre: 'Ponedora Fase 1',
+      fase: 'postura_1',
+      marca: 'Solla',
+      kgPorBulto: 40,
+      stockMinimoBultos: 5,
+      activo: true,
+    };
+    const entrada: MovimientoConcentrado = {
+      ...baseMeta('mc-ent'),
+      fecha: '2025-08-30',
+      productoId: prodConc.id,
+      tipo: 'entrada',
+      cantidadBultos: 10, // 400 kg
+      cantidadKg: 400,
+      proveedor: 'Solla',
+      numeroFactura: 'C-1',
+      precioPorBultoCOP: 80000,
+      totalCOP: 800000,
+      precioPendiente: false,
+      formaPago: 'efectivo',
+      notas: '',
+    };
+
+    const alimOriginal: RegistroAlimentoDia = {
+      ...baseMeta('ali-1', 'tel-a', '0000000001000-0001-tel-a'),
+      loteId: loteTest.id,
+      fecha: '2025-09-01',
+      hora: '07:15',
+      etapa: 'produccion',
+      productoConcentradoId: prodConc.id,
+      consumoModo: 'bultos',
+      consumoCantidad: 3, // 120 kg -> quedan 7 bultos (280 kg)
+      litrosAgua: 210,
+      observaciones: '',
+    };
+
+    const est1 = computeConcentradoEstado(
+      [prodConc],
+      [entrada],
+      [],
+      [],
+      [loteTest],
+      '2025-09-01',
+      [alimOriginal]
+    );
+    expect(est1.totalSaldoBultos).toBeCloseTo(7, 2);
+
+    // Editar ese registro a 4 bultos (160 kg): se valida sin duplicar descuento (disponibles 10 bultos, no 7)
+    const valEditOk = validateSalidaConcentrado({
+      productoId: prodConc.id,
+      fecha: '2025-09-01',
+      nuevoConsumoKg: 400, // 10 bultos completos (reemplaza los 3 previos)
+      editingAlimentoDiaId: alimOriginal.id,
+      productos: [prodConc],
+      movimientosConcentrado: [entrada],
+      registrosLevante: [],
+      registrosProduccion: [],
+      registrosAlimentoDia: [alimOriginal],
+      lotes: [loteTest],
+    });
+    expect(valEditOk.ok).toBe(true);
+
+    const valEditExceso = validateSalidaConcentrado({
+      productoId: prodConc.id,
+      fecha: '2025-09-01',
+      nuevoConsumoKg: 440, // 11 bultos > 10 disponibles
+      editingAlimentoDiaId: alimOriginal.id,
+      productos: [prodConc],
+      movimientosConcentrado: [entrada],
+      registrosLevante: [],
+      registrosProduccion: [],
+      registrosAlimentoDia: [alimOriginal],
+      lotes: [loteTest],
+    });
+    expect(valEditExceso.ok).toBe(false);
+
+    // Al sincronizar dos teléfonos que crearon alimento distinto para el mismo lote y día -> conflicto
+    const alimOtroTel: RegistroAlimentoDia = {
+      ...alimOriginal,
+      id: 'ali-2-otro',
+      dispositivoId: 'tel-b',
+      actualizadoEn: '0000000001001-0001-tel-b',
+      consumoCantidad: 4,
+    };
+    const syncAlim = mergeSyncCollection<RegistroAlimentoDia>(
+      'registrosAlimentoDia',
+      [alimOriginal],
+      [alimOtroTel],
+      ''
+    );
+    expect(syncAlim.conflictos).toHaveLength(1);
+    expect(syncAlim.conflictos[0].tabla).toBe('registrosAlimentoDia');
+    expect(syncAlim.merged).toHaveLength(1); // No los suma ni duplica
+  });
+
+  it('PARTE C: evalúa caída brusca respetando guía, excluye "Por verificar" y parciales, y monitorea 3 días', () => {
+    const lotePosturaPico: Lote = {
+      ...loteTest,
+      id: 'lote-pico',
+      fechaNacimiento: '2025-02-01', // ~30-31 semanas en sep 2025 (curva estable en pico de postura)
+    };
+    // 10 días base limpios (~90 % postura) del 2025-09-01 al 2025-09-10
+    // más 1 día "Por verificar" (2025-09-11 con 1500 huevos > 1000 aves) que NO debe dañar la base
+    const fechasBase = Array.from({ length: 10 }, (_, idx) => {
+      const day = String(idx + 1).padStart(2, '0');
+      return `2025-09-${day}`;
+    });
+    const recsBase: RecogidaHuevo[] = fechasBase.map((f, idx) => ({
+      ...baseMeta(`r-b-${idx}`),
+      loteId: lotePosturaPico.id,
+      fecha: f,
+      hora: '10:00',
+      cantidad: 900, // 90 %
+    }));
+    const recPorVerificar: RecogidaHuevo = {
+      ...baseMeta('r-pv'),
+      loteId: lotePosturaPico.id,
+      fecha: '2025-09-11',
+      hora: '10:00',
+      cantidad: 1500, // 150 % -> Por verificar!
+      porVerificar: true,
+    };
+    const fechaCaida = '2025-09-12';
+    const recCaida: RecogidaHuevo = {
+      ...baseMeta('r-caida'),
+      loteId: lotePosturaPico.id,
+      fecha: fechaCaida,
+      hora: '10:00',
+      cantidad: 840, // 84 % -> caída > 4 pts respecto a ~90 % esperado ajustado por guía
+    };
+
+    const cierresSinHoy: CierreRecogidaLote[] = [...fechasBase, '2025-09-11'].map((f, idx) => ({
+      ...baseMeta(`cie-${idx}`),
+      loteId: lotePosturaPico.id,
+      fecha: f,
+      cerrado: true,
+      cerradoHora: '17:00',
+      cerradoPor: 'Admin',
+      cerradoEn: `${f}T17:00:00.000Z`,
+    }));
+
+    const allRecs = [...recsBase, recPorVerificar, recCaida];
+    const anParcial = computeLoteAnalytics(
+      lotePosturaPico,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      DEFAULT_INVENTARIO_CONFIG,
+      DEFAULT_COSTOS_PARAMETROS,
+      [],
+      [],
+      undefined,
+      undefined,
+      undefined,
+      {
+        recogidasHuevo: allRecs,
+        cierresRecogida: cierresSinHoy,
+        alertasConfig: { ...DEFAULT_ALERTAS_CONFIG, horaCierreRecogidas: '17:00' },
+        fechaReferencia: fechaCaida,
+        horaActual: '11:00', // antes de hora de cierre y sin botón terminar
+      }
+    );
+
+    // Mientras es parcial, NO debe disparar alertas de caída de postura
+    expect(
+      evaluateAlertasProductivasForLote({
+        lote: lotePosturaPico,
+        fecha: fechaCaida,
+        produccionDias: anParcial.produccionDias,
+        cierresRecogida: cierresSinHoy,
+        fechaHoy: fechaCaida,
+        horaActual: '11:00',
+      })
+    ).toHaveLength(0);
+
+    // Al cerrar recogidas (o pasar hora límite), sí dispara alerta ROJA de caída brusca de postura
+    const cierresConHoy: CierreRecogidaLote[] = [
+      ...cierresSinHoy,
+      {
+        ...baseMeta('cie-hoy'),
+        loteId: lotePosturaPico.id,
+        fecha: fechaCaida,
+        cerrado: true,
+        cerradoHora: '15:00',
+        cerradoPor: 'Admin',
+        cerradoEn: `${fechaCaida}T15:00:00.000Z`,
+      },
+    ];
+    expect(
+      isDiaRecogidaCerrado({
+        loteId: lotePosturaPico.id,
+        fecha: fechaCaida,
+        cierresRecogida: cierresConHoy,
+        fechaHoy: fechaCaida,
+        horaActual: '15:00',
+      })
+    ).toBe(true);
+
+    const anCerrado = computeLoteAnalytics(
+      lotePosturaPico,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      DEFAULT_INVENTARIO_CONFIG,
+      DEFAULT_COSTOS_PARAMETROS,
+      [],
+      [],
+      undefined,
+      undefined,
+      undefined,
+      {
+        recogidasHuevo: allRecs,
+        cierresRecogida: cierresConHoy,
+        alertasConfig: DEFAULT_ALERTAS_CONFIG,
+        fechaReferencia: fechaCaida,
+        horaActual: '15:00',
+      }
+    );
+
+    const alertasHoy = evaluateAlertasProductivasForLote({
+      lote: lotePosturaPico,
+      fecha: fechaCaida,
+      produccionDias: anCerrado.produccionDias,
+      cierresRecogida: cierresConHoy,
+      fechaHoy: fechaCaida,
+      horaActual: '15:00',
+    });
+    const alertaPostura = alertasHoy.find((a) => a.tipo === 'caida_postura');
+    expect(alertaPostura).toBeDefined();
+    expect(alertaPostura!.nivel).toBe('rojo');
+    expect(alertaPostura!.valorBase10d).toBeCloseTo(90, 2); // Excluyó el 150 % "Por verificar"!
+    expect(alertaPostura!.caidaPuntos!).toBeGreaterThanOrEqual(4);
+
+    // También verifica alerta de consumo de alimento (> 10 % caída) y mortalidad alta (> 2x guía)
+    const prodExtra: RegistroDiarioProduccion[] = fechasBase.map((f, idx) => ({
+      ...baseMeta(`pr-f-${idx}`),
+      loteId: lotePosturaPico.id,
+      fecha: f,
+      mortalidad: 0,
+      seleccion: 0,
+      avesVendidasTrasladadas: 0,
+      litrosAgua: 200,
+      documentoEntradaAlimento: '',
+      valorPorBulto: 0,
+      bultosEntran: 0,
+      consumoModo: 'kg',
+      consumoCantidad: 110, // 110 g/ave
+      bultosTrasladados: 0,
+      huevosProducidos: 0,
+      descarteCantidad: 0,
+      descartePrecioPromedio: 0,
+      descarteComprador: '',
+      observaciones: '',
+    }));
+    prodExtra.push({
+      ...prodExtra[0],
+      ...baseMeta('pr-f-caida'),
+      fecha: fechaCaida,
+      consumoCantidad: 80, // -27 % consumo -> alerta consumo
+      mortalidad: 10, // 1 % diario >> 2x guía -> alerta mortalidad alta
+    });
+    const anCompleto = computeLoteAnalytics(
+      lotePosturaPico,
+      [],
+      prodExtra,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      DEFAULT_INVENTARIO_CONFIG,
+      DEFAULT_COSTOS_PARAMETROS,
+      [],
+      [],
+      undefined,
+      undefined,
+      undefined,
+      {
+        recogidasHuevo: allRecs,
+        cierresRecogida: cierresConHoy,
+        alertasConfig: DEFAULT_ALERTAS_CONFIG,
+        fechaReferencia: fechaCaida,
+        horaActual: '15:00',
+      }
+    );
+    const alertasSanitarias = evaluateAlertasProductivasForLote({
+      lote: lotePosturaPico,
+      fecha: fechaCaida,
+      produccionDias: anCompleto.produccionDias,
+      cierresRecogida: cierresConHoy,
+      fechaHoy: fechaCaida,
+      horaActual: '15:00',
+    });
+    expect(alertasSanitarias.some((a) => a.tipo === 'consumo_alimento')).toBe(true);
+    expect(alertasSanitarias.some((a) => a.tipo === 'mortalidad_alta')).toBe(true);
+
+    // Seguimiento a 3 días: si al día siguiente recupera postura >= esperado - 2 pts -> "recuperado"
+    const recRecup: RecogidaHuevo = {
+      ...baseMeta('r-recup'),
+      loteId: lotePosturaPico.id,
+      fecha: '2025-09-13',
+      hora: '10:00',
+      cantidad: 910, // > 90 %
+    };
+    const anConRecup = computeLoteAnalytics(
+      lotePosturaPico,
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      DEFAULT_INVENTARIO_CONFIG,
+      DEFAULT_COSTOS_PARAMETROS,
+      [],
+      [],
+      undefined,
+      undefined,
+      undefined,
+      {
+        recogidasHuevo: [...allRecs, recRecup],
+        cierresRecogida: [
+          ...cierresConHoy,
+          {
+            ...baseMeta('cie-13'),
+            loteId: lotePosturaPico.id,
+            fecha: '2025-09-13',
+            cerrado: true,
+            cerradoHora: '17:00',
+            cerradoPor: 'Admin',
+            cerradoEn: '2025-09-13T17:00:00.000Z',
+          },
+        ],
+        alertasConfig: DEFAULT_ALERTAS_CONFIG,
+        fechaReferencia: '2025-09-14',
+        horaActual: '17:00',
+      }
+    );
+    const alertaObjeto: AlertaProductiva = {
+      ...baseMeta('al-1'),
+      loteId: lotePosturaPico.id,
+      fecha: fechaCaida,
+      tipo: 'caida_postura',
+      nivel: 'rojo',
+      estado: 'atendida',
+      valorActual: alertaPostura!.valorActual,
+      valorBase10d: alertaPostura!.valorBase10d,
+      valorEsperado: alertaPostura!.valorEsperado,
+      valorGuia: alertaPostura!.valorGuia,
+      caidaPuntos: alertaPostura!.caidaPuntos,
+      desviacionPct: null,
+      diasBaseUsados: 10,
+      checklist: {},
+      accionTomada: 'Revisión de bebederos',
+      accionFecha: fechaCaida,
+      accionResponsable: 'Admin',
+      seguimientoResultado: 'en_monitoreo',
+    };
+    const seg = evaluateSeguimientoAlerta3Dias({
+      alerta: alertaObjeto,
+      produccionDias: anConRecup.produccionDias,
+      fechaHoy: '2025-09-14',
+    });
+    expect(seg.resultado).toBe('recuperado');
   });
 });
 

@@ -514,7 +514,19 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
                           </td>
                           {item.kind === 'prod' && (
                             <td className="px-3 py-3 text-right font-bold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
-                              {formatInteger(item.d.raw.huevosProducidos)}
+                              <div className="flex flex-col items-end gap-1">
+                                <span>{formatInteger(item.d.raw.huevosProducidos)}</span>
+                                {item.d.porVerificar && (
+                                  <span className="rounded-full bg-[#FCE8E6] px-2 py-0.5 text-[10px] font-bold text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]">
+                                    Por verificar
+                                  </span>
+                                )}
+                                {!item.d.porVerificar && item.d.esParcial && (
+                                  <span className="rounded-full bg-[#FFF3D6] px-2 py-0.5 text-[10px] font-bold text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]">
+                                    Parcial
+                                  </span>
+                                )}
+                              </div>
                             </td>
                           )}
                           <td className="px-3 py-3 text-right tabular-nums-mono">
@@ -539,20 +551,29 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
                               : '-'}
                           </td>
                           <td className="px-3 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteConfirm({
-                                  type: item.kind === 'prod' ? 'produccion' : 'levante',
-                                  id: d.raw.id,
-                                  label: formatDateCO(d.raw.fecha),
-                                })
-                              }
-                              className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358] dark:hover:bg-[#4A221F]"
-                              aria-label="Eliminar día"
-                            >
-                              <Trash2 className="h-4 w-4" strokeWidth={2.25} />
-                            </button>
+                            {d.raw.id.startsWith('virt-') ? (
+                              <span
+                                className={`text-[10px] font-semibold ${FARM_UI.mutedText}`}
+                                title="Edita o borra las recogidas y alimento desde Registrar"
+                              >
+                                En Registrar
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteConfirm({
+                                    type: item.kind === 'prod' ? 'produccion' : 'levante',
+                                    id: d.raw.id,
+                                    label: formatDateCO(d.raw.fecha),
+                                  })
+                                }
+                                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358] dark:hover:bg-[#4A221F]"
+                                aria-label="Eliminar día"
+                              >
+                                <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );

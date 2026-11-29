@@ -763,7 +763,119 @@ export type SyncTableName =
   | 'productosConcentrado'
   | 'movimientosConcentrado'
   | 'gastosGenerales'
-  | 'gastosRecurrentes';
+  | 'gastosRecurrentes'
+  | 'recogidasHuevo'
+  | 'cierresRecogida'
+  | 'registrosAlimentoDia'
+  | 'alertasProductivas';
+
+export interface RecogidaHuevo extends SyncMeta {
+  loteId: string;
+  fecha: string; // YYYY-MM-DD
+  hora: string; // HH:mm
+  cantidad: number;
+  clasificacion?: Partial<EggWeightConfig> | null;
+  esMigrada?: boolean;
+  porVerificar?: boolean;
+  supera100Individual?: boolean;
+  verificadoConfirmado?: boolean;
+  verificadoNota?: string;
+  verificadoPor?: string;
+  verificadoEn?: string;
+  observaciones?: string;
+}
+
+export interface CierreRecogidaLote extends SyncMeta {
+  loteId: string;
+  fecha: string; // YYYY-MM-DD
+  cerrado: boolean;
+  cerradoHora?: string; // HH:mm
+  cerradoPor?: string;
+  cerradoEn?: string;
+}
+
+export interface RegistroAlimentoDia extends SyncMeta {
+  loteId: string;
+  fecha: string; // YYYY-MM-DD
+  hora: string; // HH:mm
+  etapa: 'levante' | 'produccion';
+  productoConcentradoId?: string;
+  consumoModo: ConsumoModo;
+  consumoCantidad: number;
+  litrosAgua: number;
+  observaciones: string;
+}
+
+export type AlertaProductivaTipo =
+  | 'caida_postura'
+  | 'bajo_guia'
+  | 'consumo_alimento'
+  | 'mortalidad_alta';
+
+export type AlertaProductivaNivel = 'amarillo' | 'rojo';
+export type AlertaProductivaEstado = 'activa' | 'atendida';
+export type AlertaSeguimientoResultado = 'recuperado' | 'persiste_baja' | 'en_monitoreo';
+
+export const ALERTA_CHECKLIST_ITEMS: { key: string; label: string }[] = [
+  { key: 'mortalidad_enfermas', label: 'Revisar mortalidad y aves enfermas o decaídas' },
+  { key: 'sintomas_respiratorios_diarrea', label: 'Revisar síntomas respiratorios o diarrea' },
+  { key: 'consumo_alimento_agua', label: 'Revisar consumo de alimento y agua vs últimos días' },
+  { key: 'temperatura_ventilacion_luz', label: 'Revisar temperatura, ventilación y programa de luz' },
+  {
+    key: 'estres_manejo',
+    label: 'Revisar factores de estrés (ruidos, depredadores, manejo, cambio de alimento)',
+  },
+  { key: 'vacunas_tratamientos', label: 'Revisar vacunas o tratamientos recientes' },
+  { key: 'calidad_cascara_piso', label: 'Revisar calidad de cáscara y huevos en piso o rotos' },
+  { key: 'conteo_recogidas_completo', label: 'Verificar si el conteo de recogidas del día está completo' },
+];
+
+export interface AlertaProductiva extends SyncMeta {
+  loteId: string;
+  fecha: string; // YYYY-MM-DD
+  tipo: AlertaProductivaTipo;
+  nivel: AlertaProductivaNivel;
+  valorActual: number;
+  valorBase10d: number | null;
+  valorEsperado: number | null;
+  valorGuia: number | null;
+  caidaPuntos: number | null;
+  desviacionPct?: number | null;
+  diasBaseUsados: number;
+  checklist: Record<string, boolean>;
+  estado: AlertaProductivaEstado;
+  accionTomada?: string;
+  accionFecha?: string;
+  accionResponsable?: string;
+  seguimientoResultado?: AlertaSeguimientoResultado | null;
+  seguimientoDetalle?: string | null;
+}
+
+export interface AlertasConfig {
+  horaCierreRecogidas: string; // HH:mm por defecto '17:00'
+  caidaAmarilloPts: number; // 2 puntos por defecto
+  caidaRojoPts: number; // 4 puntos por defecto
+  bajoGuiaAmarilloPts: number; // 5 puntos por defecto
+  alertaConsumoActiva: boolean; // true por defecto
+  alertaConsumoCaidaPct: number; // 10 % por defecto
+  alertaMortalidadActiva: boolean; // true por defecto
+  alertaMortalidadFactor: number; // 2x guía por defecto
+  telefonoVeterinario: string; // opcional
+  notificacionesNavegadorActivas: boolean; // true por defecto
+}
+
+export const DEFAULT_ALERTAS_CONFIG: AlertasConfig = {
+  horaCierreRecogidas: '17:00',
+  caidaAmarilloPts: 2,
+  caidaRojoPts: 4,
+  bajoGuiaAmarilloPts: 5,
+  alertaConsumoActiva: true,
+  alertaConsumoCaidaPct: 10,
+  alertaMortalidadActiva: true,
+  alertaMortalidadFactor: 2,
+  telefonoVeterinario: '',
+  notificacionesNavegadorActivas: true,
+};
 
 export interface SyncConflict {
   id: string;
@@ -864,7 +976,9 @@ export interface AppSettings {
   inventarioConfig: InventarioConfig;
   costosParametros: CostosParametros;
   facturacionConfig?: FacturacionConfig;
+  alertasConfig?: AlertasConfig;
   migradoConcentradoV1?: boolean;
+  migradoRecogidasAlimentoV1?: boolean;
   categoriasGastoConfig?: CategoriaGastoConfig[];
   sugerenciasGastoOtro?: string[];
 }

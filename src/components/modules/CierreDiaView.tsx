@@ -21,6 +21,7 @@ import {
   MetodoProyeccionManana,
   OtraSalidaHuevo,
   PedidoHuevo,
+  RecogidaHuevo,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   SalidaHuevo,
@@ -55,6 +56,7 @@ interface CierreDiaViewProps {
   registrosLevante: RegistroDiarioLevante[];
   registrosProduccion: RegistroDiarioProduccion[];
   clasificaciones: ClasificacionHuevoDiaria[];
+  recogidasHuevo?: RecogidaHuevo[];
   ventasHuevo: VentaHuevo[];
   otrasSalidas: OtraSalidaHuevo[];
   ajustesBodega: AjusteBodegaHuevo[];
@@ -81,6 +83,7 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
   registrosLevante,
   registrosProduccion,
   clasificaciones,
+  recogidasHuevo = [],
   ventasHuevo,
   otrasSalidas,
   ajustesBodega,
@@ -114,7 +117,8 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
         legacySalidas,
         fecha,
         diasAlertaVejezHuevo,
-        cobrosAbono
+        cobrosAbono,
+        recogidasHuevo
       ),
     [
       lotes,
@@ -126,6 +130,7 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
       fecha,
       diasAlertaVejezHuevo,
       cobrosAbono,
+      recogidasHuevo,
     ]
   );
 
@@ -140,7 +145,8 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
         ventasHuevo,
         cobrosAbono,
         cierresDia,
-        hoy
+        hoy,
+        recogidasHuevo
       ),
     [
       fecha,
@@ -152,6 +158,7 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
       cobrosAbono,
       cierresDia,
       hoy,
+      recogidasHuevo,
     ]
   );
 
@@ -212,7 +219,8 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
         legacySalidas,
         targetFecha,
         diasAlertaVejezHuevo,
-        cobrosAbono
+        cobrosAbono,
+        recogidasHuevo
       ).diaSeleccionado;
 
     const existing = cierresDia.find((c) => !c.eliminadoEn && c.fecha === targetFecha);

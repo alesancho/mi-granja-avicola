@@ -28,8 +28,10 @@ import {
   Wheat,
 } from 'lucide-react';
 import {
+  AlertasConfig,
   AppSettings,
   CategoriaGastoConfig,
+  DEFAULT_ALERTAS_CONFIG,
   DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_FACTURACION_CONFIG,
   FacturacionConfig,
@@ -588,6 +590,218 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             </p>
           )}
         </div>
+
+        {/* Alertas productivas, caída brusca de postura y cierre de recogidas (solo Admin edita) */}
+        {(() => {
+          const alCfg: AlertasConfig = {
+            ...DEFAULT_ALERTAS_CONFIG,
+            ...(settings.alertasConfig ?? {}),
+          };
+          const updateAl = (patch: Partial<AlertasConfig>) => {
+            onUpdateSettings({
+              alertasConfig: {
+                ...alCfg,
+                ...patch,
+              },
+            });
+          };
+          return (
+            <div className={`p-5 ${FARM_UI.card}`}>
+              <h2 className={`text-base ${FARM_UI.headingText}`}>
+                Alertas por caída de postura y cierre de recogidas
+              </h2>
+              <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+                Configura la hora límite para evaluar la postura del día, los umbrales de caída, el
+                teléfono del veterinario y los avisos en el navegador.
+              </p>
+
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    Hora cierre de recogidas
+                  </label>
+                  <input
+                    type="time"
+                    disabled={!isAdmin}
+                    value={alCfg.horaCierreRecogidas}
+                    onChange={(e) =>
+                      updateAl({ horaCierreRecogidas: e.target.value || '17:00' })
+                    }
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                  />
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    Caída amarilla (pts)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0.5}
+                    max={30}
+                    disabled={!isAdmin}
+                    value={alCfg.caidaAmarilloPts}
+                    onChange={(e) =>
+                      updateAl({ caidaAmarilloPts: Math.max(0.5, Number(e.target.value) || 2) })
+                    }
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                  />
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    Caída roja (pts)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={1}
+                    max={50}
+                    disabled={!isAdmin}
+                    value={alCfg.caidaRojoPts}
+                    onChange={(e) =>
+                      updateAl({ caidaRojoPts: Math.max(1, Number(e.target.value) || 4) })
+                    }
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                  />
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    Bajo guía amarilla (pts)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={1}
+                    max={40}
+                    disabled={!isAdmin}
+                    value={alCfg.bajoGuiaAmarilloPts}
+                    onChange={(e) =>
+                      updateAl({
+                        bajoGuiaAmarilloPts: Math.max(1, Number(e.target.value) || 5),
+                      })
+                    }
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/70 p-3 dark:border-[#5C402D] dark:bg-[#241710]">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <span>Alerta por caída en consumo de alimento</span>
+                    <input
+                      type="checkbox"
+                      disabled={!isAdmin}
+                      checked={alCfg.alertaConsumoActiva}
+                      onChange={(e) => updateAl({ alertaConsumoActiva: e.target.checked })}
+                      className="h-4 w-4 accent-[#3F6B23]"
+                    />
+                  </label>
+                  <div className="mt-2 flex items-center gap-2 text-xs">
+                    <span className={FARM_UI.mutedText}>Umbral caída (%):</span>
+                    <input
+                      type="number"
+                      min={3}
+                      max={60}
+                      disabled={!isAdmin || !alCfg.alertaConsumoActiva}
+                      value={alCfg.alertaConsumoCaidaPct}
+                      onChange={(e) =>
+                        updateAl({
+                          alertaConsumoCaidaPct: Math.max(3, Number(e.target.value) || 10),
+                        })
+                      }
+                      className={`${FARM_UI.input} !min-h-[38px] !w-24 !py-1 !text-xs tabular-nums-mono`}
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/70 p-3 dark:border-[#5C402D] dark:bg-[#241710]">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <span>Alerta por mortalidad diaria alta</span>
+                    <input
+                      type="checkbox"
+                      disabled={!isAdmin}
+                      checked={alCfg.alertaMortalidadActiva}
+                      onChange={(e) => updateAl({ alertaMortalidadActiva: e.target.checked })}
+                      className="h-4 w-4 accent-[#3F6B23]"
+                    />
+                  </label>
+                  <div className="mt-2 flex items-center gap-2 text-xs">
+                    <span className={FARM_UI.mutedText}>Veces lo esperado (×):</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={1.5}
+                      max={10}
+                      disabled={!isAdmin || !alCfg.alertaMortalidadActiva}
+                      value={alCfg.alertaMortalidadFactor}
+                      onChange={(e) =>
+                        updateAl({
+                          alertaMortalidadFactor: Math.max(1.5, Number(e.target.value) || 2),
+                        })
+                      }
+                      className={`${FARM_UI.input} !min-h-[38px] !w-24 !py-1 !text-xs tabular-nums-mono`}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    Teléfono del veterinario (para botón Llamar en alertas)
+                  </label>
+                  <input
+                    type="tel"
+                    disabled={!isAdmin}
+                    value={alCfg.telefonoVeterinario}
+                    onChange={(e) => updateAl({ telefonoVeterinario: e.target.value })}
+                    placeholder="Ej. 310 555 1234"
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                  />
+                </div>
+
+                <div className="flex flex-col justify-end">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] px-3.5 py-2.5 dark:border-[#5C402D] dark:bg-[#241710]">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                      <input
+                        type="checkbox"
+                        checked={alCfg.notificacionesNavegadorActivas}
+                        onChange={async (e) => {
+                          const on = e.target.checked;
+                          updateAl({ notificacionesNavegadorActivas: on });
+                          if (on && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+                            try {
+                              await Notification.requestPermission();
+                            } catch {
+                              // Ignorar si navegador bloquea
+                            }
+                          }
+                        }}
+                        className="h-4 w-4 accent-[#3F6B23]"
+                      />
+                      Avisos del navegador cuando la app está abierta
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <p className={`mt-3 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC]/80 px-3.5 py-2 text-[11px] leading-relaxed ${FARM_UI.mutedText} dark:border-[#5C402D] dark:bg-[#241710]`}>
+                Nota sin conexión: Granja Contable funciona sin servidor, por lo que no envía
+                notificaciones con la app cerrada. Recomendamos sincronizar entre teléfonos con
+                frecuencia para ver las alertas al día.
+              </p>
+              {!isAdmin && (
+                <p className={`mt-2 text-xs ${FARM_UI.mutedText}`}>
+                  Solo el Administrador puede cambiar los umbrales y la hora límite de cierre.
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Facturación y comprobantes PNG (solo Admin) */}
         {isAdmin && (() => {

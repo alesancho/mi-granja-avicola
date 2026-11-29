@@ -46,6 +46,7 @@ import {
   ensureBasePreciosCalidad,
   loadSettings,
   migrateLegacySalidasHuevo,
+  migrateRegistrosDiariosSeparados,
   requestPersistentStorage,
   saveSettings,
   verifyAndMigrateBodegaConcentrado,
@@ -61,14 +62,18 @@ import { countUnsyncedChanges } from './services/syncService';
 import { FARM_UI } from './theme/farmTheme';
 import {
   AjusteBodegaHuevo,
+  AlertaProductiva,
+  AlertasConfig,
   AppSettings,
   CierreDiaBodega,
+  CierreRecogidaLote,
   ClasificacionHuevoDiaria,
   ClienteHuevo,
   CobroAbono,
   CostoLevanteSemana,
   CostoProduccionSemana,
   CostosParametros,
+  DEFAULT_ALERTAS_CONFIG,
   DEFAULT_CATEGORIAS_GASTO,
   EggWeightConfig,
   GastoGeneral,
@@ -85,6 +90,8 @@ import {
   PedidoHuevo,
   PrecioCalidadHuevo,
   ProductoConcentrado,
+  RecogidaHuevo,
+  RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   SalidaHuevo,
@@ -108,13 +115,16 @@ import {
   computeGastosGeneralesEstado,
   computeLoteAnalytics,
   computeVentasEstado,
+  evaluateAlertasProductivasForLote,
   getCalidadLabel,
   getDiaVida,
   getNextFacturaNumber,
   getNextFechaRecurrente,
   getNextReciboNumber,
+  isDiaRecogidaCerrado,
   resolveDeviceSeriesLetter,
   validateNuevoAbono,
+  validateRecogidaVsAvesVivas,
 } from './utils/calculations';
 import { addDaysISO, formatCOP, formatNumber, formatPanalesYHuevos, todayISO } from './utils/formatters';
 import { generateUUID, nextHlc } from './utils/hlc';
@@ -166,6 +176,10 @@ export default function App() {
   const [movimientosConcentrado, setMovimientosConcentrado] = useState<MovimientoConcentrado[]>([]);
   const [gastosGenerales, setGastosGenerales] = useState<GastoGeneral[]>([]);
   const [gastosRecurrentes, setGastosRecurrentes] = useState<GastoRecurrente[]>([]);
+  const [recogidasHuevo, setRecogidasHuevo] = useState<RecogidaHuevo[]>([]);
+  const [cierresRecogida, setCierresRecogida] = useState<CierreRecogidaLote[]>([]);
+  const [registrosAlimentoDia, setRegistrosAlimentoDia] = useState<RegistroAlimentoDia[]>([]);
+  const [alertasProductivas, setAlertasProductivas] = useState<AlertaProductiva[]>([]);
   const [conflictos, setConflictos] = useState<SyncConflict[]>([]);
   const [linkedDevices, setLinkedDevices] = useState<LinkedDevice[]>([]);
   const [usuarios, setUsuarios] = useState<UserProfile[]>(DEFAULT_USERS);
@@ -228,6 +242,10 @@ export default function App() {
       movConcRows,
       gastosRows,
       gastosRecRows,
+      recogidasRows,
+      cierresRecRows,
+      alimentoDiaRows,
+      alertasRows,
       conflictRows,
       deviceRows,
       userRows,
@@ -255,6 +273,10 @@ export default function App() {
       db.movimientosConcentrado.toArray(),
       db.gastosGenerales.toArray(),
       db.gastosRecurrentes.toArray(),
+      db.recogidasHuevo.toArray(),
+      db.cierresRecogida.toArray(),
+      db.registrosAlimentoDia.toArray(),
+      db.alertasProductivas.toArray(),
       db.conflictos.toArray(),
       db.dispositivosVinculados.toArray(),
       db.usuarios.toArray(),
@@ -299,13 +321,17 @@ export default function App() {
     setMovimientosConcentrado(movConcRows);
     setGastosGenerales(gastosRows);
     setGastosRecurrentes(gastosRecRows);
+    setRecogidasHuevo(recogidasRows);
+    setCierresRecogida(cierresRecRows);
+    setRegistrosAlimentoDia(alimentoDiaRows);
+    setAlertasProductivas(alertasRows);
     setConflictos(conflictRows);
     setLinkedDevices(deviceRows);
     setUsuarios(activeUsers);
     setUnsyncedCount(await countUnsyncedChanges(nextCfg));
   }, []);
 
-  // Arranque inicial desde Dexie + almacenamiento persistente + precios base + migraciones Bodega Única y Concentrado
+  // Arranque inicial desde Dexie + almacenamiento persistente + precios base + migraciones Bodega Única, Concentrado y Registros separados
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -314,6 +340,7 @@ export default function App() {
       await migrateLegacySalidasHuevo(cfg);
       await verifyAndMigrateBodegaUnica(cfg);
       await verifyAndMigrateBodegaConcentrado(cfg);
+      await migrateRegistrosDiariosSeparados(cfg);
       await ensureBasePreciosCalidad(cfg);
       if (!mounted) return;
       await reloadAllFromDexie(cfg);
@@ -386,6 +413,25 @@ export default function App() {
 
   const huevosPorPanal = settings.inventarioConfig.huevosPorBandejaNormal || 30;
 
+  const alertasConfig = useMemo<AlertasConfig>(
+    () => ({
+      ...DEFAULT_ALERTAS_CONFIG,
+      ...(settings.alertasConfig ?? {}),
+    }),
+    [settings.alertasConfig]
+  );
+
+  const dailySplitDataMemo = useMemo(
+    () => ({
+      recogidasHuevo,
+      cierresRecogida,
+      registrosAlimentoDia,
+      alertasConfig,
+      fechaReferencia: todayISO(),
+    }),
+    [recogidasHuevo, cierresRecogida, registrosAlimentoDia, alertasConfig]
+  );
+
   // Estado único de Bodega de huevo de toda la granja (con PEPS por lote y alertas de vejez)
   const bodegaEstado = useMemo(
     () =>
@@ -398,7 +444,8 @@ export default function App() {
         salidasHuevo,
         todayISO(),
         settings.diasAlertaVejezHuevo,
-        cobrosAbono
+        cobrosAbono,
+        recogidasHuevo
       ),
     [
       lotes,
@@ -409,6 +456,7 @@ export default function App() {
       salidasHuevo,
       settings.diasAlertaVejezHuevo,
       cobrosAbono,
+      recogidasHuevo,
     ]
   );
 
@@ -423,7 +471,8 @@ export default function App() {
         ventasHuevo,
         cobrosAbono,
         cierresDia,
-        todayISO()
+        todayISO(),
+        recogidasHuevo
       ),
     [
       bodegaEstado,
@@ -433,6 +482,7 @@ export default function App() {
       ventasHuevo,
       cobrosAbono,
       cierresDia,
+      recogidasHuevo,
     ]
   );
 
@@ -480,9 +530,17 @@ export default function App() {
         registrosLevante,
         registrosProduccion,
         lotes,
-        todayISO()
+        todayISO(),
+        registrosAlimentoDia
       ),
-    [productosConcentrado, movimientosConcentrado, registrosLevante, registrosProduccion, lotes]
+    [
+      productosConcentrado,
+      movimientosConcentrado,
+      registrosLevante,
+      registrosProduccion,
+      lotes,
+      registrosAlimentoDia,
+    ]
   );
 
   // Estado resumen de Gastos Generales y recordatorios recurrentes
@@ -533,7 +591,8 @@ export default function App() {
         settings.inventarioConfig,
         settings.costosParametros,
         concentradoDataMemo,
-        gastosDataMemo
+        gastosDataMemo,
+        dailySplitDataMemo
       ),
     [
       lotes,
@@ -550,10 +609,11 @@ export default function App() {
       settings.costosParametros,
       concentradoDataMemo,
       gastosDataMemo,
+      dailySplitDataMemo,
     ]
   );
 
-  // Analítica del lote activo (recalculada desde registros primarios + ventas PEPS + concentrado + gastos generales)
+  // Analítica del lote activo (recalculada desde registros primarios + ventas PEPS + concentrado + gastos generales + recogidas)
   const activeAnalytics = useMemo(() => {
     if (!activeLote) return null;
     return computeLoteAnalytics(
@@ -574,7 +634,8 @@ export default function App() {
       otrasSalidasHuevo,
       bodegaEstado.pepsSalesByLote[activeLote.id] ?? [],
       concentradoDataMemo,
-      gastosDataMemo
+      gastosDataMemo,
+      dailySplitDataMemo
     );
   }, [
     activeLote,
@@ -595,6 +656,7 @@ export default function App() {
     bodegaEstado.pepsSalesByLote,
     concentradoDataMemo,
     gastosDataMemo,
+    dailySplitDataMemo,
   ]);
 
   const dashboardSalesKpis = useMemo(() => {
@@ -725,6 +787,537 @@ export default function App() {
       });
     },
     [activeUser, reloadAllFromDexie, settings, showToast]
+  );
+
+  // Evalúa alertas productivas (caída de postura, bajo guía, consumo y mortalidad) y dispara notificación del navegador si está activa
+  const syncAlertasProductivasForDates = useCallback(
+    async (targetLoteId: string, datesToCheck: string[], cfgOverride?: AppSettings) => {
+      const uniqueDates = Array.from(new Set(datesToCheck.filter(Boolean)));
+      if (uniqueDates.length === 0) return;
+
+      const curCfg = cfgOverride ?? settings;
+      const alCfg: AlertasConfig = {
+        ...DEFAULT_ALERTAS_CONFIG,
+        ...(curCfg.alertasConfig ?? {}),
+      };
+      const [
+        loteRow,
+        levAll,
+        prodAll,
+        clasAll,
+        recAll,
+        cieAll,
+        aliAll,
+        guiasAll,
+        alertasAll,
+      ] = await Promise.all([
+        db.lotes.get(targetLoteId),
+        db.registrosLevante.toArray(),
+        db.registrosProduccion.toArray(),
+        db.clasificacionesHuevo.toArray(),
+        db.recogidasHuevo.toArray(),
+        db.cierresRecogida.toArray(),
+        db.registrosAlimentoDia.toArray(),
+        db.guiasGeneticas.toArray(),
+        db.alertasProductivas.toArray(),
+      ]);
+      if (!loteRow || loteRow.eliminadoEn) return;
+
+      const hoy = todayISO();
+      const analytics = computeLoteAnalytics(
+        loteRow,
+        levAll,
+        prodAll,
+        clasAll,
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        guiasAll,
+        curCfg.inventarioConfig,
+        curCfg.costosParametros,
+        [],
+        [],
+        undefined,
+        undefined,
+        undefined,
+        {
+          recogidasHuevo: recAll,
+          cierresRecogida: cieAll,
+          registrosAlimentoDia: aliAll,
+          alertasConfig: alCfg,
+          fechaReferencia: hoy,
+        }
+      );
+
+      const nowISO = new Date().toISOString();
+      const toPut: AlertaProductiva[] = [];
+      const newlyTriggered: AlertaProductiva[] = [];
+
+      for (const fechaTarget of uniqueDates) {
+        const candidatos = evaluateAlertasProductivasForLote({
+          lote: loteRow,
+          fecha: fechaTarget,
+          produccionDias: analytics.produccionDias,
+          levanteDias: analytics.levanteDias,
+          cierresRecogida: cieAll,
+          guiasCustom: guiasAll,
+          alertasConfig: alCfg,
+          fechaHoy: hoy,
+        });
+
+        const candByTipo = new Map(candidatos.map((c) => [c.tipo, c]));
+
+        for (const cand of candidatos) {
+          const alertId = `alerta-${targetLoteId}-${fechaTarget}-${cand.tipo}`;
+          const existing = alertasAll.find((a) => a.id === alertId);
+          if (existing && !existing.eliminadoEn) {
+            if (existing.estado === 'atendida') continue;
+            const changed =
+              existing.nivel !== cand.nivel ||
+              Math.abs(existing.valorActual - cand.valorActual) > 0.05 ||
+              existing.caidaPuntos !== cand.caidaPuntos;
+            if (changed) {
+              toPut.push({
+                ...existing,
+                nivel: cand.nivel,
+                valorActual: cand.valorActual,
+                valorBase10d: cand.valorBase10d,
+                valorEsperado: cand.valorEsperado,
+                valorGuia: cand.valorGuia,
+                caidaPuntos: cand.caidaPuntos,
+                desviacionPct: cand.desviacionPct,
+                diasBaseUsados: cand.diasBaseUsados,
+                actualizadoEn: nextHlc(curCfg.dispositivoId),
+              });
+            }
+          } else {
+            const nueva: AlertaProductiva = {
+              id: alertId,
+              granjaId: curCfg.granjaId,
+              dispositivoId: curCfg.dispositivoId,
+              creadoEn: nowISO,
+              actualizadoEn: nextHlc(curCfg.dispositivoId),
+              eliminadoEn: null,
+              autor: 'Sistema Granja Contable',
+              loteId: targetLoteId,
+              fecha: fechaTarget,
+              tipo: cand.tipo,
+              nivel: cand.nivel,
+              estado: 'activa',
+              valorActual: cand.valorActual,
+              valorBase10d: cand.valorBase10d,
+              valorEsperado: cand.valorEsperado,
+              valorGuia: cand.valorGuia,
+              caidaPuntos: cand.caidaPuntos,
+              desviacionPct: cand.desviacionPct,
+              diasBaseUsados: cand.diasBaseUsados,
+              checklist: {},
+              accionTomada: '',
+              accionFecha: undefined,
+              accionResponsable: '',
+              seguimientoResultado: 'en_monitoreo',
+            };
+            toPut.push(nueva);
+            newlyTriggered.push(nueva);
+          }
+        }
+
+        // Si un día tenía alerta activa sin revisión ni marcas y el conteo fue corregido, limpiar
+        const existingDateAlerts = alertasAll.filter(
+          (a) =>
+            !a.eliminadoEn &&
+            a.loteId === targetLoteId &&
+            a.fecha === fechaTarget &&
+            a.estado === 'activa'
+        );
+        for (const oldA of existingDateAlerts) {
+          if (candByTipo.has(oldA.tipo)) continue;
+          const hasChecks = Object.values(oldA.checklist ?? {}).some(Boolean);
+          if (!hasChecks && !oldA.accionTomada) {
+            toPut.push({
+              ...oldA,
+              eliminadoEn: nowISO,
+              actualizadoEn: nextHlc(curCfg.dispositivoId),
+            });
+          }
+        }
+      }
+
+      if (toPut.length > 0) {
+        await db.alertasProductivas.bulkPut(toPut);
+        await reloadAllFromDexie(curCfg);
+      }
+
+      if (
+        newlyTriggered.length > 0 &&
+        alCfg.notificacionesNavegadorActivas &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          const primera = newlyTriggered[0];
+          const titulo =
+            primera.nivel === 'rojo'
+              ? `Alerta roja en ${loteRow.numeroLote}`
+              : `Alerta amarilla en ${loteRow.numeroLote}`;
+          const cuerpo =
+            primera.tipo === 'caida_postura'
+              ? `Caída de ${formatNumber(primera.caidaPuntos ?? 0, 1)} pts en postura (hoy ${formatNumber(
+                  primera.valorActual,
+                  1
+                )} %).`
+              : primera.tipo === 'bajo_guia'
+              ? `Postura bajo guía: ${formatNumber(primera.valorActual, 1)} % hoy.`
+              : primera.tipo === 'consumo_alimento'
+              ? `Caída en consumo de alimento (${formatNumber(primera.desviacionPct ?? 0, 1)} %).`
+              : `Mortalidad diaria alta en Galpón ${loteRow.numeroGalpon}.`;
+          new Notification(titulo, { body: cuerpo, icon: '/pwa-192x192.png' });
+        } catch {
+          // Ignorar errores de Notification en contextos restringidos
+        }
+      }
+    },
+    [reloadAllFromDexie, settings]
+  );
+
+  // Revisa cierre automático por hora límite al iniciar y cada minuto mientras la app está abierta
+  useEffect(() => {
+    if (!ready || lotes.length === 0) return;
+    const checkAll = () => {
+      const hoy = todayISO();
+      const ayer = addDaysISO(hoy, -1);
+      for (const l of lotes) {
+        void syncAlertasProductivasForDates(l.id, [hoy, ayer]);
+      }
+    };
+    checkAll();
+    const timer = setInterval(checkAll, 60000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, lotes.length, alertasConfig.horaCierreRecogidas]);
+
+  const computeAvesVivasParaFecha = useCallback(
+    async (loteId: string, fecha: string): Promise<number> => {
+      const [loteRow, levAll, prodAll] = await Promise.all([
+        db.lotes.get(loteId),
+        db.registrosLevante.toArray(),
+        db.registrosProduccion.toArray(),
+      ]);
+      if (!loteRow) return 0;
+      const pDays = prodAll
+        .filter((p) => !p.eliminadoEn && p.loteId === loteId && p.fecha <= fecha)
+        .sort((a, b) => a.fecha.localeCompare(b.fecha));
+      const lDays = levAll
+        .filter((l) => !l.eliminadoEn && l.loteId === loteId && l.fecha <= fecha)
+        .sort((a, b) => a.fecha.localeCompare(b.fecha));
+      let aves =
+        loteRow.avesEncasetadasManual && loteRow.avesEncasetadasManual > 0
+          ? loteRow.avesEncasetadasManual
+          : loteRow.pollitasRecibidas;
+      for (const r of lDays) {
+        aves = Math.max(0, aves - r.mortalidad - r.seleccion - r.avesVendidasTrasladadas);
+      }
+      if (loteRow.avesEncasetadasManual && loteRow.avesEncasetadasManual > 0) {
+        aves = loteRow.avesEncasetadasManual;
+      }
+      for (const r of pDays) {
+        aves = Math.max(
+          0,
+          aves - r.mortalidad - r.seleccion - r.avesVendidasTrasladadas - r.descarteCantidad
+        );
+      }
+      return aves;
+    },
+    []
+  );
+
+  const handleSaveRecogida = useCallback(
+    async (
+      rec: RecogidaHuevo
+    ): Promise<{ alertaRojaMsg: string | null; alertaAmarillaMsg: string | null }> => {
+      const prev = (await db.recogidasHuevo.get(rec.id)) as
+        | (SyncMeta & Record<string, unknown>)
+        | undefined;
+      const allDay = await db.recogidasHuevo
+        .filter(
+          (r) =>
+            !r.eliminadoEn && r.loteId === rec.loteId && r.fecha === rec.fecha && r.id !== rec.id
+        )
+        .toArray();
+      const prevSum = allDay.reduce((acc, r) => acc + Math.max(0, Math.round(r.cantidad || 0)), 0);
+      const totalDia = prevSum + Math.max(0, Math.round(rec.cantidad || 0));
+      const avesVivas = await computeAvesVivasParaFecha(rec.loteId, rec.fecha);
+      const val = validateRecogidaVsAvesVivas({
+        cantidadNueva: rec.cantidad,
+        totalDiaConNueva: totalDia,
+        avesVivas,
+      });
+
+      const recFinal: RecogidaHuevo = {
+        ...rec,
+        porVerificar: val.supera100Dia,
+        verificadoConfirmado: val.supera100Dia ? false : rec.verificadoConfirmado,
+        verificadoNota: val.supera100Dia ? '' : rec.verificadoNota ?? '',
+      };
+
+      const extraOps: UndoExtraOp[] = [];
+      const siblingUpdates: RecogidaHuevo[] = [];
+      for (const sib of allDay) {
+        if (Boolean(sib.porVerificar) !== val.supera100Dia) {
+          extraOps.push({
+            tabla: 'recogidasHuevo',
+            prevRecord: sib as unknown as SyncMeta & Record<string, unknown>,
+            newRecordId: sib.id,
+          });
+          siblingUpdates.push({
+            ...sib,
+            porVerificar: val.supera100Dia,
+            actualizadoEn: nextHlc(settings.dispositivoId),
+          });
+        }
+      }
+
+      await db.recogidasHuevo.bulkPut([recFinal, ...siblingUpdates]);
+      await reloadAllFromDexie(settings);
+      showToast(
+        prev ? 'Recogida actualizada.' : `Recogida guardada (${recFinal.cantidad} huevos).`,
+        {
+          tabla: 'recogidasHuevo',
+          prevRecord: prev ?? null,
+          newRecordId: recFinal.id,
+          label: prev ? 'Recogida actualizada.' : 'Recogida guardada.',
+          extraOps,
+        }
+      );
+      if (!prev) {
+        triggerEggDrop(`+${recFinal.cantidad} huevos recogidos`);
+      }
+
+      if (
+        isDiaRecogidaCerrado({
+          loteId: recFinal.loteId,
+          fecha: recFinal.fecha,
+          cierresRecogida,
+          alertasConfig,
+        })
+      ) {
+        await syncAlertasProductivasForDates(recFinal.loteId, [recFinal.fecha]);
+      }
+
+      return {
+        alertaRojaMsg: val.alertaRojaMsg,
+        alertaAmarillaMsg: val.alertaAmarillaMsg,
+      };
+    },
+    [
+      alertasConfig,
+      cierresRecogida,
+      computeAvesVivasParaFecha,
+      reloadAllFromDexie,
+      settings,
+      showToast,
+      syncAlertasProductivasForDates,
+      triggerEggDrop,
+    ]
+  );
+
+  const handleDeleteRecogida = useCallback(
+    async (id: string) => {
+      const prev = await db.recogidasHuevo.get(id);
+      if (!prev) return;
+      const nowISO = new Date().toISOString();
+      const deleted: RecogidaHuevo = {
+        ...prev,
+        eliminadoEn: nowISO,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        dispositivoId: settings.dispositivoId,
+        autor: `${activeUser.nombre} (${activeUser.rol})`,
+      };
+
+      const remaining = await db.recogidasHuevo
+        .filter(
+          (r) => !r.eliminadoEn && r.loteId === prev.loteId && r.fecha === prev.fecha && r.id !== id
+        )
+        .toArray();
+      const remainingSum = remaining.reduce(
+        (acc, r) => acc + Math.max(0, Math.round(r.cantidad || 0)),
+        0
+      );
+      const avesVivas = await computeAvesVivasParaFecha(prev.loteId, prev.fecha);
+      const stillExceeds = avesVivas > 0 && remainingSum > avesVivas;
+
+      const extraOps: UndoExtraOp[] = [];
+      const siblingUpdates: RecogidaHuevo[] = [];
+      for (const sib of remaining) {
+        if (Boolean(sib.porVerificar) !== stillExceeds) {
+          extraOps.push({
+            tabla: 'recogidasHuevo',
+            prevRecord: sib as unknown as SyncMeta & Record<string, unknown>,
+            newRecordId: sib.id,
+          });
+          siblingUpdates.push({
+            ...sib,
+            porVerificar: stillExceeds,
+            actualizadoEn: nextHlc(settings.dispositivoId),
+          });
+        }
+      }
+
+      await db.recogidasHuevo.bulkPut([deleted, ...siblingUpdates]);
+      await reloadAllFromDexie(settings);
+      showToast('Recogida eliminada.', {
+        tabla: 'recogidasHuevo',
+        prevRecord: prev as unknown as SyncMeta & Record<string, unknown>,
+        newRecordId: id,
+        label: 'Recogida eliminada.',
+        extraOps,
+      });
+
+      if (
+        isDiaRecogidaCerrado({
+          loteId: prev.loteId,
+          fecha: prev.fecha,
+          cierresRecogida,
+          alertasConfig,
+        })
+      ) {
+        await syncAlertasProductivasForDates(prev.loteId, [prev.fecha]);
+      }
+    },
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      alertasConfig,
+      cierresRecogida,
+      computeAvesVivasParaFecha,
+      reloadAllFromDexie,
+      settings,
+      showToast,
+      syncAlertasProductivasForDates,
+    ]
+  );
+
+  const handleConfirmarPorVerificar = useCallback(
+    async (loteId: string, fecha: string, nota: string) => {
+      const cleanNota = nota.trim();
+      if (!cleanNota) return;
+      const rows = await db.recogidasHuevo
+        .filter((r) => !r.eliminadoEn && r.loteId === loteId && r.fecha === fecha)
+        .toArray();
+      if (rows.length === 0) return;
+
+      const nowISO = new Date().toISOString();
+      const updated = rows.map((r) => ({
+        ...r,
+        porVerificar: false,
+        verificadoConfirmado: true,
+        verificadoNota: cleanNota,
+        verificadoPor: `${activeUser.nombre} (${activeUser.rol})`,
+        verificadoEn: nowISO,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+      }));
+      await db.recogidasHuevo.bulkPut(updated);
+      await reloadAllFromDexie(settings);
+      showToast('Conteo confirmado con nota. Ya cuenta para promedios y alertas.');
+      await syncAlertasProductivasForDates(loteId, [fecha]);
+    },
+    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast, syncAlertasProductivasForDates]
+  );
+
+  const handleCerrarRecogidasDia = useCallback(
+    async (loteId: string, fecha: string) => {
+      const id = `cierre-${loteId}-${fecha}`;
+      const existing = await db.cierresRecogida.get(id);
+      const nowISO = new Date().toISOString();
+      const hora = new Date().toTimeString().slice(0, 5);
+      const cierre: CierreRecogidaLote = {
+        id,
+        granjaId: settings.granjaId,
+        dispositivoId: settings.dispositivoId,
+        creadoEn: existing?.creadoEn ?? nowISO,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        eliminadoEn: null,
+        autor: `${activeUser.nombre} (${activeUser.rol})`,
+        loteId,
+        fecha,
+        cerrado: true,
+        cerradoHora: hora,
+        cerradoPor: `${activeUser.nombre} (${activeUser.rol})`,
+        cerradoEn: nowISO,
+      };
+      await db.cierresRecogida.put(cierre);
+      await reloadAllFromDexie(settings);
+      await syncAlertasProductivasForDates(loteId, [fecha]);
+      showToast('Recogidas del día terminadas. Postura definitiva evaluada.');
+    },
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      reloadAllFromDexie,
+      settings,
+      showToast,
+      syncAlertasProductivasForDates,
+    ]
+  );
+
+  const handleSaveAlimentoDia = useCallback(
+    async (rec: RegistroAlimentoDia) => {
+      await putSyncRecord(
+        'registrosAlimentoDia',
+        rec,
+        'Alimento y agua del día guardados.'
+      );
+      await syncAlertasProductivasForDates(rec.loteId, [rec.fecha]);
+    },
+    [putSyncRecord, syncAlertasProductivasForDates]
+  );
+
+  const handleToggleAlertaChecklist = useCallback(
+    async (alertaId: string, itemKey: string) => {
+      const existing = await db.alertasProductivas.get(alertaId);
+      if (!existing || existing.eliminadoEn) return;
+      const nextMap = {
+        ...(existing.checklist ?? {}),
+        [itemKey]: !(existing.checklist?.[itemKey] ?? false),
+      };
+      await db.alertasProductivas.put({
+        ...existing,
+        checklist: nextMap,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        dispositivoId: settings.dispositivoId,
+      });
+      await reloadAllFromDexie(settings);
+    },
+    [reloadAllFromDexie, settings]
+  );
+
+  const handleAtenderAlerta = useCallback(
+    async (
+      alertaId: string,
+      payload: { accionTomada: string; accionFecha: string; accionResponsable: string }
+    ) => {
+      if (activeUser.rol !== 'Administrador') {
+        showToast('Solo el Administrador puede registrar la acción y marcar la alerta como atendida.');
+        return;
+      }
+      const existing = await db.alertasProductivas.get(alertaId);
+      if (!existing || existing.eliminadoEn) return;
+      await db.alertasProductivas.put({
+        ...existing,
+        estado: 'atendida',
+        accionTomada: payload.accionTomada.trim(),
+        accionFecha: payload.accionFecha || todayISO(),
+        accionResponsable: payload.accionResponsable.trim() || activeUser.nombre,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        dispositivoId: settings.dispositivoId,
+      });
+      await reloadAllFromDexie(settings);
+      showToast('Alerta marcada como atendida. Seguimiento automático de 3 días activo.');
+    },
+    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast]
   );
 
   const openFacturaPng = useCallback(
@@ -1012,6 +1605,10 @@ export default function App() {
         db.movimientosConcentrado,
         db.gastosGenerales,
         db.gastosRecurrentes,
+        db.recogidasHuevo,
+        db.cierresRecogida,
+        db.registrosAlimentoDia,
+        db.alertasProductivas,
       ],
       async () => {
         await db.lotes.bulkPut(bundle.lotes);
@@ -1033,11 +1630,19 @@ export default function App() {
         await db.movimientosConcentrado.bulkPut(bundle.movimientosConcentrado);
         await db.gastosGenerales.bulkPut(bundle.gastosGenerales);
         await db.gastosRecurrentes.bulkPut(bundle.gastosRecurrentes);
+        await db.recogidasHuevo.bulkPut(bundle.recogidasHuevo);
+        await db.cierresRecogida.bulkPut(bundle.cierresRecogida);
+        await db.registrosAlimentoDia.bulkPut(bundle.registrosAlimentoDia);
+        await db.alertasProductivas.bulkPut(bundle.alertasProductivas);
       }
     );
     await db.appMeta.put({
       key: 'bodega_concentrado_migrated_v1',
       value: { verifiedAt: new Date().toISOString(), granjaId: settings.granjaId, exampleSeed: true },
+    });
+    await db.appMeta.put({
+      key: 'recogidas_alimento_migrated_v1',
+      value: { migratedAt: new Date().toISOString(), granjaId: settings.granjaId, exampleSeed: true },
     });
     const next = {
       ...settings,
@@ -1054,7 +1659,7 @@ export default function App() {
   const handleExportJSON = async () => {
     const payload = {
       app: 'Granja Contable',
-      version: 4,
+      version: 5,
       exportedAt: new Date().toISOString(),
       settings,
       usuarios,
@@ -1081,6 +1686,10 @@ export default function App() {
       movimientosConcentrado: await db.movimientosConcentrado.toArray(),
       gastosGenerales: await db.gastosGenerales.toArray(),
       gastosRecurrentes: await db.gastosRecurrentes.toArray(),
+      recogidasHuevo: await db.recogidasHuevo.toArray(),
+      cierresRecogida: await db.cierresRecogida.toArray(),
+      registrosAlimentoDia: await db.registrosAlimentoDia.toArray(),
+      alertasProductivas: await db.alertasProductivas.toArray(),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1128,6 +1737,10 @@ export default function App() {
           db.movimientosConcentrado,
           db.gastosGenerales,
           db.gastosRecurrentes,
+          db.recogidasHuevo,
+          db.cierresRecogida,
+          db.registrosAlimentoDia,
+          db.alertasProductivas,
         ],
         async () => {
           if (Array.isArray(data.lotes)) await db.lotes.bulkPut(data.lotes as Lote[]);
@@ -1175,12 +1788,21 @@ export default function App() {
             await db.gastosGenerales.bulkPut(data.gastosGenerales as GastoGeneral[]);
           if (Array.isArray(data.gastosRecurrentes))
             await db.gastosRecurrentes.bulkPut(data.gastosRecurrentes as GastoRecurrente[]);
+          if (Array.isArray(data.recogidasHuevo))
+            await db.recogidasHuevo.bulkPut(data.recogidasHuevo as RecogidaHuevo[]);
+          if (Array.isArray(data.cierresRecogida))
+            await db.cierresRecogida.bulkPut(data.cierresRecogida as CierreRecogidaLote[]);
+          if (Array.isArray(data.registrosAlimentoDia))
+            await db.registrosAlimentoDia.bulkPut(data.registrosAlimentoDia as RegistroAlimentoDia[]);
+          if (Array.isArray(data.alertasProductivas))
+            await db.alertasProductivas.bulkPut(data.alertasProductivas as AlertaProductiva[]);
         }
       );
       if (!Array.isArray(data.movimientosConcentrado)) {
         await db.appMeta.delete('bodega_concentrado_migrated_v1');
         await verifyAndMigrateBodegaConcentrado(settings);
       }
+      await migrateRegistrosDiariosSeparados(settings, true);
       await reloadAllFromDexie(settings);
       showToast('Respaldo JSON restaurado en este teléfono.');
     } catch {
@@ -1217,6 +1839,11 @@ export default function App() {
         movimientosConcentrado,
         gastosGenerales,
         categoriasGastoConfig,
+        recogidasHuevo,
+        cierresRecogida,
+        registrosAlimentoDia,
+        alertasProductivas,
+        alertasConfig,
       },
       opts
     );
@@ -1352,6 +1979,66 @@ export default function App() {
       ).length
     : 0;
   const lowStockCount = activeAnalytics ? activeAnalytics.inventarioResumen.alertas.length : 0;
+
+  const alertasActiveLote = useMemo(() => {
+    if (!activeLote) return [];
+    return alertasProductivas
+      .filter((a) => !a.eliminadoEn && a.loteId === activeLote.id)
+      .sort((a, b) => b.fecha.localeCompare(a.fecha));
+  }, [alertasProductivas, activeLote]);
+
+  const activeAlertasFarmCount = useMemo(
+    () => alertasProductivas.filter((a) => !a.eliminadoEn && a.estado === 'activa').length,
+    [alertasProductivas]
+  );
+
+  const porVerificarLoteCount = useMemo(() => {
+    if (!activeLote) return 0;
+    return recogidasHuevo.filter(
+      (r) => !r.eliminadoEn && r.loteId === activeLote.id && r.porVerificar
+    ).length;
+  }, [recogidasHuevo, activeLote]);
+
+  const porVerificarFarmCount = useMemo(
+    () => recogidasHuevo.filter((r) => !r.eliminadoEn && r.porVerificar).length,
+    [recogidasHuevo]
+  );
+
+  const inicioAlertBadgeCount = activeAlertasFarmCount + porVerificarFarmCount;
+
+  const faltaAlimentoHoy = useMemo(() => {
+    if (!activeLote) return false;
+    const hoy = todayISO();
+    const hasNewFeed = registrosAlimentoDia.some(
+      (a) => !a.eliminadoEn && a.loteId === activeLote.id && a.fecha === hoy && a.consumoCantidad > 0
+    );
+    if (hasNewFeed) return false;
+    const hasLegacyLev = registrosLevante.some(
+      (r) => !r.eliminadoEn && r.loteId === activeLote.id && r.fecha === hoy && r.consumoCantidad > 0
+    );
+    const hasLegacyProd = registrosProduccion.some(
+      (r) => !r.eliminadoEn && r.loteId === activeLote.id && r.fecha === hoy && r.consumoCantidad > 0
+    );
+    return !hasLegacyLev && !hasLegacyProd;
+  }, [activeLote, registrosAlimentoDia, registrosLevante, registrosProduccion]);
+
+  const recogidasHoyParcial = useMemo(() => {
+    if (!activeLote) return false;
+    const hoy = todayISO();
+    if (getDiaVida(activeLote.fechaNacimiento, hoy) < 127) return false;
+    const hasRecToday = recogidasHuevo.some(
+      (r) => !r.eliminadoEn && r.loteId === activeLote.id && r.fecha === hoy && r.cantidad > 0
+    );
+    if (!hasRecToday) return false;
+    return !isDiaRecogidaCerrado({
+      loteId: activeLote.id,
+      fecha: hoy,
+      cierresRecogida,
+      alertasConfig,
+      fechaHoy: hoy,
+    });
+  }, [activeLote, recogidasHuevo, cierresRecogida, alertasConfig]);
+
   const backupDue = !settings.ultimoRespaldoAt
     ? true
     : (Date.now() - new Date(settings.ultimoRespaldoAt).getTime()) / (1000 * 60 * 60 * 24) >= 7;
@@ -1442,6 +2129,7 @@ export default function App() {
               activeUser={activeUser}
               lotes={lotes}
               clasificaciones={clasificacionesHuevo}
+              recogidasHuevo={recogidasHuevo}
               ventasHuevo={ventasHuevo}
               otrasSalidas={otrasSalidasHuevo}
               ajustesBodega={ajustesBodega}
@@ -1473,6 +2161,7 @@ export default function App() {
               registrosLevante={registrosLevante}
               registrosProduccion={registrosProduccion}
               clasificaciones={clasificacionesHuevo}
+              recogidasHuevo={recogidasHuevo}
               ventasHuevo={ventasHuevo}
               otrasSalidas={otrasSalidasHuevo}
               ajustesBodega={ajustesBodega}
@@ -1548,6 +2237,7 @@ export default function App() {
               movimientos={movimientosConcentrado}
               registrosLevante={registrosLevante}
               registrosProduccion={registrosProduccion}
+              registrosAlimentoDia={registrosAlimentoDia}
               onSaveProducto={(prod) =>
                 putSyncRecord(
                   'productosConcentrado',
@@ -1648,7 +2338,10 @@ export default function App() {
                 await handleUpdateSettings({ lastExportedSyncHlc: maxHlc });
                 setUnsyncedCount(await countUnsyncedChanges({ ...settings, lastExportedSyncHlc: maxHlc }));
               }}
-              onDataChanged={() => reloadAllFromDexie(settings)}
+              onDataChanged={async () => {
+                await migrateRegistrosDiariosSeparados(settings, true);
+                await reloadAllFromDexie(settings);
+              }}
               onOpenBodega={() => setSubVistaMas('bodega')}
               onOpenConcentrado={() => setSubVistaMas('concentrado')}
               onOpenDinero={() => {
@@ -1708,8 +2401,18 @@ export default function App() {
           onDeletePedido={(id) =>
             softDeleteSyncRecord('pedidosHuevo', id, 'Pedido eliminado.')
           }
+          levanteDias={activeAnalytics.levanteDias}
+          produccionDias={activeAnalytics.produccionDias}
           levanteSemanas={activeAnalytics.levanteSemanas}
           produccionSemanas={activeAnalytics.produccionSemanas}
+          guiasCustom={guiasCustom}
+          alertasLote={alertasActiveLote}
+          alertasConfig={alertasConfig}
+          porVerificarCount={porVerificarLoteCount}
+          faltaAlimentoHoy={faltaAlimentoHoy}
+          recogidasHoyParcial={recogidasHoyParcial}
+          onToggleAlertaChecklist={handleToggleAlertaChecklist}
+          onAtenderAlerta={handleAtenderAlerta}
           costosProduccionCalculados={activeAnalytics.costosProduccionCalculados}
           ventasYBalance={activeAnalytics.ventasYBalance}
           vendidoEstaSemanaCOP={dashboardSalesKpis.vendidoEstaSemanaCOP}
@@ -1752,29 +2455,42 @@ export default function App() {
           produccionDias={activeAnalytics.produccionDias}
           allLevanteRaw={registrosLevante}
           allProduccionRaw={registrosProduccion}
+          recogidasHuevo={recogidasHuevo}
+          cierresRecogida={cierresRecogida}
+          registrosAlimentoDia={registrosAlimentoDia}
           clasificacionRecords={clasificacionesHuevo}
           ventasHuevo={ventasHuevo}
           otrasSalidasHuevo={otrasSalidasHuevo}
           guiasCustom={guiasCustom}
           productosConcentrado={productosConcentrado}
           movimientosConcentrado={movimientosConcentrado}
+          alertasConfig={alertasConfig}
+          huevosPorPanal={huevosPorPanal}
+          onSelectLote={async (id) => handleUpdateSettings({ activeLoteId: id })}
+          onSaveRecogida={handleSaveRecogida}
+          onDeleteRecogida={handleDeleteRecogida}
+          onConfirmarPorVerificar={handleConfirmarPorVerificar}
+          onCerrarRecogidasDia={handleCerrarRecogidasDia}
+          onSaveAlimentoDia={handleSaveAlimentoDia}
           onSaveLevante={async (rec, silent) => {
             await putSyncRecord(
               'registrosLevante',
               rec,
-              silent ? undefined : 'Día de levante guardado.',
+              silent ? undefined : 'Registro de aves en levante guardado.',
               silent
             );
+            await syncAlertasProductivasForDates(rec.loteId, [rec.fecha]);
             if (!silent) triggerEggDrop('¡Registro del galpón guardado!');
           }}
           onSaveProduccion={async (rec, silent) => {
             await putSyncRecord(
               'registrosProduccion',
               rec,
-              silent ? undefined : 'Día de producción guardado.',
+              silent ? undefined : 'Registro de aves y bajas guardado.',
               silent
             );
-            if (!silent) triggerEggDrop('¡Excelente jornada! Huevos del día guardados.');
+            await syncAlertasProductivasForDates(rec.loteId, [rec.fecha]);
+            if (!silent) triggerEggDrop('¡Registro de aves actualizado!');
           }}
           onSaveClasificacion={async (rec, silent) => {
             await putSyncRecord(
@@ -1987,7 +2703,7 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => goToTab(item.id)}
-                className={`flex min-h-[48px] w-full items-center gap-3 rounded-full px-4 text-sm font-bold transition-all ${
+                className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-full px-4 text-sm font-bold transition-all ${
                   active
                     ? item.id === 'registrar'
                       ? 'bg-[#F2A81D] text-[#3B2314] shadow-[0_3px_0_#C0810F]'
@@ -1995,8 +2711,15 @@ export default function App() {
                     : 'text-[#3B2314] hover:bg-[#F7EBD5]/75 dark:text-[#FFF4E2] dark:hover:bg-[#3F2B20]'
                 }`}
               >
-                {item.icon}
-                <span>{item.label}</span>
+                <span className="flex items-center gap-3">
+                  {item.icon}
+                  <span>{item.label}</span>
+                </span>
+                {item.id === 'inicio' && inicioAlertBadgeCount > 0 && (
+                  <span className="rounded-full bg-[#C8372D] px-2 py-0.5 text-[11px] font-extrabold text-white">
+                    {inicioAlertBadgeCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -2132,6 +2855,11 @@ export default function App() {
               >
                 {item.icon}
                 <span>{item.label}</span>
+                {item.id === 'inicio' && inicioAlertBadgeCount > 0 && (
+                  <span className="absolute right-2.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#FFFDF7] bg-[#C8372D] px-1 text-[10px] font-extrabold text-white">
+                    {inicioAlertBadgeCount > 9 ? '9+' : inicioAlertBadgeCount}
+                  </span>
+                )}
                 {item.id === 'mas' &&
                   (activeConflictsCount > 0 || sanitaryAlertCount > 0 || concentradoAlertCount > 0) && (
                     <span className="absolute right-3 top-2 h-2.5 w-2.5 rounded-full border border-[#FFFDF7] bg-[#C8372D]" />
@@ -2379,6 +3107,7 @@ export default function App() {
           movimientos={movimientosConcentrado}
           registrosLevante={registrosLevante}
           registrosProduccion={registrosProduccion}
+          registrosAlimentoDia={registrosAlimentoDia}
           lotes={lotes}
           onClose={() => setConcentradoModal(null)}
           onSaveProducto={(prod) =>

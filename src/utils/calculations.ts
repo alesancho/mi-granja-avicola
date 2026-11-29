@@ -2,16 +2,23 @@
 import { getGuiaLevanteForWeek, getGuiaProduccionForWeek } from '../data/isaBrownGuide';
 import {
   AjusteBodegaHuevo,
+  AlertasConfig,
+  AlertaProductiva,
+  AlertaProductivaNivel,
+  AlertaProductivaTipo,
+  AlertaSeguimientoResultado,
   CategoriaGastoConfig,
   CategoriaHuevo,
   CategoriaInventario,
   CierreDiaBodega,
+  CierreRecogidaLote,
   ClasificacionHuevoDiaria,
   ClienteHuevo,
   CobroAbono,
   CostoLevanteSemana,
   CostoProduccionSemana,
   CostosParametros,
+  DEFAULT_ALERTAS_CONFIG,
   DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_FACTURACION_CONFIG,
@@ -35,6 +42,8 @@ import {
   PedidoHuevo,
   PrecioCalidadHuevo,
   ProductoConcentrado,
+  RecogidaHuevo,
+  RegistroAlimentoDia,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   RUBROS_PRODUCCION_KEYS,
@@ -47,6 +56,7 @@ import {
   SyncTableName,
   TipoSalidaHuevo,
   UnidadVentaHuevo,
+  UserProfile,
   VentaHuevo,
   VentaHuevoDetalle,
   VentaLoteAsignacion,
@@ -209,6 +219,7 @@ export interface LevanteDiaCalculado {
   mlAguaAveDia: number | null;
   relacionAguaAlimento: number | null;
   costoAlimentoDiaCOP: number;
+  hasFeedRecord?: boolean;
 }
 
 export interface LevanteSemanaResumen {
@@ -255,6 +266,11 @@ export interface ProduccionDiaCalculado {
   relacionAguaAlimento: number | null;
   ingresoDescarte: number;
   costoAlimentoDiaCOP: number;
+  recogidasCount?: number;
+  esParcial?: boolean;
+  porVerificar?: boolean;
+  hasFeedRecord?: boolean;
+  huevosSinClasificar?: number;
 }
 
 export interface ClasificacionDiaCalculada {
@@ -831,9 +847,47 @@ export function computeLoteAnalytics(
     lotes?: Lote[];
     allLevanteRecords?: RegistroDiarioLevante[];
     allProduccionRecords?: RegistroDiarioProduccion[];
+  },
+  dailySplitData?: {
+    recogidasHuevo?: RecogidaHuevo[];
+    cierresRecogida?: CierreRecogidaLote[];
+    registrosAlimentoDia?: RegistroAlimentoDia[];
+    alertasConfig?: Partial<AlertasConfig>;
+    fechaReferencia?: string;
+    horaActual?: string;
   }
 ) {
   const kgPorBulto = getKgPorBulto(lote.presentacionAlimento);
+  const splitRecogidas = dailySplitData?.recogidasHuevo ?? [];
+  const splitCierres = dailySplitData?.cierresRecogida ?? [];
+  const splitAlimentos = dailySplitData?.registrosAlimentoDia ?? [];
+  const alertasCfg: AlertasConfig = {
+    ...DEFAULT_ALERTAS_CONFIG,
+    ...(dailySplitData?.alertasConfig ?? {}),
+  };
+  const fechaRefHoy = dailySplitData?.fechaReferencia ?? todayISO();
+  const horaActualRef =
+    dailySplitData?.horaActual ?? new Date().toTimeString().slice(0, 5);
+
+  const recogidasAllLote = splitRecogidas.filter((r) => r.loteId === lote.id);
+  const recogidasActiveLote = recogidasAllLote.filter((r) => !r.eliminadoEn);
+  const recogidasAuthKeys = new Set(recogidasAllLote.map((r) => `${r.loteId}::${r.fecha}`));
+
+  const alimentoAllLote = splitAlimentos.filter((a) => a.loteId === lote.id);
+  const alimentoActiveByKey = new Map<string, RegistroAlimentoDia>();
+  const alimentoAuthKeys = new Set<string>();
+  for (const a of alimentoAllLote) {
+    const key = `${a.loteId}::${a.fecha}`;
+    alimentoAuthKeys.add(key);
+    if (!a.eliminadoEn) alimentoActiveByKey.set(key, a);
+  }
+
+  const cierreByKey = new Map<string, CierreRecogidaLote>();
+  for (const c of splitCierres) {
+    if (!c.eliminadoEn && c.loteId === lote.id) {
+      cierreByKey.set(`${c.loteId}::${c.fecha}`, c);
+    }
+  }
 
   const weightedPriceByProduct = new Map<string, number>();
   let farmWeightedPriceKg: number | null = null;
@@ -858,10 +912,61 @@ export function computeLoteAnalytics(
     if (farmKg > 0) farmWeightedPriceKg = farmCOP / farmKg;
   }
 
-  // 1. Levante diario (excluyendo borrados lógicos)
-  const sortedLevante = [...levanteRecords]
-    .filter((r) => !r.eliminadoEn && r.loteId === lote.id)
-    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  // 1. Levante diario (excluyendo borrados lógicos, fusionando alimento separado del día)
+  const levByDate = new Map<string, RegistroDiarioLevante>();
+  for (const r of levanteRecords) {
+    if (!r.eliminadoEn && r.loteId === lote.id) levByDate.set(r.fecha, r);
+  }
+  const levDateSet = new Set<string>(levByDate.keys());
+  for (const a of alimentoAllLote) {
+    if (a.eliminadoEn) continue;
+    const dia = getDiaVida(lote.fechaNacimiento, a.fecha);
+    if (a.etapa === 'levante' || dia < 127) levDateSet.add(a.fecha);
+  }
+  const sortedLevante: RegistroDiarioLevante[] = Array.from(levDateSet)
+    .sort((a, b) => a.localeCompare(b))
+    .map((fecha) => {
+      const base = levByDate.get(fecha);
+      const key = `${lote.id}::${fecha}`;
+      const hasAlimAuth = alimentoAuthKeys.has(key);
+      const activeAlim = alimentoActiveByKey.get(key);
+      if (base) {
+        if (!hasAlimAuth) return base;
+        return {
+          ...base,
+          productoConcentradoId: activeAlim ? activeAlim.productoConcentradoId : base.productoConcentradoId,
+          consumoModo: activeAlim ? activeAlim.consumoModo : 'kg',
+          consumoCantidad: activeAlim ? activeAlim.consumoCantidad : 0,
+          litrosAgua: activeAlim ? activeAlim.litrosAgua : 0,
+        };
+      }
+      const alim = activeAlim!;
+      return {
+        id: `virt-lev-${lote.id}-${fecha}`,
+        granjaId: lote.granjaId,
+        dispositivoId: alim.dispositivoId,
+        creadoEn: alim.creadoEn,
+        actualizadoEn: alim.actualizadoEn,
+        eliminadoEn: null,
+        autor: alim.autor,
+        loteId: lote.id,
+        fecha,
+        mortalidad: 0,
+        seleccion: 0,
+        avesVendidasTrasladadas: 0,
+        litrosAgua: alim.litrosAgua,
+        documentoEntradaAlimento: '',
+        valorPorBulto: 0,
+        bultosEntran: 0,
+        consumoModo: alim.consumoModo,
+        consumoCantidad: alim.consumoCantidad,
+        productoConcentradoId: alim.productoConcentradoId,
+        bultosTrasladados: 0,
+        pesoPromedioG: null,
+        uniformidadPct: null,
+        observaciones: alim.observaciones || '',
+      };
+    });
 
   let saldoAves = lote.pollitasRecibidas;
   let saldoAlimentoKg = 0;
@@ -908,6 +1013,10 @@ export function computeLoteAnalytics(
         ? ultimoValorBultoLevante / kgPorBulto
         : costosParametros.precioKgAlimentoDefectoCOP;
     const costoAlimentoDiaCOP = consumoKg * precioKg;
+    const hasFeedRecord =
+      alimentoActiveByKey.has(`${lote.id}::${rec.fecha}`) ||
+      (!alimentoAuthKeys.has(`${lote.id}::${rec.fecha}`) &&
+        (rec.consumoCantidad > 0 || rec.litrosAgua > 0));
 
     return {
       raw: rec,
@@ -925,6 +1034,7 @@ export function computeLoteAnalytics(
       mlAguaAveDia,
       relacionAguaAlimento,
       costoAlimentoDiaCOP,
+      hasFeedRecord,
     };
   });
 
@@ -1027,16 +1137,123 @@ export function computeLoteAnalytics(
       ? lote.avesEncasetadasManual
       : avesFinLevante;
 
-  // 2. Producción diaria
-  const sortedProduccion = [...produccionRecords]
-    .filter((r) => !r.eliminadoEn && r.loteId === lote.id)
-    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  // 2. Producción diaria (fusionando recogidas múltiples y alimento único por día)
+  const prodByDateRaw = new Map<string, RegistroDiarioProduccion>();
+  for (const r of produccionRecords) {
+    if (!r.eliminadoEn && r.loteId === lote.id) prodByDateRaw.set(r.fecha, r);
+  }
+  const recogidasActiveByDate = new Map<string, RecogidaHuevo[]>();
+  for (const rec of recogidasActiveLote) {
+    const arr = recogidasActiveByDate.get(rec.fecha) ?? [];
+    arr.push(rec);
+    recogidasActiveByDate.set(rec.fecha, arr);
+  }
+
+  const prodDateSet = new Set<string>(prodByDateRaw.keys());
+  for (const r of recogidasActiveLote) prodDateSet.add(r.fecha);
+  for (const a of alimentoAllLote) {
+    if (a.eliminadoEn) continue;
+    const dia = getDiaVida(lote.fechaNacimiento, a.fecha);
+    if (a.etapa === 'produccion' || dia >= 127) prodDateSet.add(a.fecha);
+  }
+
+  const sortedProduccion: {
+    raw: RegistroDiarioProduccion;
+    recogidasCount: number;
+    esParcial: boolean;
+    porVerificar: boolean;
+    hasFeedRecord: boolean;
+  }[] = Array.from(prodDateSet)
+    .sort((a, b) => a.localeCompare(b))
+    .map((fecha) => {
+      const base = prodByDateRaw.get(fecha);
+      const key = `${lote.id}::${fecha}`;
+      const recsDay = recogidasActiveByDate.get(fecha) ?? [];
+      const hasRecogidasAuth = recogidasAuthKeys.has(key);
+      const totalHuevosDia = hasRecogidasAuth
+        ? recsDay.reduce((sum, r) => sum + Math.max(0, Math.round(r.cantidad || 0)), 0)
+        : base?.huevosProducidos ?? 0;
+
+      const hasAlimAuth = alimentoAuthKeys.has(key);
+      const activeAlim = alimentoActiveByKey.get(key);
+      const cierreDia = cierreByKey.get(key);
+      const cerradoPorHora =
+        fecha < fechaRefHoy ||
+        (fecha === fechaRefHoy && horaActualRef >= alertasCfg.horaCierreRecogidas);
+      const esParcial = hasRecogidasAuth ? !(cierreDia?.cerrado || cerradoPorHora) : false;
+      const porVerificar = recsDay.some((r) => Boolean(r.porVerificar) && !r.verificadoConfirmado);
+      const hasFeedRecord =
+        Boolean(activeAlim) ||
+        (!hasAlimAuth && Boolean(base && (base.consumoCantidad > 0 || base.litrosAgua > 0)));
+
+      const fallbackMetaSource = recsDay[0] ?? activeAlim;
+      const raw: RegistroDiarioProduccion = base
+        ? {
+            ...base,
+            huevosProducidos: totalHuevosDia,
+            productoConcentradoId: hasAlimAuth
+              ? activeAlim?.productoConcentradoId
+              : base.productoConcentradoId,
+            consumoModo: hasAlimAuth
+              ? activeAlim?.consumoModo ?? 'kg'
+              : base.consumoModo,
+            consumoCantidad: hasAlimAuth ? activeAlim?.consumoCantidad ?? 0 : base.consumoCantidad,
+            litrosAgua: hasAlimAuth ? activeAlim?.litrosAgua ?? 0 : base.litrosAgua,
+          }
+        : {
+            id: `virt-prod-${lote.id}-${fecha}`,
+            granjaId: lote.granjaId,
+            dispositivoId: fallbackMetaSource?.dispositivoId ?? lote.dispositivoId,
+            creadoEn: fallbackMetaSource?.creadoEn ?? '',
+            actualizadoEn: fallbackMetaSource?.actualizadoEn ?? '',
+            eliminadoEn: null,
+            autor: fallbackMetaSource?.autor ?? lote.autor,
+            loteId: lote.id,
+            fecha,
+            mortalidad: 0,
+            seleccion: 0,
+            avesVendidasTrasladadas: 0,
+            litrosAgua: activeAlim?.litrosAgua ?? 0,
+            documentoEntradaAlimento: '',
+            valorPorBulto: 0,
+            bultosEntran: 0,
+            consumoModo: activeAlim?.consumoModo ?? 'kg',
+            consumoCantidad: activeAlim?.consumoCantidad ?? 0,
+            productoConcentradoId: activeAlim?.productoConcentradoId,
+            bultosTrasladados: 0,
+            huevosProducidos: totalHuevosDia,
+            descarteCantidad: 0,
+            descartePrecioPromedio: 0,
+            descarteComprador: '',
+            pesoPromedioG: null,
+            uniformidadPct: null,
+            observaciones: activeAlim?.observaciones ?? '',
+          };
+
+      return {
+        raw,
+        recogidasCount: hasRecogidasAuth ? recsDay.length : totalHuevosDia > 0 ? 1 : 0,
+        esParcial,
+        porVerificar,
+        hasFeedRecord,
+      };
+    });
 
   let saldoAvesProd = avesEncasetadas;
   let saldoAlimentoProdKg = saldoAlimentoKg;
   let ultimoValorBultoProd = ultimoValorBultoLevante;
 
-  const produccionDias: ProduccionDiaCalculado[] = sortedProduccion.map((rec) => {
+  const mergedClasifRecords = mergeClasificacionesConRecogidas(
+    clasificacionRecords,
+    splitRecogidas
+  );
+  const clasifLoteMap = new Map<string, ClasificacionHuevoDiaria>();
+  for (const c of mergedClasifRecords) {
+    if (!c.eliminadoEn && c.loteId === lote.id) clasifLoteMap.set(c.fecha, c);
+  }
+
+  const produccionDias: ProduccionDiaCalculado[] = sortedProduccion.map((item) => {
+    const rec = item.raw;
     const diaVida = getDiaVida(lote.fechaNacimiento, rec.fecha);
     const semana = getSemanaVida(diaVida);
     const saldoAvesInicio = saldoAvesProd;
@@ -1083,6 +1300,12 @@ export function computeLoteAnalytics(
         ? ultimoValorBultoProd / kgPorBulto
         : costosParametros.precioKgAlimentoDefectoCOP;
 
+    const clasMatch = clasifLoteMap.get(rec.fecha);
+    const totalClasDay = clasMatch
+      ? TODAS_CATEGORIAS_HUEVO.reduce((acc, cat) => acc + Math.max(0, Math.round(clasMatch[cat.key] || 0)), 0)
+      : 0;
+    const huevosSinClasificar = Math.max(0, rec.huevosProducidos - totalClasDay);
+
     return {
       raw: rec,
       diaVida,
@@ -1101,6 +1324,11 @@ export function computeLoteAnalytics(
       relacionAguaAlimento,
       ingresoDescarte: rec.descarteCantidad * rec.descartePrecioPromedio,
       costoAlimentoDiaCOP: consumoKg * precioKg,
+      recogidasCount: item.recogidasCount,
+      esParcial: item.esParcial,
+      porVerificar: item.porVerificar,
+      hasFeedRecord: item.hasFeedRecord,
+      huevosSinClasificar,
     };
   });
 
@@ -1108,7 +1336,7 @@ export function computeLoteAnalytics(
   const prodByDate = new Map<string, ProduccionDiaCalculado>();
   for (const pd of produccionDias) prodByDate.set(pd.raw.fecha, pd);
 
-  const clasificacionDias: ClasificacionDiaCalculada[] = [...clasificacionRecords]
+  const clasificacionDias: ClasificacionDiaCalculada[] = [...mergedClasifRecords]
     .filter((c) => !c.eliminadoEn && c.loteId === lote.id)
     .sort((a, b) => a.fecha.localeCompare(b.fecha))
     .map((c) => {
@@ -1436,11 +1664,21 @@ function getNaturalDayKey(tabla: SyncTableName, r: Record<string, unknown>): str
   if (
     (tabla === 'registrosLevante' ||
       tabla === 'registrosProduccion' ||
-      tabla === 'clasificacionesHuevo') &&
+      tabla === 'clasificacionesHuevo' ||
+      tabla === 'registrosAlimentoDia' ||
+      tabla === 'cierresRecogida') &&
     typeof r.loteId === 'string' &&
     typeof r.fecha === 'string'
   ) {
     return `${r.loteId}::${r.fecha}`;
+  }
+  if (
+    tabla === 'alertasProductivas' &&
+    typeof r.loteId === 'string' &&
+    typeof r.fecha === 'string' &&
+    typeof r.tipo === 'string'
+  ) {
+    return `${r.loteId}::${r.fecha}::${r.tipo}`;
   }
   if (tabla === 'cierresDia' && typeof r.fecha === 'string') {
     return r.fecha;
@@ -2197,6 +2435,63 @@ interface FifoBatch {
   remaining: number;
 }
 
+export function mergeClasificacionesConRecogidas(
+  clasificaciones: ClasificacionHuevoDiaria[],
+  recogidasHuevo: RecogidaHuevo[] = []
+): ClasificacionHuevoDiaria[] {
+  const activeClas = clasificaciones.filter((c) => !c.eliminadoEn);
+  const recsConClasif = recogidasHuevo.filter(
+    (r) =>
+      !r.eliminadoEn &&
+      r.clasificacion &&
+      TODAS_CATEGORIAS_HUEVO.some((cat) => Math.max(0, Math.round(r.clasificacion?.[cat.key] ?? 0)) > 0)
+  );
+  if (recsConClasif.length === 0) return clasificaciones;
+
+  const map = new Map<string, ClasificacionHuevoDiaria>();
+  for (const c of activeClas) {
+    map.set(`${c.loteId}::${c.fecha}`, { ...c });
+  }
+  for (const rec of recsConClasif) {
+    const key = `${rec.loteId}::${rec.fecha}`;
+    const existing = map.get(key);
+    const target: ClasificacionHuevoDiaria = existing
+      ? { ...existing }
+      : {
+          id: `rec-clas-${rec.loteId}-${rec.fecha}`,
+          granjaId: rec.granjaId,
+          dispositivoId: rec.dispositivoId,
+          creadoEn: rec.creadoEn,
+          actualizadoEn: rec.actualizadoEn,
+          eliminadoEn: null,
+          autor: rec.autor,
+          loteId: rec.loteId,
+          fecha: rec.fecha,
+          AAAA: 0,
+          AAA: 0,
+          AA: 0,
+          A: 0,
+          B: 0,
+          C: 0,
+          Congolo: 0,
+          revolturaGrande: 0,
+          revolturaMediana: 0,
+          revolturaPequena: 0,
+          problemaColor: 0,
+          problemaCascara: 0,
+          vencido: 0,
+          roto: 0,
+          observaciones: '',
+        };
+    for (const cat of TODAS_CATEGORIAS_HUEVO) {
+      const add = Math.max(0, Math.round(rec.clasificacion?.[cat.key] ?? 0));
+      target[cat.key] = (target[cat.key] || 0) + add;
+    }
+    map.set(key, target);
+  }
+  return Array.from(map.values());
+}
+
 /**
  * Calcula el estado dinámico de la Bodega Única de Huevo de toda la granja,
  * su historial cronológico día por día, las asignaciones PEPS (FIFO) por lote
@@ -2211,7 +2506,8 @@ export function computeBodegaEstado(
   legacySalidas: SalidaHuevo[] = [],
   fechaReferencia = todayISO(),
   diasAlertaVejezHuevo = 7,
-  cobrosAbono: CobroAbono[] = []
+  cobrosAbono: CobroAbono[] = [],
+  recogidasHuevo: RecogidaHuevo[] = []
 ): BodegaEstadoResult {
   const activeLotes = lotes.filter((l) => !l.eliminadoEn);
   const activeLoteIds = new Set(activeLotes.map((l) => l.id));
@@ -2219,8 +2515,15 @@ export function computeBodegaEstado(
   const filterByLoteExists = activeLotes.length > 0;
   const fallbackLoteId = activeLotes[0]?.id ?? 'GRANJA';
 
-  const activeClas = clasificaciones.filter(
+  const effectiveClasificaciones = mergeClasificacionesConRecogidas(
+    clasificaciones,
+    recogidasHuevo
+  );
+  const activeClas = effectiveClasificaciones.filter(
     (c) => !c.eliminadoEn && (!filterByLoteExists || activeLoteIds.has(c.loteId))
+  );
+  const activeRecogidas = recogidasHuevo.filter(
+    (r) => !r.eliminadoEn && (!filterByLoteExists || activeLoteIds.has(r.loteId))
   );
   const activeVentas = ventasHuevo.filter((v) => !v.eliminadoEn && v.estado !== 'anulada');
   const activeOtras = otrasSalidas.filter((o) => !o.eliminadoEn);
@@ -2230,6 +2533,7 @@ export function computeBodegaEstado(
 
   const dateSet = new Set<string>();
   for (const c of activeClas) dateSet.add(c.fecha);
+  for (const r of activeRecogidas) dateSet.add(r.fecha);
   for (const v of activeVentas) dateSet.add(v.fecha);
   for (const o of activeOtras) dateSet.add(o.fecha);
   for (const a of activeAjustes) dateSet.add(a.fecha);
@@ -2244,6 +2548,13 @@ export function computeBodegaEstado(
     const list = clasByDate.get(c.fecha) ?? [];
     list.push(c);
     clasByDate.set(c.fecha, list);
+  }
+
+  const recogidasByDateLote = new Map<string, Map<string, number>>();
+  for (const r of activeRecogidas) {
+    const loteMap = recogidasByDateLote.get(r.fecha) ?? new Map<string, number>();
+    loteMap.set(r.loteId, (loteMap.get(r.loteId) ?? 0) + Math.max(0, Math.round(r.cantidad || 0)));
+    recogidasByDateLote.set(r.fecha, loteMap);
   }
 
   const ventasByDate = new Map<string, VentaHuevo[]>();
@@ -2364,17 +2675,39 @@ export function computeBodegaEstado(
     );
     const legacyToday = legacyByDate.get(fecha) ?? [];
 
-    // 1. Empujar entradas de clasificación del día a colas PEPS antes de consumir salidas del día
+    // 1. Empujar entradas de clasificación del día (y huevos recogidos sin clasificar) a colas PEPS antes de consumir salidas del día
+    const gradedTotalByLoteToday = new Map<string, number>();
     for (const c of clasToday) {
       const loteNum = loteNameMap.get(c.loteId) ?? 'Lote';
+      let sumGradedLote = 0;
       for (const cat of TODAS_CATEGORIAS_HUEVO) {
         const qty = Math.max(0, Math.round(c[cat.key] || 0));
         if (qty > 0) {
+          sumGradedLote += qty;
           fifoQueues.get(cat.key)!.push({
             loteId: c.loteId,
             numeroLote: loteNum,
             fechaProduccion: fecha,
             remaining: qty,
+          });
+        }
+      }
+      gradedTotalByLoteToday.set(c.loteId, (gradedTotalByLoteToday.get(c.loteId) ?? 0) + sumGradedLote);
+    }
+
+    const sinClasifByLoteToday = new Map<string, number>();
+    const recsLoteMap = recogidasByDateLote.get(fecha);
+    if (recsLoteMap) {
+      for (const [loteId, totalRec] of recsLoteMap.entries()) {
+        const graded = gradedTotalByLoteToday.get(loteId) ?? 0;
+        const sinClasif = Math.max(0, totalRec - graded);
+        if (sinClasif > 0) {
+          sinClasifByLoteToday.set(loteId, sinClasif);
+          fifoQueues.get('Sin clasificar')!.push({
+            loteId,
+            numeroLote: loteNameMap.get(loteId) ?? 'Lote',
+            fechaProduccion: fecha,
+            remaining: sinClasif,
           });
         }
       }
@@ -2452,6 +2785,13 @@ export function computeBodegaEstado(
           if (cant > 0) {
             entraHoy += cant;
             detalleMap.set(c.loteId, (detalleMap.get(c.loteId) ?? 0) + cant);
+          }
+        }
+      } else {
+        for (const [loteId, cant] of sinClasifByLoteToday.entries()) {
+          if (cant > 0) {
+            entraHoy += cant;
+            detalleMap.set(loteId, (detalleMap.get(loteId) ?? 0) + cant);
           }
         }
       }
@@ -2652,7 +2992,8 @@ export function computeCierresEstado(
   ventasHuevo: VentaHuevo[],
   cobrosAbono: CobroAbono[],
   cierresDia: CierreDiaBodega[],
-  fechaHoy = todayISO()
+  fechaHoy = todayISO(),
+  recogidasHuevo: RecogidaHuevo[] = []
 ): CierreEstadoResult {
   const activeLotes = lotes.filter((l) => !l.eliminadoEn);
   const activeCierres = cierresDia.filter((c) => !c.eliminadoEn);
@@ -2662,15 +3003,28 @@ export function computeCierresEstado(
   const resumenDia =
     bodega.dias.find((d) => d.fecha === fechaCierre) ?? bodega.diaSeleccionado;
   const cierreGuardado = cierreByFecha.get(fechaCierre) ?? null;
+  const effectiveClasificaciones = mergeClasificacionesConRecogidas(
+    clasificaciones,
+    recogidasHuevo
+  );
 
   // Lotes con huevos producidos en `fechaCierre` que aún tienen huevo sin clasificar
   const lotesSinClasificar: LoteSinClasificarAlerta[] = [];
   for (const lote of activeLotes) {
+    const recsDay = recogidasHuevo.filter(
+      (r) => !r.eliminadoEn && r.loteId === lote.id && r.fecha === fechaCierre
+    );
+    const hasRecAuth = recogidasHuevo.some(
+      (r) => r.loteId === lote.id && r.fecha === fechaCierre
+    );
     const prod = registrosProduccion.find(
       (r) => !r.eliminadoEn && r.loteId === lote.id && r.fecha === fechaCierre
     );
-    if (!prod || prod.huevosProducidos <= 0) continue;
-    const clas = clasificaciones.find(
+    const huevosDia = hasRecAuth
+      ? recsDay.reduce((acc, r) => acc + Math.max(0, Math.round(r.cantidad || 0)), 0)
+      : prod?.huevosProducidos ?? 0;
+    if (huevosDia <= 0) continue;
+    const clas = effectiveClasificaciones.find(
       (c) => !c.eliminadoEn && c.loteId === lote.id && c.fecha === fechaCierre
     );
     let totalClas = 0;
@@ -2679,12 +3033,12 @@ export function computeCierresEstado(
         totalClas += Math.max(0, Math.round(clas[cat.key] || 0));
       }
     }
-    const sinClasificar = prod.huevosProducidos - totalClas;
+    const sinClasificar = huevosDia - totalClas;
     if (sinClasificar > 0) {
       lotesSinClasificar.push({
         loteId: lote.id,
         numeroLote: lote.numeroLote,
-        huevosProducidos: prod.huevosProducidos,
+        huevosProducidos: huevosDia,
         totalClasificado: totalClas,
         sinClasificar,
       });
@@ -2692,11 +3046,14 @@ export function computeCierresEstado(
   }
 
   // Detectar días anteriores a hoy con movimientos/producción y sin cierre confirmado
-  const prodDatesSet = new Set(
-    registrosProduccion
+  const prodDatesSet = new Set([
+    ...registrosProduccion
       .filter((r) => !r.eliminadoEn && r.huevosProducidos > 0 && r.fecha < fechaHoy)
-      .map((r) => r.fecha)
-  );
+      .map((r) => r.fecha),
+    ...recogidasHuevo
+      .filter((r) => !r.eliminadoEn && r.cantidad > 0 && r.fecha < fechaHoy)
+      .map((r) => r.fecha),
+  ]);
   const diasSinCierreConfirmado: DiaSinCierreAlerta[] = [];
   for (const d of bodega.dias) {
     if (d.fecha >= fechaHoy) continue;
@@ -3100,6 +3457,14 @@ export function computeFarmWeightedAvgCostCOP(
   gastosData?: {
     gastosGenerales: GastoGeneral[];
     categoriasConfig?: CategoriaGastoConfig[];
+  },
+  dailySplitData?: {
+    recogidasHuevo?: RecogidaHuevo[];
+    cierresRecogida?: CierreRecogidaLote[];
+    registrosAlimentoDia?: RegistroAlimentoDia[];
+    alertasConfig?: Partial<AlertasConfig>;
+    fechaReferencia?: string;
+    horaActual?: string;
   }
 ): number | null {
   let totalCostos = 0;
@@ -3132,7 +3497,8 @@ export function computeFarmWeightedAvgCostCOP(
             allLevanteRecords: registrosLevante,
             allProduccionRecords: registrosProduccion,
           }
-        : undefined
+        : undefined,
+      dailySplitData
     );
     for (const cp of an.costosProduccionCalculados) {
       totalCostos += cp.costoTotalSemanaCOP;
@@ -3272,7 +3638,8 @@ export function computeConcentradoEstado(
   registrosLevante: RegistroDiarioLevante[],
   registrosProduccion: RegistroDiarioProduccion[],
   lotes: Lote[],
-  fechaHasta = '9999-12-31'
+  fechaHasta = '9999-12-31',
+  registrosAlimentoDia: RegistroAlimentoDia[] = []
 ): ConcentradoBodegaEstado {
   const activeProducts = productos.filter((p) => !p.eliminadoEn);
   const prodById = new Map(activeProducts.map((p) => [p.id, p]));
@@ -3311,10 +3678,44 @@ export function computeConcentradoEstado(
     });
   }
 
+  // Deduplicar consumo diario: cuando existe RegistroAlimentoDia para (loteId, fecha), tiene precedencia absoluta
+  const alimentoAuthKeys = new Set<string>();
+  for (const a of registrosAlimentoDia) {
+    alimentoAuthKeys.add(`${a.loteId}::${a.fecha}`);
+    if (a.eliminadoEn || a.fecha > fechaHasta || a.consumoCantidad <= 0) continue;
+    const lote = loteById.get(a.loteId);
+    if (!lote) continue;
+    const diaVida = getDiaVida(lote.fechaNacimiento, a.fecha);
+    const targetProd =
+      (a.productoConcentradoId ? prodById.get(a.productoConcentradoId) : undefined) ??
+      getDefaultProductoConcentradoForLote(lote, diaVida, activeProducts);
+    if (!targetProd) continue;
+    const kgPorBulto =
+      targetProd.kgPorBulto > 0 ? targetProd.kgPorBulto : getKgPorBulto(lote.presentacionAlimento);
+    const consumoKg = a.consumoModo === 'kg' ? a.consumoCantidad : a.consumoCantidad * kgPorBulto;
+    if (consumoKg <= 0) continue;
+    events.push({
+      id: `con-ali-${a.id}`,
+      fecha: a.fecha,
+      creadoEn: a.creadoEn,
+      sortOrder: 1,
+      productoId: targetProd.id,
+      tipo: 'consumo',
+      deltaKg: -consumoKg,
+      deltaBultos: kgPorBulto > 0 ? -consumoKg / kgPorBulto : 0,
+      loteId: lote.id,
+      loteNombre: lote.numeroLote,
+      motivo: `Consumo ${a.etapa === 'levante' ? 'Levante' : 'Producción'}`,
+      notas: a.observaciones,
+      sourceRecordId: a.id,
+    });
+  }
+
   const pushConsumoEvent = (
     rec: RegistroDiarioLevante | RegistroDiarioProduccion,
     etapa: 'Levante' | 'Producción'
   ) => {
+    if (alimentoAuthKeys.has(`${rec.loteId}::${rec.fecha}`)) return;
     if (rec.eliminadoEn || rec.fecha > fechaHasta || rec.consumoCantidad <= 0) return;
     const lote = loteById.get(rec.loteId);
     if (!lote) return;
@@ -3552,24 +3953,28 @@ export function validateSalidaConcentrado(params: {
   fecha: string;
   nuevoConsumoKg: number;
   editingConsumoRecordId?: string;
+  editingAlimentoDiaId?: string;
   editingMovimientoId?: string;
   productos: ProductoConcentrado[];
   movimientosConcentrado: MovimientoConcentrado[];
   registrosLevante: RegistroDiarioLevante[];
   registrosProduccion: RegistroDiarioProduccion[];
   lotes: Lote[];
+  registrosAlimentoDia?: RegistroAlimentoDia[];
 }): ValidacionConsumoConcentradoResult {
   const {
     productoId,
     fecha,
     nuevoConsumoKg,
     editingConsumoRecordId,
+    editingAlimentoDiaId,
     editingMovimientoId,
     productos,
     movimientosConcentrado,
     registrosLevante,
     registrosProduccion,
     lotes,
+    registrosAlimentoDia = [],
   } = params;
 
   if (nuevoConsumoKg <= 0) {
@@ -3620,6 +4025,12 @@ export function validateSalidaConcentrado(params: {
   const filteredProd = editingConsumoRecordId
     ? registrosProduccion.filter((r) => r.id !== editingConsumoRecordId)
     : registrosProduccion;
+  const editIdAlim = editingAlimentoDiaId ?? editingConsumoRecordId;
+  const filteredAlimento = editIdAlim
+    ? registrosAlimentoDia.map((a) =>
+        a.id === editIdAlim ? { ...a, consumoCantidad: 0 } : a
+      )
+    : registrosAlimentoDia;
 
   const baseEstado = computeConcentradoEstado(
     productos,
@@ -3627,7 +4038,8 @@ export function validateSalidaConcentrado(params: {
     filteredLev,
     filteredProd,
     lotes,
-    '9999-12-31'
+    '9999-12-31',
+    filteredAlimento
   );
 
   const prodLedger = baseEstado.ledger.filter((e) => e.productoId === targetProd.id);
@@ -4516,6 +4928,389 @@ export function detectFacturacionConflicts(
     facturasSobrepagadas,
   };
 }
+
+// --- MÓDULO 14: Recogidas múltiples de huevo, alimento único diario y alertas de caída brusca ---
+
+export function canUserEditDeleteRecogida(
+  recogida: RecogidaHuevo,
+  activeUser: UserProfile,
+  fechaHoy = todayISO()
+): boolean {
+  if (activeUser.rol === 'Administrador') return true;
+  if (recogida.fecha !== fechaHoy) return false;
+  const autorFull = `${activeUser.nombre} (${activeUser.rol})`;
+  return recogida.autor === autorFull || recogida.autor === activeUser.nombre;
+}
+
+export interface ValidacionRecogida100Result {
+  supera100Dia: boolean;
+  supera100Individual: boolean;
+  alertaRojaMsg: string | null;
+  alertaAmarillaMsg: string | null;
+}
+
+export function validateRecogidaVsAvesVivas(params: {
+  cantidadNueva: number;
+  totalDiaConNueva: number;
+  avesVivas: number;
+}): ValidacionRecogida100Result {
+  const { cantidadNueva, totalDiaConNueva, avesVivas } = params;
+  const supera100Dia = avesVivas > 0 && totalDiaConNueva > avesVivas;
+  const supera100Individual = avesVivas > 0 && cantidadNueva > avesVivas;
+  return {
+    supera100Dia,
+    supera100Individual,
+    alertaRojaMsg: supera100Dia
+      ? `Los huevos del día (${formatInteger(totalDiaConNueva)}) superan las aves vivas (${formatInteger(
+          avesVivas
+        )}). Verifica el conteo`
+      : null,
+    alertaAmarillaMsg: supera100Individual
+      ? `Aviso: esta recogida (${formatInteger(
+          cantidadNueva
+        )}) supera las aves vivas (${formatInteger(avesVivas)}). Verifica el conteo`
+      : null,
+  };
+}
+
+export function isDiaRecogidaCerrado(params: {
+  loteId: string;
+  fecha: string;
+  cierresRecogida: CierreRecogidaLote[];
+  alertasConfig?: Partial<AlertasConfig>;
+  fechaHoy?: string;
+  horaActual?: string;
+}): boolean {
+  const {
+    loteId,
+    fecha,
+    cierresRecogida,
+    alertasConfig = {},
+    fechaHoy = todayISO(),
+    horaActual = new Date().toTimeString().slice(0, 5),
+  } = params;
+  const manual = cierresRecogida.find(
+    (c) => !c.eliminadoEn && c.loteId === loteId && c.fecha === fecha && c.cerrado
+  );
+  if (manual) return true;
+  if (fecha < fechaHoy) return true;
+  const horaCierre = alertasConfig.horaCierreRecogidas || DEFAULT_ALERTAS_CONFIG.horaCierreRecogidas;
+  return fecha === fechaHoy && horaActual >= horaCierre;
+}
+
+export interface AlertaDetectadaCandidato {
+  tipo: AlertaProductivaTipo;
+  nivel: AlertaProductivaNivel;
+  valorActual: number;
+  valorBase10d: number | null;
+  valorEsperado: number | null;
+  valorGuia: number | null;
+  caidaPuntos: number | null;
+  desviacionPct: number | null;
+  diasBaseUsados: number;
+}
+
+export function evaluateAlertasProductivasForLote(params: {
+  lote: Lote;
+  fecha: string;
+  produccionDias: ProduccionDiaCalculado[];
+  levanteDias?: LevanteDiaCalculado[];
+  cierresRecogida: CierreRecogidaLote[];
+  guiasCustom?: GuiaGeneticaCustom[];
+  alertasConfig?: Partial<AlertasConfig>;
+  fechaHoy?: string;
+  horaActual?: string;
+}): AlertaDetectadaCandidato[] {
+  const {
+    lote,
+    fecha,
+    produccionDias,
+    levanteDias = [],
+    cierresRecogida,
+    guiasCustom = [],
+    alertasConfig = {},
+    fechaHoy = todayISO(),
+    horaActual = new Date().toTimeString().slice(0, 5),
+  } = params;
+
+  const cfg: AlertasConfig = {
+    ...DEFAULT_ALERTAS_CONFIG,
+    ...alertasConfig,
+  };
+
+  const candidatos: AlertaDetectadaCandidato[] = [];
+  const prodDay = produccionDias.find((d) => d.raw.fecha === fecha);
+  const levDay = levanteDias.find((d) => d.raw.fecha === fecha);
+  const diaVida = getDiaVida(lote.fechaNacimiento, fecha);
+  const semana = getSemanaVida(diaVida);
+
+  // 1 y 2. Caída brusca de postura o % por debajo de la guía (solo en Producción, día cerrado y no "Por verificar")
+  if (prodDay && diaVida >= 127 && !prodDay.porVerificar) {
+    const cerrado = isDiaRecogidaCerrado({
+      loteId: lote.id,
+      fecha,
+      cierresRecogida,
+      alertasConfig: cfg,
+      fechaHoy,
+      horaActual,
+    });
+    const hasEggsRecorded = (prodDay.recogidasCount ?? 0) > 0 || prodDay.raw.huevosProducidos > 0;
+    const pctHoy = prodDay.pctProduccionDiaria;
+
+    if (cerrado && hasEggsRecorded && pctHoy !== null) {
+      const guiaHoy =
+        getGuiaProduccionForWeek(semana, guiasCustom, lote.lineaGenetica)?.pctProduccion ?? null;
+
+      // Últimos 10 días registrados antes de `fecha`, excluyendo "Por verificar" y sin postura
+      const validPrev = produccionDias
+        .filter(
+          (d) =>
+            d.raw.fecha < fecha &&
+            !d.porVerificar &&
+            !d.esParcial &&
+            d.pctProduccionDiaria !== null &&
+            ((d.recogidasCount ?? 0) > 0 || d.raw.huevosProducidos > 0)
+        )
+        .slice(-10);
+
+      const diasBaseUsados = validPrev.length;
+      if (diasBaseUsados >= 3) {
+        const base10d =
+          validPrev.reduce((sum, d) => sum + (d.pctProduccionDiaria ?? 0), 0) / diasBaseUsados;
+        const guiasPrev = validPrev
+          .map(
+            (d) =>
+              getGuiaProduccionForWeek(d.semana, guiasCustom, lote.lineaGenetica)
+                ?.pctProduccion ?? null
+          )
+          .filter((v): v is number => v !== null);
+        const avgGuia10d =
+          guiasPrev.length > 0
+            ? guiasPrev.reduce((a, b) => a + b, 0) / guiasPrev.length
+            : guiaHoy;
+        const valorEsperadoRaw =
+          guiaHoy !== null && avgGuia10d !== null ? base10d + (guiaHoy - avgGuia10d) : base10d;
+        const valorEsperado = Math.min(100, Math.max(0, valorEsperadoRaw));
+        const caidaPuntos = valorEsperado - pctHoy;
+
+        if (caidaPuntos >= cfg.caidaRojoPts) {
+          candidatos.push({
+            tipo: 'caida_postura',
+            nivel: 'rojo',
+            valorActual: pctHoy,
+            valorBase10d: base10d,
+            valorEsperado,
+            valorGuia: guiaHoy,
+            caidaPuntos,
+            desviacionPct: null,
+            diasBaseUsados,
+          });
+        } else if (caidaPuntos >= cfg.caidaAmarilloPts) {
+          candidatos.push({
+            tipo: 'caida_postura',
+            nivel: 'amarillo',
+            valorActual: pctHoy,
+            valorBase10d: base10d,
+            valorEsperado,
+            valorGuia: guiaHoy,
+            caidaPuntos,
+            desviacionPct: null,
+            diasBaseUsados,
+          });
+        } else if (guiaHoy !== null && guiaHoy - pctHoy > cfg.bajoGuiaAmarilloPts) {
+          candidatos.push({
+            tipo: 'bajo_guia',
+            nivel: 'amarillo',
+            valorActual: pctHoy,
+            valorBase10d: base10d,
+            valorEsperado,
+            valorGuia: guiaHoy,
+            caidaPuntos,
+            desviacionPct: null,
+            diasBaseUsados,
+          });
+        }
+      } else if (guiaHoy !== null) {
+        // Menos de 3 días válidos: comparar únicamente contra la guía genética
+        const diffGuia = guiaHoy - pctHoy;
+        if (diffGuia > cfg.bajoGuiaAmarilloPts) {
+          candidatos.push({
+            tipo: 'bajo_guia',
+            nivel: 'amarillo',
+            valorActual: pctHoy,
+            valorBase10d: null,
+            valorEsperado: guiaHoy,
+            valorGuia: guiaHoy,
+            caidaPuntos: diffGuia,
+            desviacionPct: null,
+            diasBaseUsados,
+          });
+        }
+      }
+    }
+  }
+
+  // 3. Alerta de caída en consumo de alimento (> 10 % vs promedio de últimos 10 días)
+  const feedDay = prodDay ?? levDay;
+  if (cfg.alertaConsumoActiva && feedDay && feedDay.hasFeedRecord && feedDay.gAveDia !== null && feedDay.gAveDia > 0) {
+    const allFeedDays = [...levanteDias, ...produccionDias].filter(
+      (d) => d.raw.fecha < fecha && d.hasFeedRecord && d.gAveDia !== null && d.gAveDia > 0
+    );
+    const prev10 = allFeedDays.slice(-10);
+    if (prev10.length >= 3) {
+      const avgGAve =
+        prev10.reduce((sum, d) => sum + (d.gAveDia ?? 0), 0) / prev10.length;
+      if (avgGAve > 0) {
+        const dropPct = ((avgGAve - feedDay.gAveDia) / avgGAve) * 100;
+        if (dropPct > cfg.alertaConsumoCaidaPct) {
+          const guiaAlim =
+            diaVida >= 127
+              ? getGuiaProduccionForWeek(semana, guiasCustom, lote.lineaGenetica)?.consumoGAveDia ?? null
+              : getGuiaLevanteForWeek(semana, guiasCustom, lote.lineaGenetica)?.consumoGAveDia ?? null;
+          candidatos.push({
+            tipo: 'consumo_alimento',
+            nivel: dropPct >= cfg.alertaConsumoCaidaPct * 2 ? 'rojo' : 'amarillo',
+            valorActual: feedDay.gAveDia,
+            valorBase10d: avgGAve,
+            valorEsperado: avgGAve,
+            valorGuia: guiaAlim,
+            caidaPuntos: avgGAve - feedDay.gAveDia,
+            desviacionPct: dropPct,
+            diasBaseUsados: prev10.length,
+          });
+        }
+      }
+    }
+  }
+
+  // 4. Alerta de mortalidad diaria > 2x guía esperada
+  const mortDay = prodDay ?? levDay;
+  if (cfg.alertaMortalidadActiva && mortDay && mortDay.raw.mortalidad > 0 && mortDay.saldoAvesInicio > 0) {
+    const mortPctHoy = (mortDay.raw.mortalidad / mortDay.saldoAvesInicio) * 100;
+    let weeklyDeltaPct = 0.14;
+    if (diaVida >= 127) {
+      const gCur = getGuiaProduccionForWeek(semana, guiasCustom, lote.lineaGenetica);
+      const gPrev =
+        semana > 19
+          ? getGuiaProduccionForWeek(semana - 1, guiasCustom, lote.lineaGenetica)
+          : null;
+      const prevAcum = gPrev?.mortalidadAcumPct ?? 0;
+      if (gCur) weeklyDeltaPct = Math.max(0.05, gCur.mortalidadAcumPct - prevAcum);
+    } else {
+      const gCur = getGuiaLevanteForWeek(semana, guiasCustom, lote.lineaGenetica);
+      const gPrev =
+        semana > 1 ? getGuiaLevanteForWeek(semana - 1, guiasCustom, lote.lineaGenetica) : null;
+      const prevAcum = gPrev?.mortalidadAcumPct ?? 0;
+      if (gCur) weeklyDeltaPct = Math.max(0.05, gCur.mortalidadAcumPct - prevAcum);
+    }
+    const expectedDailyPct = weeklyDeltaPct / 7;
+    if (mortPctHoy > expectedDailyPct * cfg.alertaMortalidadFactor) {
+      candidatos.push({
+        tipo: 'mortalidad_alta',
+        nivel: mortPctHoy >= expectedDailyPct * cfg.alertaMortalidadFactor * 2 ? 'rojo' : 'amarillo',
+        valorActual: mortPctHoy,
+        valorBase10d: expectedDailyPct,
+        valorEsperado: expectedDailyPct,
+        valorGuia: expectedDailyPct,
+        caidaPuntos: null,
+        desviacionPct:
+          expectedDailyPct > 0 ? ((mortPctHoy - expectedDailyPct) / expectedDailyPct) * 100 : null,
+        diasBaseUsados: 1,
+      });
+    }
+  }
+
+  return candidatos;
+}
+
+export function evaluateSeguimientoAlerta3Dias(params: {
+  alerta: AlertaProductiva;
+  produccionDias: ProduccionDiaCalculado[];
+  alertasConfig?: Partial<AlertasConfig>;
+  fechaHoy?: string;
+}): { resultado: AlertaSeguimientoResultado; detalle: string } {
+  const { alerta, produccionDias, alertasConfig = {}, fechaHoy = todayISO() } = params;
+  const cfg = { ...DEFAULT_ALERTAS_CONFIG, ...alertasConfig };
+  const limiteFecha = addDaysISO(alerta.fecha, 3);
+
+  const posteriores = produccionDias.filter(
+    (d) =>
+      d.raw.fecha > alerta.fecha &&
+      d.raw.fecha <= limiteFecha &&
+      !d.porVerificar &&
+      !d.esParcial &&
+      d.pctProduccionDiaria !== null
+  );
+
+  if (alerta.tipo === 'caida_postura' || alerta.tipo === 'bajo_guia') {
+    const referencia = alerta.valorEsperado ?? alerta.valorGuia;
+    if (referencia !== null && posteriores.length > 0) {
+      const ultimo = posteriores[posteriores.length - 1];
+      const margenRecuperacion =
+        alerta.tipo === 'caida_postura' ? cfg.caidaAmarilloPts : cfg.bajoGuiaAmarilloPts;
+      if ((ultimo.pctProduccionDiaria ?? 0) >= referencia - margenRecuperacion) {
+        return {
+          resultado: 'recuperado',
+          detalle: `La postura subió a ${formatNumber(ultimo.pctProduccionDiaria ?? 0, 1)} % el ${formatDateCO(
+            ultimo.raw.fecha
+          )} (cerca de lo esperado: ${formatNumber(referencia, 1)} %).`,
+        };
+      }
+      if (fechaHoy >= limiteFecha || posteriores.length >= 3) {
+        return {
+          resultado: 'persiste_baja',
+          detalle: `Tras ${posteriores.length} día(s) de seguimiento, sigue baja (${formatNumber(
+            ultimo.pctProduccionDiaria ?? 0,
+            1
+          )} % vs ${formatNumber(referencia, 1)} % esperado).`,
+        };
+      }
+    }
+  } else if (alerta.tipo === 'consumo_alimento') {
+    const posterioresFeed = produccionDias.filter(
+      (d) => d.raw.fecha > alerta.fecha && d.raw.fecha <= limiteFecha && d.hasFeedRecord && d.gAveDia !== null
+    );
+    if (alerta.valorEsperado !== null && posterioresFeed.length > 0) {
+      const ultimo = posterioresFeed[posterioresFeed.length - 1];
+      const minOk = alerta.valorEsperado * (1 - cfg.alertaConsumoCaidaPct / 100);
+      if ((ultimo.gAveDia ?? 0) >= minOk) {
+        return {
+          resultado: 'recuperado',
+          detalle: `Consumo normalizado en ${formatNumber(ultimo.gAveDia ?? 0, 1)} g/ave/día.`,
+        };
+      }
+      if (fechaHoy >= limiteFecha || posterioresFeed.length >= 3) {
+        return {
+          resultado: 'persiste_baja',
+          detalle: `El consumo continúa bajo (${formatNumber(ultimo.gAveDia ?? 0, 1)} g/ave/día).`,
+        };
+      }
+    }
+  } else if (alerta.tipo === 'mortalidad_alta' && posteriores.length > 0) {
+    const ultimo = posteriores[posteriores.length - 1];
+    const mortPct = ultimo.saldoAvesInicio > 0 ? (ultimo.raw.mortalidad / ultimo.saldoAvesInicio) * 100 : 0;
+    if (alerta.valorEsperado !== null && mortPct <= alerta.valorEsperado * cfg.alertaMortalidadFactor) {
+      return {
+        resultado: 'recuperado',
+        detalle: `Mortalidad controlada el ${formatDateCO(ultimo.raw.fecha)} (${ultimo.raw.mortalidad} bajas).`,
+      };
+    }
+    if (fechaHoy >= limiteFecha || posteriores.length >= 3) {
+      return {
+        resultado: 'persiste_baja',
+        detalle: `La mortalidad sigue elevada tras 3 días (${ultimo.raw.mortalidad} bajas el ${formatDateCO(
+          ultimo.raw.fecha
+        )}).`,
+      };
+    }
+  }
+
+  return {
+    resultado: 'en_monitoreo',
+    detalle: `En seguimiento automático hasta el ${formatDateCO(limiteFecha)} (${posteriores.length}/3 días evaluados).`,
+  };
+}
+
 
 
 
