@@ -88,72 +88,35 @@ function fillRoundedBox(
   }
 }
 
-function drawHenEmblem(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number) {
-  ctx.save();
-  // Medallón amarillo yema
-  ctx.beginPath();
-  ctx.arc(cx, cy, size / 2, 0, Math.PI * 2);
-  ctx.fillStyle = C_YOLK;
-  ctx.fill();
-  ctx.strokeStyle = '#C9830B';
-  ctx.lineWidth = 3;
-  ctx.stroke();
+let ecohuevosLogoPromise: Promise<HTMLImageElement | null> | null = null;
 
-  const s = size / 80;
-  ctx.translate(cx - 40 * s, cy - 40 * s);
-  ctx.scale(s, s);
-
-  // Cresta roja
-  ctx.beginPath();
-  ctx.moveTo(31, 20);
-  ctx.quadraticCurveTo(28, 12, 35, 13);
-  ctx.quadraticCurveTo(39, 9, 43, 14);
-  ctx.quadraticCurveTo(49, 11, 49, 19);
-  ctx.closePath();
-  ctx.fillStyle = C_RED;
-  ctx.fill();
-
-  // Cuerpo estilizado de gallina crema/café
-  ctx.beginPath();
-  ctx.moveTo(22, 46);
-  ctx.quadraticCurveTo(18, 30, 32, 23);
-  ctx.quadraticCurveTo(44, 17, 50, 27);
-  ctx.quadraticCurveTo(54, 34, 62, 30);
-  ctx.quadraticCurveTo(60, 44, 52, 53);
-  ctx.quadraticCurveTo(42, 62, 27, 57);
-  ctx.quadraticCurveTo(22, 54, 22, 46);
-  ctx.closePath();
-  ctx.fillStyle = '#FFFDF7';
-  ctx.fill();
-  ctx.strokeStyle = C_INK;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // Pico
-  ctx.beginPath();
-  ctx.moveTo(23, 30);
-  ctx.lineTo(14, 33);
-  ctx.lineTo(22, 36);
-  ctx.closePath();
-  ctx.fillStyle = C_RED;
-  ctx.fill();
-
-  // Ojo
-  ctx.beginPath();
-  ctx.arc(31, 29, 2.5, 0, Math.PI * 2);
-  ctx.fillStyle = C_INK;
-  ctx.fill();
-
-  // Huevo pequeño abajo a la derecha
-  ctx.beginPath();
-  ctx.ellipse(54, 53, 8, 10, -0.15, 0, Math.PI * 2);
-  ctx.fillStyle = '#F7E1B5';
-  ctx.fill();
-  ctx.strokeStyle = C_INK;
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  ctx.restore();
+async function loadEcohuevosLogoImage(): Promise<HTMLImageElement | null> {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return null;
+  if (!ecohuevosLogoPromise) {
+    ecohuevosLogoPromise = (async () => {
+      try {
+        const res = await fetch('/logo_ecohuevos.png');
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+          reader.onerror = () => reject(reader.error ?? new Error('Error leyendo logo'));
+          reader.readAsDataURL(blob);
+        });
+        if (!dataUrl) return null;
+        return await new Promise<HTMLImageElement | null>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = dataUrl;
+        });
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return ecohuevosLogoPromise;
 }
 
 function wrapLines(
@@ -274,6 +237,57 @@ function drawStatusPill(
   ctx.textBaseline = 'alphabetic';
 }
 
+function computeReceiptHeaderLayout(
+  ctx: CanvasRenderingContext2D,
+  granjaNombre: string,
+  facturacion: FacturacionConfig,
+  logoImg: HTMLImageElement | null
+): {
+  logoW: number;
+  logoH: number;
+  farmLines: string[];
+  metaLines: string[];
+  headerContentHeight: number;
+} {
+  const logoW = logoImg ? 280 : 0;
+  const logoH =
+    logoImg && logoImg.naturalWidth > 0
+      ? Math.round((logoImg.naturalHeight / logoImg.naturalWidth) * logoW)
+      : logoImg
+      ? 340
+      : 0;
+  const farmLines = wrapLines(
+    ctx,
+    granjaNombre.trim() || 'Ecohuevos',
+    INNER_W - 40,
+    `800 36px ${SANS}`
+  ).slice(0, 2);
+
+  const line1Parts: string[] = [];
+  if (facturacion.nitCedula.trim()) line1Parts.push(`NIT/CC: ${facturacion.nitCedula.trim()}`);
+  if (facturacion.telefonoGranja.trim()) line1Parts.push(`Tel: ${facturacion.telefonoGranja.trim()}`);
+  const metaParts: string[] = [];
+  if (line1Parts.length > 0) metaParts.push(line1Parts.join('  ·  '));
+  if (facturacion.direccionEmpresa?.trim()) {
+    metaParts.push(facturacion.direccionEmpresa.trim());
+  }
+  const metaRaw = metaParts.join('\n');
+  const metaLines = metaRaw
+    ? wrapLines(ctx, metaRaw, INNER_W - 60, `600 22px ${SANS}`).slice(0, 3)
+    : ['Producción y comercialización avícola'];
+
+  const headerContentHeight =
+    42 + // top stripe + spacing
+    (logoH > 0 ? logoH + 18 : 12) +
+    farmLines.length * 42 +
+    metaLines.length * 29 +
+    22 +
+    124 + // title & status badge box
+    24;
+
+  return { logoW, logoH, farmLines, metaLines, headerContentHeight };
+}
+
 function drawReceiptHeader(
   ctx: CanvasRenderingContext2D,
   params: {
@@ -283,46 +297,55 @@ function drawReceiptHeader(
     subtituloFecha: string;
     badgeLabel: string;
     badgeTone: 'pagada' | 'credito' | 'anulada';
+    logoImg: HTMLImageElement | null;
   }
 ): number {
-  const { granjaNombre, facturacion, titulo, subtituloFecha, badgeLabel, badgeTone } = params;
-  // Banda superior de identidad (rojo cresta + línea amarilla yema)
-  fillRoundedBox(ctx, CARD_X, CARD_X, CARD_W, 18, 12, C_RED);
+  const { granjaNombre, facturacion, titulo, subtituloFecha, badgeLabel, badgeTone, logoImg } = params;
+  const layout = computeReceiptHeaderLayout(ctx, granjaNombre, facturacion, logoImg);
+
+  // Banda superior de identidad (verde bosque Ecohuevos + línea dorada)
+  fillRoundedBox(ctx, CARD_X, CARD_X, CARD_W, 18, 12, '#1F4A2A');
   ctx.fillStyle = C_YOLK;
   ctx.fillRect(CARD_X + 24, CARD_X + 18, CARD_W - 48, 6);
 
-  // Gallina + nombre de granja + datos opcionales NIT / Teléfono
-  drawHenEmblem(ctx, INNER_X + 54, CARD_X + 94, 108);
+  let curY = CARD_X + 42;
 
-  const infoX = INNER_X + 132;
-  const maxInfoW = INNER_W - 136;
-  ctx.fillStyle = C_INK;
-  ctx.font = `800 38px ${SANS}`;
-  const farmLines = wrapLines(ctx, granjaNombre || 'Mi Granja Avícola', maxInfoW, `800 38px ${SANS}`);
-  let curY = CARD_X + 74;
-  for (const ln of farmLines.slice(0, 2)) {
-    ctx.font = `800 38px ${SANS}`;
-    ctx.fillStyle = C_INK;
-    ctx.fillText(ln, infoX, curY);
-    curY += 44;
-  }
-
-  const metaParts: string[] = [];
-  if (facturacion.nitCedula.trim()) metaParts.push(`NIT/CC: ${facturacion.nitCedula.trim()}`);
-  if (facturacion.telefonoGranja.trim()) metaParts.push(`Tel: ${facturacion.telefonoGranja.trim()}`);
-  if (metaParts.length > 0) {
-    ctx.font = `600 22px ${SANS}`;
-    ctx.fillStyle = C_MUTED;
-    ctx.fillText(metaParts.join('  ·  '), infoX, curY + 4);
-    curY += 30;
+  if (logoImg && layout.logoW > 0 && layout.logoH > 0) {
+    const logoX = Math.round((CANVAS_WIDTH - layout.logoW) / 2);
+    fillRoundedBox(
+      ctx,
+      logoX - 10,
+      curY - 8,
+      layout.logoW + 20,
+      layout.logoH + 16,
+      28,
+      C_BG,
+      '#EBDAC2',
+      2
+    );
+    ctx.drawImage(logoImg, logoX, curY, layout.logoW, layout.logoH);
+    curY += layout.logoH + 28;
   } else {
-    ctx.font = `600 22px ${SANS}`;
-    ctx.fillStyle = C_MUTED;
-    ctx.fillText('Producción y comercialización avícola', infoX, curY + 4);
-    curY += 30;
+    curY += 12;
   }
 
-  const afterHeaderY = Math.max(CARD_X + 168, curY + 18);
+  ctx.textAlign = 'center';
+  for (const ln of layout.farmLines) {
+    ctx.font = `800 36px ${SANS}`;
+    ctx.fillStyle = C_INK;
+    ctx.fillText(ln, CANVAS_WIDTH / 2, curY);
+    curY += 42;
+  }
+
+  ctx.font = `600 22px ${SANS}`;
+  ctx.fillStyle = C_MUTED;
+  for (const ln of layout.metaLines) {
+    ctx.fillText(ln, CANVAS_WIDTH / 2, curY);
+    curY += 29;
+  }
+  ctx.textAlign = 'left';
+
+  const afterHeaderY = curY + 14;
 
   // Caja título del comprobante + sello de estado
   fillRoundedBox(ctx, INNER_X, afterHeaderY, INNER_W, 124, 24, C_SURFACE, C_BORDER, 2);
@@ -401,7 +424,9 @@ export async function buildVentaReceiptPng(params: {
   } = params;
   const facturacion: FacturacionConfig = { ...DEFAULT_FACTURACION_CONFIG, ...partialFac };
   const v = ventaCalc.raw;
+  const logoImg = await loadEcohuevosLogoImage();
   const measureCtx = createCanvasElement(10, 10).getContext('2d')!;
+  const headerLayout = computeReceiptHeaderLayout(measureCtx, granjaNombre, facturacion, logoImg);
 
   const motivoLines =
     ventaCalc.anulada && v.motivoAnulacion
@@ -429,7 +454,7 @@ export async function buildVentaReceiptPng(params: {
   const totalsBoxH = 88 + totalsLinesCount * 46 + (ventaCalc.saldoPorCobrarCOP > 0 ? 28 : 0);
   const totalHeight =
     MARGIN_X * 2 +
-    365 + // Header + title box
+    headerLayout.headerContentHeight +
     anuladaBoxH +
     118 + // Client box
     itemsHeight +
@@ -467,6 +492,7 @@ export async function buildVentaReceiptPng(params: {
     subtituloFecha,
     badgeLabel,
     badgeTone,
+    logoImg,
   });
 
   if (ventaCalc.anulada) {
@@ -647,7 +673,9 @@ export async function buildAbonoReceiptPng(params: {
   const facturacion: FacturacionConfig = { ...DEFAULT_FACTURACION_CONFIG, ...partialFac };
   const v = ventaCalc.raw;
   const abonosList = ventaCalc.abonos;
+  const logoImg = await loadEcohuevosLogoImage();
   const measureCtx = createCanvasElement(10, 10).getContext('2d')!;
+  const headerLayout = computeReceiptHeaderLayout(measureCtx, granjaNombre, facturacion, logoImg);
   const footerLines = wrapLines(
     measureCtx,
     facturacion.piePagina.trim() || DEFAULT_FACTURACION_CONFIG.piePagina,
@@ -660,7 +688,7 @@ export async function buildAbonoReceiptPng(params: {
   const summaryBoxH = 260;
   const totalHeight =
     MARGIN_X * 2 +
-    365 + // Header + title box
+    headerLayout.headerContentHeight +
     126 + // Client & factura info
     rowsHeight +
     28 +
@@ -683,6 +711,7 @@ export async function buildAbonoReceiptPng(params: {
     subtituloFecha: `${reciboTitulo} · Fecha abono: ${formatDateCO(abonoActual.fecha)}`,
     badgeLabel: isPaid ? 'PAGADA' : 'ABONO',
     badgeTone: isPaid ? 'pagada' : 'credito',
+    logoImg,
   });
 
   // Info cliente y factura origen
@@ -826,7 +855,9 @@ export async function buildEstadoCuentaClientePng(params: {
   } = params;
   const facturacion: FacturacionConfig = { ...DEFAULT_FACTURACION_CONFIG, ...partialFac };
   const pendientes = clienteResumen.ventasPendientes;
+  const logoImg = await loadEcohuevosLogoImage();
   const measureCtx = createCanvasElement(10, 10).getContext('2d')!;
+  const headerLayout = computeReceiptHeaderLayout(measureCtx, granjaNombre, facturacion, logoImg);
   const footerLines = wrapLines(
     measureCtx,
     facturacion.piePagina.trim() || DEFAULT_FACTURACION_CONFIG.piePagina,
@@ -837,7 +868,7 @@ export async function buildEstadoCuentaClientePng(params: {
   const rowsHeight = Math.max(1, pendientes.length) * 86 + 58;
   const totalHeight =
     MARGIN_X * 2 +
-    365 +
+    headerLayout.headerContentHeight +
     112 +
     rowsHeight +
     28 +
@@ -859,6 +890,7 @@ export async function buildEstadoCuentaClientePng(params: {
     subtituloFecha: `Fecha de corte: ${formatDateCO(fechaCorte)}`,
     badgeLabel: clienteResumen.alertaMora ? 'CON MORA' : 'PENDIENTE',
     badgeTone: clienteResumen.alertaMora ? 'anulada' : 'credito',
+    logoImg,
   });
 
   // Bloque cliente

@@ -26,6 +26,7 @@ import {
 import { computeConcentradoEstado } from '../../utils/calculations';
 import { formatCOP, formatDateCO, formatNumber } from '../../utils/formatters';
 import { nextHlc } from '../../utils/hlc';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { HelpButton } from '../ui/TutorialModal';
 import { ConcentradoModalMode } from './ConcentradoMovModal';
 
@@ -77,6 +78,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
   const [prodKg, setProdKg] = useState('40');
   const [prodMin, setProdMin] = useState('15');
   const [prodActivo, setProdActivo] = useState(true);
+  const [deleteMovTarget, setDeleteMovTarget] = useState<MovimientoConcentrado | null>(null);
 
   const estado = useMemo(
     () =>
@@ -698,7 +700,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                           {rawMov ? (
                             <button
                               type="button"
-                              onClick={() => onDeleteMovimiento(rawMov.id)}
+                              onClick={() => setDeleteMovTarget(rawMov)}
                               className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FDECEA] dark:text-[#E66358] dark:hover:bg-[#49201C]"
                               aria-label="Eliminar movimiento"
                             >
@@ -717,6 +719,28 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteMovTarget)}
+        title="Eliminar movimiento de concentrado"
+        description={
+          deleteMovTarget
+            ? `¿Eliminar este movimiento de ${formatDateCO(deleteMovTarget.fecha)} (${formatNumber(
+                deleteMovTarget.cantidadBultos,
+                1
+              )} bultos)? Se recalculará el saldo y costo promedio en bodega. Tendrás 10 segundos para deshacer.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar"
+        tone="danger"
+        onConfirm={() => {
+          if (deleteMovTarget) {
+            onDeleteMovimiento(deleteMovTarget.id);
+          }
+          setDeleteMovTarget(null);
+        }}
+        onCancel={() => setDeleteMovTarget(null)}
+      />
     </div>
   );
 };

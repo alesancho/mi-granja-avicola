@@ -196,7 +196,7 @@ export const SyncView: React.FC<SyncViewProps> = ({
         try {
           await navShare.share({
             title: `Cambios ${settings.granjaNombre}`,
-            text: `Paquete de sincronización (${recordCount} registros). Ábrelo en Granja Contable.`,
+            text: `Paquete de sincronización (${recordCount} registros). Ábrelo en Ecohuevos.`,
             files: [file],
           });
           shared = true;

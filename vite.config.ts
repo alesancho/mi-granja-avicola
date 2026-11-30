@@ -12,14 +12,22 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: [
+          'favicon.png',
+          'apple-touch-icon.png',
+          'icon-192.png',
+          'icon-512.png',
+          'icon-maskable-512.png',
+          'logo_ecohuevos.png',
+          'logo_ecohuevos_sin_fondo.png',
+        ],
         manifest: {
           id: '/',
-          name: 'Granja Contable — Avicultura Comercial',
-          short_name: 'GranjaCont',
+          name: 'Ecohuevos',
+          short_name: 'Ecohuevos',
           description:
-            'Contabilidad y registros productivos sin internet para granjas de gallinas ponedoras en Colombia.',
-          theme_color: '#C8372D',
+            'Ecohuevos: contabilidad y registros productivos para granjas de gallinas libres de jaula en Colombia.',
+          theme_color: '#1F4A2A',
           background_color: '#FFF8EC',
           display: 'standalone',
           orientation: 'portrait-primary',
@@ -28,19 +36,19 @@ export default defineConfig(() => {
           lang: 'es-CO',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/icon-192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/icon-512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/icon-maskable-512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

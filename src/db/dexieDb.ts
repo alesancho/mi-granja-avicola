@@ -4,6 +4,7 @@ import {
   AjusteBodegaHuevo,
   AlertaProductiva,
   AppSettings,
+  BitacoraBorrado,
   CierreDiaBodega,
   CierreRecogidaLote,
   ClasificacionHuevoDiaria,
@@ -37,6 +38,7 @@ import {
   SalidaHuevo,
   SyncConflict,
   SyncOutboxItem,
+  SyncTableName,
   UserProfile,
   VentaHuevo,
   VentaSemanal,
@@ -86,6 +88,7 @@ export class GranjaContableDB extends Dexie {
   syncOutbox!: Table<SyncOutboxItem, string>;
   resumenesSemana!: Table<ResumenSemanaDoc, string>;
   farmMembers!: Table<FarmMember, string>;
+  bitacoraBorrados!: Table<BitacoraBorrado, string>;
   conflictos!: Table<SyncConflict, string>;
   dispositivosVinculados!: Table<LinkedDevice, string>;
   usuarios!: Table<UserProfile, string>;
@@ -256,6 +259,45 @@ export class GranjaContableDB extends Dexie {
       syncOutbox: 'id, tableName, docId, queuedAt',
       resumenesSemana: 'id, granjaId, loteId, etapa, semana, actualizadoEn',
       farmMembers: 'id, granjaId, email, rol, activo',
+      bitacoraBorrados: 'id, granjaId, creadoEn',
+      conflictos: 'id, tabla, registroId, resueltoEn',
+      dispositivosVinculados: 'id, granjaId, ultimaSincronizacionHlc',
+      usuarios: 'id, nombre, rol',
+      appMeta: 'key',
+    });
+
+    this.version(7).stores({
+      lotes: 'id, granjaId, numeroLote, actualizadoEn, eliminadoEn',
+      manejosSanitarios: 'id, granjaId, loteId, diaVida, [loteId+diaVida], actualizadoEn, eliminadoEn',
+      registrosLevante: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      registrosProduccion: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      clasificacionesHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      salidasHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      movimientosInventario: 'id, granjaId, loteId, fecha, categoria, [loteId+fecha], actualizadoEn, eliminadoEn',
+      costosLevante: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      costosProduccion: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      ventasSemanales: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      guiasGeneticas: 'id, granjaId, lineaGenetica, etapa, semana, [lineaGenetica+etapa+semana], actualizadoEn, eliminadoEn',
+      clientesHuevo: 'id, granjaId, nombre, actualizadoEn, eliminadoEn',
+      preciosCalidad: 'id, granjaId, calidad, fechaVigencia, actualizadoEn, eliminadoEn',
+      ventasHuevo: 'id, granjaId, loteId, fecha, clienteId, [loteId+fecha], actualizadoEn, eliminadoEn',
+      cobrosAbono: 'id, granjaId, ventaId, clienteId, loteId, fecha, actualizadoEn, eliminadoEn',
+      otrasSalidasHuevo: 'id, granjaId, loteId, fecha, calidad, [loteId+fecha], actualizadoEn, eliminadoEn',
+      ajustesBodega: 'id, granjaId, fecha, calidad, actualizadoEn, eliminadoEn',
+      cierresDia: 'id, granjaId, fecha, confirmado, actualizadoEn, eliminadoEn',
+      pedidosHuevo: 'id, granjaId, fechaEntrega, clienteId, estado, actualizadoEn, eliminadoEn',
+      productosConcentrado: 'id, granjaId, fase, activo, actualizadoEn, eliminadoEn',
+      movimientosConcentrado: 'id, granjaId, productoId, fecha, tipo, actualizadoEn, eliminadoEn',
+      gastosGenerales: 'id, granjaId, fecha, categoriaId, revisadoPorAdmin, actualizadoEn, eliminadoEn',
+      gastosRecurrentes: 'id, granjaId, proximoVencimiento, activo, actualizadoEn, eliminadoEn',
+      recogidasHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], porVerificar, actualizadoEn, eliminadoEn',
+      cierresRecogida: 'id, granjaId, loteId, fecha, [loteId+fecha], cerrado, actualizadoEn, eliminadoEn',
+      registrosAlimentoDia: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      alertasProductivas: 'id, granjaId, loteId, fecha, tipo, nivel, estado, [loteId+fecha], actualizadoEn, eliminadoEn',
+      syncOutbox: 'id, tableName, docId, queuedAt',
+      resumenesSemana: 'id, granjaId, loteId, etapa, semana, actualizadoEn',
+      farmMembers: 'id, granjaId, email, rol, activo',
+      bitacoraBorrados: 'id, granjaId, creadoEn',
       conflictos: 'id, tabla, registroId, resueltoEn',
       dispositivosVinculados: 'id, granjaId, ultimaSincronizacionHlc',
       usuarios: 'id, nombre, rol',
@@ -306,6 +348,8 @@ export function createDefaultSettings(): AppSettings {
     cachedAuthRole: null,
     cachedAuthName: null,
     cloudHistoryLoaded: false,
+    cleanupVersion: 1,
+    lastCleanupAt: null,
   };
 }
 
@@ -536,7 +580,7 @@ export async function verifyAndMigrateBodegaConcentrado(settings: AppSettings): 
   const migration = buildMigratedConcentradoData({
     granjaId: settings.granjaId,
     dispositivoId: settings.dispositivoId,
-    autor: 'Migración automática Granja Contable',
+    autor: 'Migración automática Ecohuevos',
     lotes,
     registrosLevante: levante,
     registrosProduccion: produccion,
@@ -617,7 +661,7 @@ export async function ensureBasePreciosCalidad(settings: AppSettings): Promise<v
       creadoEn: now,
       actualizadoEn: `0000000000001-0000-${settings.dispositivoId}`,
       eliminadoEn: null,
-      autor: 'Lista base Granja Contable',
+      autor: 'Lista base Ecohuevos',
       calidad: cat.key,
       precioPorHuevoCOP: porHuevo,
       precioBandejaCOP: Math.round(porHuevo * 30),
@@ -782,4 +826,109 @@ export async function migrateRegistrosDiariosSeparados(
 
   return recogidasToPut.length > 0 || alimentoToPut.length > 0;
 }
+
+const SYNC_TABLE_MAP: Record<SyncTableName, Table<unknown, string>> = {
+  lotes: db.lotes as unknown as Table<unknown, string>,
+  manejosSanitarios: db.manejosSanitarios as unknown as Table<unknown, string>,
+  registrosLevante: db.registrosLevante as unknown as Table<unknown, string>,
+  registrosProduccion: db.registrosProduccion as unknown as Table<unknown, string>,
+  clasificacionesHuevo: db.clasificacionesHuevo as unknown as Table<unknown, string>,
+  salidasHuevo: db.salidasHuevo as unknown as Table<unknown, string>,
+  movimientosInventario: db.movimientosInventario as unknown as Table<unknown, string>,
+  costosLevante: db.costosLevante as unknown as Table<unknown, string>,
+  costosProduccion: db.costosProduccion as unknown as Table<unknown, string>,
+  ventasSemanales: db.ventasSemanales as unknown as Table<unknown, string>,
+  guiasGeneticas: db.guiasGeneticas as unknown as Table<unknown, string>,
+  clientesHuevo: db.clientesHuevo as unknown as Table<unknown, string>,
+  preciosCalidad: db.preciosCalidad as unknown as Table<unknown, string>,
+  ventasHuevo: db.ventasHuevo as unknown as Table<unknown, string>,
+  cobrosAbono: db.cobrosAbono as unknown as Table<unknown, string>,
+  otrasSalidasHuevo: db.otrasSalidasHuevo as unknown as Table<unknown, string>,
+  ajustesBodega: db.ajustesBodega as unknown as Table<unknown, string>,
+  cierresDia: db.cierresDia as unknown as Table<unknown, string>,
+  pedidosHuevo: db.pedidosHuevo as unknown as Table<unknown, string>,
+  productosConcentrado: db.productosConcentrado as unknown as Table<unknown, string>,
+  movimientosConcentrado: db.movimientosConcentrado as unknown as Table<unknown, string>,
+  gastosGenerales: db.gastosGenerales as unknown as Table<unknown, string>,
+  gastosRecurrentes: db.gastosRecurrentes as unknown as Table<unknown, string>,
+  recogidasHuevo: db.recogidasHuevo as unknown as Table<unknown, string>,
+  cierresRecogida: db.cierresRecogida as unknown as Table<unknown, string>,
+  registrosAlimentoDia: db.registrosAlimentoDia as unknown as Table<unknown, string>,
+  alertasProductivas: db.alertasProductivas as unknown as Table<unknown, string>,
+  resumenesSemana: db.resumenesSemana as unknown as Table<unknown, string>,
+};
+
+export async function clearLocalDeletionIds(
+  idsByTable: Partial<Record<SyncTableName, string[]>>,
+  granjaId: string
+): Promise<void> {
+  const entries = (Object.entries(idsByTable) as [SyncTableName, string[] | undefined][]).filter(
+    ([, ids]) => Array.isArray(ids) && ids.length > 0
+  );
+  if (entries.length === 0) return;
+
+  const tablesToTouch = [...entries.map(([name]) => SYNC_TABLE_MAP[name]), db.syncOutbox];
+  await db.transaction('rw', tablesToTouch, async () => {
+    for (const [tableName, ids] of entries) {
+      if (!ids || ids.length === 0) continue;
+      await SYNC_TABLE_MAP[tableName].bulkDelete(ids);
+      const outboxIds = ids.map((docId) => `${tableName}::${docId}`);
+      await db.syncOutbox.bulkDelete(outboxIds);
+    }
+    if (entries.some(([name]) => name === 'lotes')) {
+      const lotIds = idsByTable.lotes ?? [];
+      const resumenes = await db.resumenesSemana.where('granjaId').equals(granjaId).toArray();
+      const resToDel = resumenes.filter((r) => lotIds.includes(r.loteId)).map((r) => r.id);
+      if (resToDel.length > 0) {
+        await db.resumenesSemana.bulkDelete(resToDel);
+      }
+    }
+  });
+}
+
+export async function purgeLocalOperationalTables(granjaId?: string): Promise<void> {
+  const tablesToClear: Table<unknown, string>[] = [
+    db.lotes,
+    db.manejosSanitarios,
+    db.registrosLevante,
+    db.registrosProduccion,
+    db.clasificacionesHuevo,
+    db.salidasHuevo,
+    db.movimientosInventario,
+    db.costosLevante,
+    db.costosProduccion,
+    db.ventasSemanales,
+    db.clientesHuevo,
+    db.ventasHuevo,
+    db.cobrosAbono,
+    db.otrasSalidasHuevo,
+    db.ajustesBodega,
+    db.cierresDia,
+    db.pedidosHuevo,
+    db.movimientosConcentrado,
+    db.gastosGenerales,
+    db.gastosRecurrentes,
+    db.recogidasHuevo,
+    db.cierresRecogida,
+    db.registrosAlimentoDia,
+    db.alertasProductivas,
+    db.resumenesSemana,
+    db.syncOutbox,
+  ] as unknown as Table<unknown, string>[];
+
+  await db.transaction('rw', tablesToClear, async () => {
+    if (!granjaId) {
+      await Promise.all(tablesToClear.map((t) => t.clear()));
+      return;
+    }
+    for (const tbl of tablesToClear) {
+      if (tbl === (db.syncOutbox as unknown as Table<unknown, string>)) {
+        await db.syncOutbox.where('granjaId').equals(granjaId).delete();
+      } else {
+        await tbl.where('granjaId').equals(granjaId).delete();
+      }
+    }
+  });
+}
+
 

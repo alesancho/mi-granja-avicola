@@ -1,4 +1,4 @@
-// Motor de cálculos puros de Granja Contable (sin dependencias de interfaz ni base de datos)
+// Motor de cálculos puros de Ecohuevos (sin dependencias de interfaz ni base de datos)
 import { getGuiaLevanteForWeek, getGuiaProduccionForWeek } from '../data/isaBrownGuide';
 import {
   AjusteBodegaHuevo,
@@ -13,6 +13,7 @@ import {
   CierreDiaBodega,
   CierreRecogidaLote,
   ClasificacionHuevoDiaria,
+  CleanupVersionCheckResult,
   ClienteHuevo,
   CloudMigrationParity,
   CloudUsageStats,
@@ -21,6 +22,10 @@ import {
   CostoProduccionSemana,
   CostosParametros,
   DEFAULT_ALERTAS_CONFIG,
+  DeletionPlan,
+  DeletionScope,
+  FactoryResetOptions,
+  LotReviewSummary,
   DEFAULT_CATEGORIAS_GASTO,
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_FACTURACION_CONFIG,
@@ -5805,6 +5810,520 @@ export function validateFarmMemberChange(params: {
 
   return { ok: true };
 }
+
+export interface DeletionDatasetInput {
+  lotes?: Lote[];
+  manejosSanitarios?: ManejoSanitario[];
+  registrosLevante?: RegistroDiarioLevante[];
+  registrosProduccion?: RegistroDiarioProduccion[];
+  clasificacionesHuevo?: ClasificacionHuevoDiaria[];
+  salidasHuevo?: SalidaHuevo[];
+  movimientosInventario?: MovimientoInventario[];
+  costosLevante?: CostoLevanteSemana[];
+  costosProduccion?: CostoProduccionSemana[];
+  ventasSemanales?: VentaSemanal[];
+  clientesHuevo?: ClienteHuevo[];
+  ventasHuevo?: VentaHuevo[];
+  cobrosAbono?: CobroAbono[];
+  otrasSalidasHuevo?: OtraSalidaHuevo[];
+  ajustesBodega?: AjusteBodegaHuevo[];
+  cierresDia?: CierreDiaBodega[];
+  pedidosHuevo?: PedidoHuevo[];
+  movimientosConcentrado?: MovimientoConcentrado[];
+  gastosGenerales?: GastoGeneral[];
+  gastosRecurrentes?: GastoRecurrente[];
+  recogidasHuevo?: RecogidaHuevo[];
+  cierresRecogida?: CierreRecogidaLote[];
+  registrosAlimentoDia?: RegistroAlimentoDia[];
+  alertasProductivas?: AlertaProductiva[];
+}
+
+export function assertAdminDeletionPermission(rol: RolUsuario | null | undefined): void {
+  if (rol !== 'Administrador') {
+    throw new Error('Solo el Administrador puede eliminar datos o ejecutar herramientas de limpieza.');
+  }
+}
+
+export function buildLotReviewSummaries(data: DeletionDatasetInput): LotReviewSummary[] {
+  const lotes = (data.lotes ?? []).filter((l) => !l.eliminadoEn);
+  const recogidas = (data.recogidasHuevo ?? []).filter((r) => !r.eliminadoEn);
+  const alimento = (data.registrosAlimentoDia ?? []).filter((a) => !a.eliminadoEn);
+  const levante = (data.registrosLevante ?? []).filter((r) => !r.eliminadoEn);
+  const produccion = (data.registrosProduccion ?? []).filter((r) => !r.eliminadoEn);
+  const ventas = (data.ventasHuevo ?? []).filter((v) => !v.eliminadoEn);
+  const gastos = (data.gastosGenerales ?? []).filter((g) => !g.eliminadoEn);
+  const clasificaciones = (data.clasificacionesHuevo ?? []).filter((c) => !c.eliminadoEn);
+  const otrasSalidas = (data.otrasSalidasHuevo ?? []).filter((o) => !o.eliminadoEn);
+  const salidasLegacy = (data.salidasHuevo ?? []).filter((s) => !s.eliminadoEn);
+  const movsInv = (data.movimientosInventario ?? []).filter((m) => !m.eliminadoEn);
+  const movsConc = (data.movimientosConcentrado ?? []).filter((m) => !m.eliminadoEn);
+  const manejos = (data.manejosSanitarios ?? []).filter((m) => !m.eliminadoEn);
+  const alertas = (data.alertasProductivas ?? []).filter((a) => !a.eliminadoEn);
+
+  return lotes
+    .map((l) => {
+      const levL = levante.filter((r) => r.loteId === l.id);
+      const prodL = produccion.filter((r) => r.loteId === l.id);
+      const bajasLev = levL.reduce(
+        (acc, r) => acc + (r.mortalidad || 0) + (r.seleccion || 0) + (r.avesVendidasTrasladadas || 0),
+        0
+      );
+      const bajasProd = prodL.reduce(
+        (acc, r) => acc + (r.mortalidad || 0) + (r.seleccion || 0) + (r.descarteCantidad || 0),
+        0
+      );
+      const avesVivasAprox = Math.max(0, Math.round(l.pollitasRecibidas - bajasLev - bajasProd));
+
+      const recogidasCount = recogidas.filter((r) => r.loteId === l.id).length;
+      const alimentoCount = alimento.filter((a) => a.loteId === l.id).length;
+      const avesCount = levL.length + prodL.length;
+      const ventasCount = ventas.filter(
+        (v) => v.loteId === l.id || Boolean(v.asignacionesLote?.some((a) => a.loteId === l.id))
+      ).length;
+      const gastosCount = gastos.filter((g) => g.loteIds.includes(l.id)).length;
+      const movimientosBodegaCount =
+        clasificaciones.filter((c) => c.loteId === l.id).length +
+        otrasSalidas.filter((o) => o.loteId === l.id).length +
+        salidasLegacy.filter((s) => s.loteId === l.id).length +
+        movsInv.filter((m) => m.loteId === l.id).length;
+      const manejosCount = manejos.filter((m) => m.loteId === l.id).length;
+      const alertasCount = alertas.filter((a) => a.loteId === l.id).length;
+
+      return {
+        loteId: l.id,
+        numeroLote: l.numeroLote,
+        numeroGalpon: l.numeroGalpon || 'Sin galpón',
+        razonSocial: l.razonSocial,
+        fechaNacimiento: l.fechaNacimiento,
+        pollitasRecibidas: l.pollitasRecibidas,
+        avesVivasAprox,
+        esEjemplo: Boolean(l.esEjemplo),
+        recogidasCount,
+        alimentoCount,
+        avesCount,
+        ventasCount,
+        gastosCount,
+        movimientosBodegaCount,
+        totalRegistrosRelacionados:
+          recogidasCount +
+          alimentoCount +
+          avesCount +
+          ventasCount +
+          gastosCount +
+          movimientosBodegaCount +
+          manejosCount +
+          alertasCount,
+      };
+    })
+    .sort((a, b) => b.fechaNacimiento.localeCompare(a.fechaNacimiento));
+}
+
+function finalizeDeletionPlan(
+  scope: DeletionScope,
+  idsByTable: Partial<Record<SyncTableName, string[]>>,
+  labels: { table: SyncTableName; labelSingular: string; labelPlural: string }[],
+  resetConsecutivos = false
+): DeletionPlan {
+  const deduped: Partial<Record<SyncTableName, string[]>> = {};
+  const countsByTable: Record<string, number> = {};
+  for (const [k, arr] of Object.entries(idsByTable) as [SyncTableName, string[] | undefined][]) {
+    if (arr && arr.length > 0) {
+      const uniqueIds = Array.from(new Set(arr));
+      deduped[k] = uniqueIds;
+      countsByTable[k] = uniqueIds.length;
+    }
+  }
+
+  const detalleConteos: { label: string; count: number }[] = [];
+  for (const item of labels) {
+    const count = deduped[item.table]?.length ?? 0;
+    if (count > 0) {
+      detalleConteos.push({
+        label: count === 1 ? item.labelSingular : item.labelPlural,
+        count,
+      });
+    }
+  }
+
+  // Combinar aves (levante + produccion) si ambas existen en resúmenes amigables, conservando totales exactos
+  const totalRegistros = Object.values(deduped).reduce((acc, ids) => acc + (ids?.length ?? 0), 0);
+  const ventasCount = deduped.ventasHuevo?.length ?? 0;
+  const resumenTexto =
+    detalleConteos.length > 0
+      ? detalleConteos.map((d) => `${d.count} ${d.label}`).join(', ')
+      : 'Sin registros para eliminar';
+
+  const impactoFinanciero =
+    ventasCount > 0
+      ? 'Incluye ventas/facturas asociadas: se recalcularán automáticamente bodegas, cartera, cierres, resúmenes semanales y tablero.'
+      : (deduped.cobrosAbono?.length ?? 0) > 0 ||
+        (deduped.gastosGenerales?.length ?? 0) > 0 ||
+        (deduped.cierresDia?.length ?? 0) > 0
+      ? 'Se recalcularán automáticamente saldos de bodega, cartera de clientes, cierres, resúmenes semanales y tablero.'
+      : 'Se recalcularán automáticamente saldos de bodega, resúmenes semanales, alertas y métricas del tablero.';
+
+  return {
+    scope,
+    resumenTexto,
+    impactoFinanciero,
+    detalleConteos,
+    countsByTable,
+    totalRegistros,
+    idsByTable: deduped,
+    incluyeFacturasMasivas: ventasCount > 0,
+    facturasAfectadasCount: ventasCount,
+    resetConsecutivos,
+  };
+}
+
+export function summarizeDeletionForDay(
+  data: DeletionDatasetInput,
+  loteId: string,
+  fecha: string,
+  rol: RolUsuario = 'Administrador'
+): DeletionPlan {
+  assertAdminDeletionPermission(rol);
+  return summarizeDeletionForRange(data, loteId, fecha, fecha, rol, 'dia_lote');
+}
+
+export function summarizeDeletionForRange(
+  data: DeletionDatasetInput,
+  loteId: string,
+  desdeFecha: string,
+  hastaFecha: string,
+  rol: RolUsuario = 'Administrador',
+  scopeOverride: DeletionScope = 'rango_lote'
+): DeletionPlan {
+  assertAdminDeletionPermission(rol);
+  const minF = desdeFecha <= hastaFecha ? desdeFecha : hastaFecha;
+  const maxF = desdeFecha <= hastaFecha ? hastaFecha : desdeFecha;
+  const match = (itemLoteId: string | undefined, fecha: string) =>
+    itemLoteId === loteId && fecha >= minF && fecha <= maxF;
+
+  const recogidaIds = (data.recogidasHuevo ?? [])
+    .filter((r) => match(r.loteId, r.fecha))
+    .map((r) => r.id);
+  const alimentoIds = (data.registrosAlimentoDia ?? [])
+    .filter((a) => match(a.loteId, a.fecha))
+    .map((a) => a.id);
+  const levanteIds = (data.registrosLevante ?? [])
+    .filter((r) => match(r.loteId, r.fecha))
+    .map((r) => r.id);
+  const produccionIds = (data.registrosProduccion ?? [])
+    .filter((r) => match(r.loteId, r.fecha))
+    .map((r) => r.id);
+  const clasifIds = (data.clasificacionesHuevo ?? [])
+    .filter((c) => match(c.loteId, c.fecha))
+    .map((c) => c.id);
+  const otrasSalidasIds = (data.otrasSalidasHuevo ?? [])
+    .filter((o) => match(o.loteId, o.fecha))
+    .map((o) => o.id);
+  const salidasLegacyIds = (data.salidasHuevo ?? [])
+    .filter((s) => match(s.loteId, s.fecha))
+    .map((s) => s.id);
+  const movInvIds = (data.movimientosInventario ?? [])
+    .filter((m) => match(m.loteId, m.fecha))
+    .map((m) => m.id);
+  const movConcIds: string[] = [];
+  const cierresRecIds = (data.cierresRecogida ?? [])
+    .filter((c) => match(c.loteId, c.fecha))
+    .map((c) => c.id);
+  const alertasIds = (data.alertasProductivas ?? [])
+    .filter((a) => match(a.loteId, a.fecha))
+    .map((a) => a.id);
+  const ventasIds = (data.ventasHuevo ?? [])
+    .filter((v) => match(v.loteId, v.fecha))
+    .map((v) => v.id);
+  const ventaIdSet = new Set(ventasIds);
+  const abonoIds = (data.cobrosAbono ?? [])
+    .filter((ab) => ventaIdSet.has(ab.ventaId) || match(ab.loteId, ab.fecha))
+    .map((ab) => ab.id);
+  const gastoIds = (data.gastosGenerales ?? [])
+    .filter((g) => g.loteIds.length === 1 && g.loteIds[0] === loteId && g.fecha >= minF && g.fecha <= maxF)
+    .map((g) => g.id);
+
+  const idsByTable: Partial<Record<SyncTableName, string[]>> = {
+    recogidasHuevo: recogidaIds,
+    registrosAlimentoDia: alimentoIds,
+    registrosLevante: levanteIds,
+    registrosProduccion: produccionIds,
+    clasificacionesHuevo: clasifIds,
+    otrasSalidasHuevo: otrasSalidasIds,
+    salidasHuevo: salidasLegacyIds,
+    movimientosInventario: movInvIds,
+    movimientosConcentrado: movConcIds,
+    cierresRecogida: cierresRecIds,
+    alertasProductivas: alertasIds,
+    ventasHuevo: ventasIds,
+    cobrosAbono: abonoIds,
+    gastosGenerales: gastoIds,
+  };
+
+  const plan = finalizeDeletionPlan(scopeOverride, idsByTable, [
+    { table: 'recogidasHuevo', labelSingular: 'recogida', labelPlural: 'recogidas' },
+    { table: 'registrosAlimentoDia', labelSingular: 'registro de alimento', labelPlural: 'registros de alimento' },
+    { table: 'registrosProduccion', labelSingular: 'registro de aves (producción)', labelPlural: 'registros de aves (producción)' },
+    { table: 'registrosLevante', labelSingular: 'registro de aves (levante)', labelPlural: 'registros de aves (levante)' },
+    { table: 'clasificacionesHuevo', labelSingular: 'clasificación de huevo', labelPlural: 'clasificaciones de huevo' },
+    { table: 'otrasSalidasHuevo', labelSingular: 'otra salida de huevo', labelPlural: 'otras salidas de huevo' },
+    { table: 'ventasHuevo', labelSingular: 'venta', labelPlural: 'ventas' },
+    { table: 'cobrosAbono', labelSingular: 'abono', labelPlural: 'abonos' },
+    { table: 'gastosGenerales', labelSingular: 'gasto del lote', labelPlural: 'gastos del lote' },
+    { table: 'movimientosConcentrado', labelSingular: 'movimiento de concentrado', labelPlural: 'movimientos de concentrado' },
+    { table: 'movimientosInventario', labelSingular: 'movimiento de inventario', labelPlural: 'movimientos de inventario' },
+    { table: 'cierresRecogida', labelSingular: 'cierre de recogida', labelPlural: 'cierres de recogida' },
+    { table: 'alertasProductivas', labelSingular: 'alerta productiva', labelPlural: 'alertas productivas' },
+  ]);
+
+  // Ajustar texto legible unificado si hay registros de aves en levante/producción
+  const totalAvesCount = levanteIds.length + produccionIds.length;
+  const parts: string[] = [];
+  if (recogidaIds.length > 0) {
+    parts.push(`${recogidaIds.length} ${recogidaIds.length === 1 ? 'recogida' : 'recogidas'}`);
+  }
+  if (alimentoIds.length > 0) {
+    parts.push(
+      `${alimentoIds.length} ${alimentoIds.length === 1 ? 'registro de alimento' : 'registros de alimento'}`
+    );
+  }
+  if (totalAvesCount > 0) {
+    parts.push(`${totalAvesCount} ${totalAvesCount === 1 ? 'registro de aves' : 'registros de aves'}`);
+  }
+  if (clasifIds.length > 0) {
+    parts.push(`${clasifIds.length} ${clasifIds.length === 1 ? 'clasificación' : 'clasificaciones'}`);
+  }
+  if (otrasSalidasIds.length > 0) {
+    parts.push(`${otrasSalidasIds.length} ${otrasSalidasIds.length === 1 ? 'otra salida' : 'otras salidas'}`);
+  }
+  if (ventasIds.length > 0) {
+    parts.push(`${ventasIds.length} ${ventasIds.length === 1 ? 'venta' : 'ventas'}`);
+  }
+  if (abonoIds.length > 0) {
+    parts.push(`${abonoIds.length} ${abonoIds.length === 1 ? 'abono' : 'abonos'}`);
+  }
+  if (gastoIds.length > 0) {
+    parts.push(`${gastoIds.length} ${gastoIds.length === 1 ? 'gasto' : 'gastos'}`);
+  }
+  const extraCount =
+    movInvIds.length + movConcIds.length + salidasLegacyIds.length + cierresRecIds.length + alertasIds.length;
+  if (extraCount > 0) {
+    parts.push(`${extraCount} ${extraCount === 1 ? 'registro auxiliar' : 'registros auxiliares'}`);
+  }
+
+  return {
+    ...plan,
+    resumenTexto: parts.length > 0 ? parts.join(', ') : 'Sin registros para eliminar',
+  };
+}
+
+export function summarizeDeletionForLots(
+  data: DeletionDatasetInput,
+  loteIds: string[],
+  rol: RolUsuario = 'Administrador',
+  scope: DeletionScope = loteIds.length === 1 ? 'lote_completo' : 'lotes_antiguos'
+): DeletionPlan {
+  assertAdminDeletionPermission(rol);
+  const lotSet = new Set(loteIds);
+
+  const ventasIds = (data.ventasHuevo ?? [])
+    .filter((v) => v.loteId && lotSet.has(v.loteId))
+    .map((v) => v.id);
+  const ventaSet = new Set(ventasIds);
+
+  const idsByTable: Partial<Record<SyncTableName, string[]>> = {
+    lotes: (data.lotes ?? []).filter((l) => lotSet.has(l.id)).map((l) => l.id),
+    manejosSanitarios: (data.manejosSanitarios ?? []).filter((m) => lotSet.has(m.loteId)).map((m) => m.id),
+    registrosLevante: (data.registrosLevante ?? []).filter((r) => lotSet.has(r.loteId)).map((r) => r.id),
+    registrosProduccion: (data.registrosProduccion ?? []).filter((r) => lotSet.has(r.loteId)).map((r) => r.id),
+    recogidasHuevo: (data.recogidasHuevo ?? []).filter((r) => lotSet.has(r.loteId)).map((r) => r.id),
+    cierresRecogida: (data.cierresRecogida ?? []).filter((c) => lotSet.has(c.loteId)).map((c) => c.id),
+    registrosAlimentoDia: (data.registrosAlimentoDia ?? []).filter((a) => lotSet.has(a.loteId)).map((a) => a.id),
+    clasificacionesHuevo: (data.clasificacionesHuevo ?? []).filter((c) => lotSet.has(c.loteId)).map((c) => c.id),
+    otrasSalidasHuevo: (data.otrasSalidasHuevo ?? [])
+      .filter((o) => Boolean(o.loteId && lotSet.has(o.loteId)))
+      .map((o) => o.id),
+    salidasHuevo: (data.salidasHuevo ?? []).filter((s) => lotSet.has(s.loteId)).map((s) => s.id),
+    movimientosInventario: (data.movimientosInventario ?? []).filter((m) => lotSet.has(m.loteId)).map((m) => m.id),
+    costosLevante: (data.costosLevante ?? []).filter((c) => lotSet.has(c.loteId)).map((c) => c.id),
+    costosProduccion: (data.costosProduccion ?? []).filter((c) => lotSet.has(c.loteId)).map((c) => c.id),
+    ventasSemanales: (data.ventasSemanales ?? []).filter((v) => lotSet.has(v.loteId)).map((v) => v.id),
+    alertasProductivas: (data.alertasProductivas ?? []).filter((a) => lotSet.has(a.loteId)).map((a) => a.id),
+    ventasHuevo: ventasIds,
+    cobrosAbono: (data.cobrosAbono ?? [])
+      .filter((ab) => ventaSet.has(ab.ventaId) || (ab.loteId && lotSet.has(ab.loteId)))
+      .map((ab) => ab.id),
+    gastosGenerales: (data.gastosGenerales ?? [])
+      .filter((g) => g.loteIds.length > 0 && g.loteIds.every((id) => lotSet.has(id)))
+      .map((g) => g.id),
+  };
+
+  return finalizeDeletionPlan(scope, idsByTable, [
+    { table: 'lotes', labelSingular: 'lote', labelPlural: 'lotes' },
+    { table: 'recogidasHuevo', labelSingular: 'recogida', labelPlural: 'recogidas' },
+    { table: 'registrosAlimentoDia', labelSingular: 'registro de alimento', labelPlural: 'registros de alimento' },
+    { table: 'registrosProduccion', labelSingular: 'día de producción', labelPlural: 'días de producción' },
+    { table: 'registrosLevante', labelSingular: 'día de levante', labelPlural: 'días de levante' },
+    { table: 'clasificacionesHuevo', labelSingular: 'clasificación', labelPlural: 'clasificaciones' },
+    { table: 'manejosSanitarios', labelSingular: 'manejo sanitario', labelPlural: 'manejos sanitarios' },
+    { table: 'ventasHuevo', labelSingular: 'venta asociada al lote', labelPlural: 'ventas asociadas al lote' },
+    { table: 'gastosGenerales', labelSingular: 'gasto del lote', labelPlural: 'gastos del lote' },
+    { table: 'movimientosConcentrado', labelSingular: 'mov. concentrado', labelPlural: 'movs. concentrado' },
+    { table: 'movimientosInventario', labelSingular: 'mov. inventario', labelPlural: 'movs. inventario' },
+    { table: 'alertasProductivas', labelSingular: 'alerta productiva', labelPlural: 'alertas productivas' },
+  ]);
+}
+
+export function summarizeDeletionExampleData(
+  data: DeletionDatasetInput,
+  rol: RolUsuario = 'Administrador'
+): DeletionPlan {
+  assertAdminDeletionPermission(rol);
+  const pick = <T extends SyncMeta>(arr?: T[]): string[] =>
+    (arr ?? []).filter((r) => Boolean(r.esEjemplo)).map((r) => r.id);
+
+  const idsByTable: Partial<Record<SyncTableName, string[]>> = {
+    lotes: pick(data.lotes),
+    manejosSanitarios: pick(data.manejosSanitarios),
+    registrosLevante: pick(data.registrosLevante),
+    registrosProduccion: pick(data.registrosProduccion),
+    clasificacionesHuevo: pick(data.clasificacionesHuevo),
+    salidasHuevo: pick(data.salidasHuevo),
+    movimientosInventario: pick(data.movimientosInventario),
+    costosLevante: pick(data.costosLevante),
+    costosProduccion: pick(data.costosProduccion),
+    ventasSemanales: pick(data.ventasSemanales),
+    clientesHuevo: pick(data.clientesHuevo),
+    ventasHuevo: pick(data.ventasHuevo),
+    cobrosAbono: pick(data.cobrosAbono),
+    otrasSalidasHuevo: pick(data.otrasSalidasHuevo),
+    ajustesBodega: pick(data.ajustesBodega),
+    cierresDia: pick(data.cierresDia),
+    pedidosHuevo: pick(data.pedidosHuevo),
+    movimientosConcentrado: pick(data.movimientosConcentrado),
+    gastosGenerales: pick(data.gastosGenerales),
+    gastosRecurrentes: pick(data.gastosRecurrentes),
+    recogidasHuevo: pick(data.recogidasHuevo),
+    cierresRecogida: pick(data.cierresRecogida),
+    registrosAlimentoDia: pick(data.registrosAlimentoDia),
+    alertasProductivas: pick(data.alertasProductivas),
+  };
+
+  return finalizeDeletionPlan('datos_ejemplo', idsByTable, [
+    { table: 'lotes', labelSingular: 'lote de ejemplo', labelPlural: 'lotes de ejemplo' },
+    { table: 'recogidasHuevo', labelSingular: 'recogida', labelPlural: 'recogidas' },
+    { table: 'registrosProduccion', labelSingular: 'día de producción', labelPlural: 'días de producción' },
+    { table: 'registrosLevante', labelSingular: 'día de levante', labelPlural: 'días de levante' },
+    { table: 'ventasHuevo', labelSingular: 'venta', labelPlural: 'ventas' },
+    { table: 'gastosGenerales', labelSingular: 'gasto', labelPlural: 'gastos' },
+    { table: 'clientesHuevo', labelSingular: 'cliente', labelPlural: 'clientes' },
+    { table: 'movimientosConcentrado', labelSingular: 'mov. concentrado', labelPlural: 'movs. concentrado' },
+  ]);
+}
+
+export function summarizeFactoryReset(
+  data: DeletionDatasetInput,
+  options: FactoryResetOptions,
+  rol: RolUsuario = 'Administrador'
+): DeletionPlan {
+  assertAdminDeletionPermission(rol);
+  const allIds = <T extends SyncMeta>(arr?: T[]): string[] => (arr ?? []).map((x) => x.id);
+
+  const idsByTable: Partial<Record<SyncTableName, string[]>> = {};
+
+  if (options.lotesYDiarios) {
+    idsByTable.lotes = allIds(data.lotes);
+    idsByTable.manejosSanitarios = allIds(data.manejosSanitarios);
+    idsByTable.registrosLevante = allIds(data.registrosLevante);
+    idsByTable.registrosProduccion = allIds(data.registrosProduccion);
+    idsByTable.recogidasHuevo = allIds(data.recogidasHuevo);
+    idsByTable.cierresRecogida = allIds(data.cierresRecogida);
+    idsByTable.registrosAlimentoDia = allIds(data.registrosAlimentoDia);
+    idsByTable.costosLevante = allIds(data.costosLevante);
+    idsByTable.costosProduccion = allIds(data.costosProduccion);
+    idsByTable.ventasSemanales = allIds(data.ventasSemanales);
+    idsByTable.alertasProductivas = allIds(data.alertasProductivas);
+  }
+
+  if (options.ventasYFacturas) {
+    idsByTable.ventasHuevo = allIds(data.ventasHuevo);
+    idsByTable.cobrosAbono = allIds(data.cobrosAbono);
+    idsByTable.pedidosHuevo = allIds(data.pedidosHuevo);
+  }
+
+  if (options.gastos) {
+    idsByTable.gastosGenerales = allIds(data.gastosGenerales);
+    idsByTable.gastosRecurrentes = allIds(data.gastosRecurrentes);
+  }
+
+  if (options.bodegas) {
+    idsByTable.clasificacionesHuevo = allIds(data.clasificacionesHuevo);
+    idsByTable.otrasSalidasHuevo = allIds(data.otrasSalidasHuevo);
+    idsByTable.salidasHuevo = allIds(data.salidasHuevo);
+    idsByTable.ajustesBodega = allIds(data.ajustesBodega);
+    idsByTable.cierresDia = allIds(data.cierresDia);
+    idsByTable.movimientosInventario = allIds(data.movimientosInventario);
+    idsByTable.movimientosConcentrado = allIds(data.movimientosConcentrado);
+  }
+
+  if (options.clientes) {
+    idsByTable.clientesHuevo = allIds(data.clientesHuevo);
+  }
+
+  return finalizeDeletionPlan(
+    'reinicio_cero',
+    idsByTable,
+    [
+      { table: 'lotes', labelSingular: 'lote', labelPlural: 'lotes' },
+      { table: 'recogidasHuevo', labelSingular: 'recogida', labelPlural: 'recogidas' },
+      { table: 'registrosAlimentoDia', labelSingular: 'registro de alimento', labelPlural: 'registros de alimento' },
+      { table: 'registrosProduccion', labelSingular: 'día de producción', labelPlural: 'días de producción' },
+      { table: 'registrosLevante', labelSingular: 'día de levante', labelPlural: 'días de levante' },
+      { table: 'ventasHuevo', labelSingular: 'factura / venta', labelPlural: 'facturas / ventas' },
+      { table: 'cobrosAbono', labelSingular: 'abono', labelPlural: 'abonos' },
+      { table: 'pedidosHuevo', labelSingular: 'pedido', labelPlural: 'pedidos' },
+      { table: 'gastosGenerales', labelSingular: 'gasto', labelPlural: 'gastos' },
+      { table: 'clasificacionesHuevo', labelSingular: 'clasificación', labelPlural: 'clasificaciones' },
+      { table: 'cierresDia', labelSingular: 'cierre de bodega', labelPlural: 'cierres de bodega' },
+      { table: 'movimientosConcentrado', labelSingular: 'movimiento de concentrado', labelPlural: 'movimientos de concentrado' },
+      { table: 'clientesHuevo', labelSingular: 'cliente', labelPlural: 'clientes' },
+    ],
+    Boolean(options.ventasYFacturas && options.reiniciarConsecutivos)
+  );
+}
+
+export function applyIdsDeletionToArray<T extends { id: string }>(
+  items: T[],
+  idsToDelete: string[] | undefined
+): T[] {
+  if (!idsToDelete || idsToDelete.length === 0) return items;
+  const delSet = new Set(idsToDelete);
+  return items.filter((item) => !delSet.has(item.id));
+}
+
+export function checkCleanupVersionSync(params: {
+  localVersion?: number | null;
+  remoteVersion?: number | null;
+  isLocalCleanupInFlight?: boolean;
+}): CleanupVersionCheckResult {
+  const localV = typeof params.localVersion === 'number' && params.localVersion > 0 ? params.localVersion : 1;
+  const remoteV = typeof params.remoteVersion === 'number' && params.remoteVersion > 0 ? params.remoteVersion : 1;
+
+  if (remoteV > localV && !params.isLocalCleanupInFlight) {
+    return {
+      shouldPurgeLocal: true,
+      clearOutbox: true,
+      nextVersion: remoteV,
+      noticeMsg: 'Se limpiaron datos en esta granja; se actualizó tu teléfono',
+    };
+  }
+  return {
+    shouldPurgeLocal: false,
+    clearOutbox: false,
+    nextVersion: Math.max(localV, remoteV),
+    noticeMsg: null,
+  };
+}
+
 
 
 

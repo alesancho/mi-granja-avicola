@@ -23,13 +23,9 @@ import {
   validateNuevoAbono,
   VentaHuevoCalculada,
 } from '../../utils/calculations';
-import {
-  formatCOP,
-  formatDateCO,
-  formatInteger,
-  todayISO,
-} from '../../utils/formatters';
+import { formatCOP, formatDateCO, formatInteger, todayISO } from '../../utils/formatters';
 import { generateUUID, nextHlc } from '../../utils/hlc';
+import { ConfirmModal } from '../ui/ConfirmModal';
 
 interface DetalleFacturaModalProps {
   ventaCalc: VentaHuevoCalculada | null;
@@ -80,6 +76,7 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
   const [showReabrirBox, setShowReabrirBox] = useState(false);
   const [motivoReapertura, setMotivoReapertura] = useState('');
   const [reabrirError, setReabrirError] = useState<string | null>(null);
+  const [deleteAbonoTarget, setDeleteAbonoTarget] = useState<CobroAbono | null>(null);
 
   if (!ventaCalc) return null;
   const v = ventaCalc.raw;
@@ -416,12 +413,12 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
                             <Share2 className="h-3.5 w-3.5" strokeWidth={2.25} />
                             Recibo PNG
                           </button>
-                          {!ventaCalc.bloqueadaEdicion && !ventaCalc.anulada && (
+                          {isAdmin && !ventaCalc.bloqueadaEdicion && !ventaCalc.anulada && (
                             <button
                               type="button"
-                              onClick={() => onDeleteAbono(ab.id)}
+                              onClick={() => setDeleteAbonoTarget(ab)}
                               className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358] dark:hover:bg-[#4A221F]"
-                              aria-label="Anular o borrar abono"
+                              aria-label="Eliminar abono"
                             >
                               <Trash2 className="h-4 w-4" strokeWidth={2.25} />
                             </button>
@@ -646,6 +643,27 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
           </button>
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteAbonoTarget)}
+        title="Eliminar abono"
+        description={
+          deleteAbonoTarget
+            ? `¿Eliminar el abono ${deleteAbonoTarget.numeroRecibo || ''} por ${formatCOP(
+                deleteAbonoTarget.montoCOP
+              )}? El saldo pendiente de la factura y la cartera del cliente volverán a aumentar. Tendrás 10 segundos para deshacer.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar abono"
+        tone="danger"
+        onConfirm={async () => {
+          if (deleteAbonoTarget) {
+            await onDeleteAbono(deleteAbonoTarget.id);
+          }
+          setDeleteAbonoTarget(null);
+        }}
+        onCancel={() => setDeleteAbonoTarget(null)}
+      />
     </div>
   );
 };

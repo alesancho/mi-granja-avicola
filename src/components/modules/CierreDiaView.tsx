@@ -9,6 +9,7 @@ import {
   Lock,
   MessageCircle,
   Share2,
+  Trash2,
 } from 'lucide-react';
 import { FARM_UI } from '../../theme/farmTheme';
 import {
@@ -49,6 +50,7 @@ import {
   todayISO,
 } from '../../utils/formatters';
 import { generateUUID, nextHlc } from '../../utils/hlc';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { QualityEggChip } from '../ui/FarmIllustrations';
 import { HelpButton } from '../ui/TutorialModal';
 
@@ -77,6 +79,7 @@ interface CierreDiaViewProps {
   diasAlertaVejezHuevo: number;
   metodoProyeccionManana: MetodoProyeccionManana;
   onSaveCierre: (cierre: CierreDiaBodega) => Promise<void>;
+  onDeleteCierre?: (cierreId: string) => Promise<void>;
   onOpenUserSwitch?: () => void;
   onGoToRegister: () => void;
   onGoToBodega: () => void;
@@ -107,12 +110,14 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
   diasAlertaVejezHuevo,
   metodoProyeccionManana,
   onSaveCierre,
+  onDeleteCierre,
   onGoToRegister,
   onGoToBodega,
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
   const hoy = todayISO();
   const [fecha, setFecha] = useState(hoy);
+  const [confirmDeleteCierre, setConfirmDeleteCierre] = useState(false);
   const [notas, setNotas] = useState('');
   const [copiedMsg, setCopiedMsg] = useState(false);
 
@@ -624,6 +629,16 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
                 ? 'Actualizar cierre confirmado'
                 : 'Confirmar cierre del día'}
             </button>
+            {isAdmin && cierreEstado.cierreGuardado && onDeleteCierre && (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteCierre(true)}
+                className="inline-flex min-h-[46px] items-center gap-1.5 rounded-full border border-[#C8372D]/50 px-4 text-xs font-bold text-[#C8372D] hover:bg-[#FCE8E6] dark:border-[#E66358]/50 dark:text-[#FF8A80] dark:hover:bg-[#4A221F]"
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                Eliminar cierre
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -680,6 +695,23 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
           </pre>
         </div>
       )}
+
+      <ConfirmModal
+        open={confirmDeleteCierre && Boolean(cierreEstado.cierreGuardado)}
+        title="Eliminar cierre del día"
+        description={`¿Eliminar el cierre guardado del ${formatDateCO(
+          fecha
+        )}? El día quedará nuevamente abierto para editar o cerrar. Tendrás 10 segundos para deshacer.`}
+        confirmLabel="Sí, eliminar cierre"
+        tone="danger"
+        onConfirm={async () => {
+          if (cierreEstado.cierreGuardado && onDeleteCierre) {
+            await onDeleteCierre(cierreEstado.cierreGuardado.id);
+          }
+          setConfirmDeleteCierre(false);
+        }}
+        onCancel={() => setConfirmDeleteCierre(false)}
+      />
     </div>
   );
 };

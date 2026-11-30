@@ -78,6 +78,7 @@ export function createExampleDataset(granjaId: string, dispositivoId: string): F
       actualizadoEn: hlc,
       eliminadoEn: null,
       autor,
+      esEjemplo: true,
     };
   };
 

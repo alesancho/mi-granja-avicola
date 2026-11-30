@@ -105,6 +105,7 @@ interface MoneyViewProps {
   onOpenOtraSalida: () => void;
   onDownloadExcel: () => void;
   onCompletarValorVenta?: (venta: VentaHuevo) => void;
+  onDeleteOtraSalida?: (id: string) => void;
   onOpenUserSwitch?: () => void;
 }
 
@@ -164,6 +165,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   onOpenOtraSalida,
   onDownloadExcel,
   onCompletarValorVenta,
+  onDeleteOtraSalida,
 }) => {
   const [tab, setTab] = useState<
     'ventas' | 'cobros' | 'precios' | 'gastos' | 'costos_prod' | 'costos_lev' | 'parametros'
@@ -496,6 +498,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           onOpenFactura={onOpenFactura}
           onShareFacturaPng={onShareFacturaPng}
           onCompletarValorVenta={onCompletarValorVenta}
+          onDeleteOtraSalida={onDeleteOtraSalida}
         />
       )}
 

@@ -600,7 +600,7 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
                       <th className="px-3 py-3 text-right font-bold">g/ave/d</th>
                       <th className="px-3 py-3 text-right font-bold">Agua L</th>
                       <th className="px-3 py-3 text-right font-bold">Sin clasif.</th>
-                      <th className="px-3 py-3 text-right font-bold">Borrar</th>
+                      {isAdmin && <th className="px-3 py-3 text-right font-bold">Borrar</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
@@ -653,31 +653,33 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
                               ? formatInteger(clas.sinClasificar)
                               : '-'}
                           </td>
-                          <td className="px-3 py-3 text-right">
-                            {d.raw.id.startsWith('virt-') ? (
-                              <span
-                                className={`text-[10px] font-semibold ${FARM_UI.mutedText}`}
-                                title="Edita o borra las recogidas y alimento desde Registrar"
-                              >
-                                En Registrar
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setDeleteConfirm({
-                                    type: item.kind === 'prod' ? 'produccion' : 'levante',
-                                    id: d.raw.id,
-                                    label: formatDateCO(d.raw.fecha),
-                                  })
-                                }
-                                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358] dark:hover:bg-[#4A221F]"
-                                aria-label="Eliminar día"
-                              >
-                                <Trash2 className="h-4 w-4" strokeWidth={2.25} />
-                              </button>
-                            )}
-                          </td>
+                          {isAdmin && (
+                            <td className="px-3 py-3 text-right">
+                              {d.raw.id.startsWith('virt-') ? (
+                                <span
+                                  className={`text-[10px] font-semibold ${FARM_UI.mutedText}`}
+                                  title="Edita o borra las recogidas y alimento desde Registrar"
+                                >
+                                  En Registrar
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteConfirm({
+                                      type: item.kind === 'prod' ? 'produccion' : 'levante',
+                                      id: d.raw.id,
+                                      label: formatDateCO(d.raw.fecha),
+                                    })
+                                  }
+                                  className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358] dark:hover:bg-[#4A221F]"
+                                  aria-label="Eliminar día"
+                                >
+                                  <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                                </button>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       );
                     })}

@@ -170,7 +170,7 @@ export async function decryptSyncFile(
   }
   const magic = new TextDecoder().decode(bytes.slice(0, 4));
   if (magic !== 'GRNJ') {
-    throw new Error('Este archivo no es un paquete válido de Granja Contable (.granja).');
+    throw new Error('Este archivo no es un paquete válido de Ecohuevos (.granja).');
   }
 
   const salt = bytes.slice(4, 20);

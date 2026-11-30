@@ -34,7 +34,6 @@ interface LotsViewProps {
   onSelectLote: (loteId: string) => void;
   onSaveLote: (lote: Lote, isNew: boolean) => void;
   onDeleteLote: (loteId: string) => void;
-  onLoadExample: () => void;
 }
 
 type LoteFormState = Omit<
@@ -75,7 +74,6 @@ export const LotsView: React.FC<LotsViewProps> = ({
   onSelectLote,
   onSaveLote,
   onDeleteLote,
-  onLoadExample,
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -173,23 +171,14 @@ export const LotsView: React.FC<LotsViewProps> = ({
             body="Cada lote tiene su fecha de nacimiento (día 1 de vida), número de pollitas recibidas y presentación del alimento (bulto de 40 kg, 50 kg o kilos). La app calcula automáticamente cuándo inicia la semana 19."
           />
           {isAdmin && (
-            <>
-              <button
-                type="button"
-                onClick={onLoadExample}
-                className={FARM_UI.btnSecondary}
-              >
-                Cargar ejemplo
-              </button>
-              <button
-                type="button"
-                onClick={startCreate}
-                className={FARM_UI.btnPrimary}
-              >
-                <Plus className="h-4 w-4" strokeWidth={2.25} />
-                Nuevo lote
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={startCreate}
+              className={FARM_UI.btnPrimary}
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.25} />
+              Nuevo lote
+            </button>
           )}
         </div>
       </div>
@@ -470,27 +459,22 @@ export const LotsView: React.FC<LotsViewProps> = ({
             No hay lotes registrados
           </h2>
           <p className={`mx-auto mt-2 max-w-md text-sm ${FARM_UI.mutedText}`}>
-            Crea tu primer lote de ponedoras o carga el ejemplo de Granja Eco Huevos (Lote 3, Isa
-            Brown) para probar todos los cálculos.
+            {isAdmin
+              ? 'Crea tu primer lote real de ponedoras para comenzar a registrar recogidas, alimento y ventas.'
+              : 'Pide al Administrador de la granja que cree el primer lote para comenzar a registrar.'}
           </p>
-          <div className="mt-5 flex flex-wrap justify-center gap-3">
-            <button
-              type="button"
-              onClick={onLoadExample}
-              className={FARM_UI.btnSecondary}
-            >
-              Cargar datos de ejemplo
-            </button>
-            {isAdmin && (
+          {isAdmin && (
+            <div className="mt-5 flex flex-wrap justify-center gap-3">
               <button
                 type="button"
                 onClick={startCreate}
                 className={FARM_UI.btnPrimary}
               >
+                <Plus className="h-4 w-4" strokeWidth={2.25} />
                 Crear primer lote
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-4">

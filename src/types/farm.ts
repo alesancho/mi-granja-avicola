@@ -1,4 +1,4 @@
-// Modelos de datos de Granja Contable (10 módulos + sincronización P2P sin servidor)
+// Modelos de datos de Ecohuevos (módulos productivos, contables y sincronización en la nube)
 
 export const LINEAS_GENETICAS = [
   'Babcock Brown',
@@ -8,6 +8,7 @@ export const LINEAS_GENETICAS = [
   'H&N Brown',
   'Hy Line Brown',
   'Hy Line W-36',
+  'Hy Line W-80',
   'Isa Brown',
   'Lohmann Brown',
   'Lohmann LSL',
@@ -22,15 +23,16 @@ export type ClimaLabel = 'Cálido' | 'Templado' | 'Frío';
 export type PresentacionAlimento = 'bulto_40' | 'bulto_50' | 'kilos';
 export type ConsumoModo = 'bultos' | 'kg';
 
-// Metadatos obligatorios de sincronización y borrado lógico en cada registro
+// Metadatos obligatorios de sincronización y borrado lógico/controlado en cada registro
 export interface SyncMeta {
   id: string; // UUID v4
   granjaId: string; // Código de granja (8 caracteres)
   dispositivoId: string; // ID del teléfono que creó/modificó el registro
   creadoEn: string; // Marca de tiempo ISO
   actualizadoEn: string; // Reloj Lógico Híbrido (HLC): epochMs13-counter4-dispositivoId
-  eliminadoEn: string | null; // Borrado lógico (nunca borrado físico)
+  eliminadoEn: string | null; // Borrado lógico
   autor: string; // Nombre y rol de quien creó o editó
+  esEjemplo?: boolean; // Marcador para datos de demostración
 }
 
 export type RolUsuario = 'Administrador' | 'Operario';
@@ -771,7 +773,8 @@ export type SyncTableName =
   | 'recogidasHuevo'
   | 'cierresRecogida'
   | 'registrosAlimentoDia'
-  | 'alertasProductivas';
+  | 'alertasProductivas'
+  | 'resumenesSemana';
 
 export interface RecogidaHuevo extends SyncMeta {
   loteId: string;
@@ -944,6 +947,7 @@ export interface FacturacionConfig {
   piePagina: string; // Por defecto "Comprobante interno de venta. No es factura electrónica."
   nitCedula: string; // Opcional
   telefonoGranja: string; // Opcional
+  direccionEmpresa?: string; // Opcional
   mensajeAgradecimiento: string;
   adminDispositivoId: string; // Teléfono que usa la serie principal sin letra
   seriesPorDispositivo: Record<string, string>; // dispositivoId -> 'A', 'B', etc.
@@ -956,6 +960,7 @@ export const DEFAULT_FACTURACION_CONFIG: FacturacionConfig = {
   piePagina: 'Comprobante interno de venta. No es factura electrónica.',
   nitCedula: '',
   telefonoGranja: '',
+  direccionEmpresa: '',
   mensajeAgradecimiento: '¡Gracias por su compra y confianza!',
   adminDispositivoId: '',
   seriesPorDispositivo: {},
@@ -996,6 +1001,8 @@ export interface AppSettings {
   cachedAuthRole?: RolUsuario | null;
   cachedAuthName?: string | null;
   cloudHistoryLoaded?: boolean;
+  cleanupVersion?: number;
+  lastCleanupAt?: string | null;
 }
 
 export interface FarmMember extends SyncMeta {
@@ -1055,6 +1062,7 @@ export interface CloudUsageStats {
   dateISO: string;
   readsToday: number;
   writesToday: number;
+  deletesToday?: number;
   quotaExceededFlag: boolean;
   lastUpdatedAt: string;
 }
@@ -1085,4 +1093,89 @@ export interface CloudMigrationState {
   lastError: string | null;
   parity: CloudMigrationParity | null;
 }
+
+export type DeletionScope =
+  | 'registro_unico'
+  | 'dia_lote'
+  | 'rango_lote'
+  | 'lote_completo'
+  | 'datos_ejemplo'
+  | 'lotes_antiguos'
+  | 'reinicio_cero';
+
+export interface BitacoraBorrado {
+  id: string;
+  granjaId: string;
+  creadoEn: string; // ISO
+  autor: string;
+  autorEmail: string;
+  scope: DeletionScope;
+  resumen: string;
+  cantidadRegistros: number;
+}
+
+export interface LotReviewSummary {
+  loteId: string;
+  numeroLote: string;
+  numeroGalpon: string;
+  razonSocial: string;
+  fechaNacimiento: string;
+  pollitasRecibidas: number;
+  avesVivasAprox: number;
+  esEjemplo: boolean;
+  recogidasCount: number;
+  alimentoCount: number;
+  avesCount: number;
+  ventasCount: number;
+  gastosCount: number;
+  movimientosBodegaCount: number;
+  totalRegistrosRelacionados: number;
+}
+
+export interface FactoryResetOptions {
+  lotesYDiarios: boolean;
+  ventasYFacturas: boolean;
+  gastos: boolean;
+  bodegas: boolean;
+  clientes: boolean;
+  reiniciarConsecutivos: boolean;
+}
+
+export interface DeletionPlan {
+  scope: DeletionScope;
+  resumenTexto: string;
+  impactoFinanciero: string;
+  detalleConteos: { label: string; count: number }[];
+  countsByTable: Record<string, number>;
+  totalRegistros: number;
+  idsByTable: Partial<Record<SyncTableName, string[]>>;
+  incluyeFacturasMasivas: boolean;
+  facturasAfectadasCount: number;
+  resetConsecutivos?: boolean;
+}
+
+export interface CloudDeletionCheckpoint {
+  id: string;
+  granjaId: string;
+  scope: DeletionScope;
+  resumen: string;
+  resumenConteo: Record<string, number>;
+  startedAt: string;
+  updatedAt: string;
+  totalDocs: number;
+  deletedDocs: number;
+  remainingPaths: string[];
+  resetConsecutivos: boolean;
+  pausedForDailyQuota: boolean;
+  pausedUntilDate?: string | null;
+  pausedReason?: string | null;
+}
+
+export interface CleanupVersionCheckResult {
+  shouldPurgeLocal: boolean;
+  clearOutbox: boolean;
+  nextVersion: number;
+  noticeMsg: string | null;
+}
+
 

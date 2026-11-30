@@ -70,6 +70,7 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
   onShareEstadoCuenta,
   onReabrirFactura,
 }) => {
+  const isAdmin = activeUser.rol === 'Administrador';
   const [soloPendientes, setSoloPendientes] = useState(true);
   const [expandedClientId, setExpandedClientId] = useState<string | null>(null);
   const [abonoTarget, setAbonoTarget] = useState<VentaHuevoCalculada | null>(null);
@@ -642,7 +643,7 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
                                           <Share2 className="h-3 w-3" strokeWidth={2.25} />
                                           Recibo PNG
                                         </button>
-                                        {!vp.bloqueadaEdicion && (
+                                        {isAdmin && !vp.bloqueadaEdicion && (
                                           <button
                                             type="button"
                                             onClick={() => setDeleteAbonoId(ab.id)}

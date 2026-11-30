@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { FileText, Pencil, Share2 } from 'lucide-react';
+import { FileText, Pencil, Share2, Trash2 } from 'lucide-react';
 import { FARM_CHART_COLORS, FARM_UI } from '../../theme/farmTheme';
 import {
   ClienteHuevo,
@@ -36,6 +36,7 @@ import {
   isPendienteNumero,
 } from '../../utils/calculations';
 import { formatCOP, formatDateCO, formatInteger, formatPercent, todayISO } from '../../utils/formatters';
+import { ConfirmModal } from '../ui/ConfirmModal';
 import { HenNestIllustration, QualityEggChip } from '../ui/FarmIllustrations';
 import { HelpButton } from '../ui/TutorialModal';
 
@@ -58,6 +59,7 @@ interface VentasResumenViewProps {
   onOpenFactura: (ventaId: string) => void;
   onShareFacturaPng: (vc: VentaHuevoCalculada) => void;
   onCompletarValorVenta?: (venta: VentaHuevo) => void;
+  onDeleteOtraSalida?: (id: string) => void;
 }
 
 type FiltroPeriodo = 'dia' | 'semana' | 'mes' | 'todo';
@@ -81,6 +83,7 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
   onOpenFactura,
   onShareFacturaPng,
   onCompletarValorVenta,
+  onDeleteOtraSalida,
 }) => {
   const hoy = todayISO();
   const [periodo, setPeriodo] = useState<FiltroPeriodo>('todo');
@@ -88,6 +91,7 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
   const [soloPendienteValor, setSoloPendienteValor] = useState(false);
   const [fechaDia, setFechaDia] = useState(hoy);
   const [mesFiltro, setMesFiltro] = useState(hoy.slice(0, 7));
+  const [deleteOtraTarget, setDeleteOtraTarget] = useState<OtraSalidaHuevo | null>(null);
 
   const ventasEstadoAll = useMemo(
     () =>
@@ -906,21 +910,56 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                   <QualityEggChip calidad={o.calidad} compact />
                   <strong>{formatInteger(o.cantidadHuevos)} huevos</strong>
                 </span>
-                <span className="text-[#6B4A2E] dark:text-[#DFC5A6]">
-                  {o.motivo === 'consumo_propio'
-                    ? 'Consumo propio'
-                    : o.motivo === 'regalo'
-                    ? 'Regalo'
-                    : o.motivo === 'dano'
-                    ? 'Daño'
-                    : 'Otro'}
-                  {o.notas ? ` · ${o.notas}` : ''}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    {o.motivo === 'consumo_propio'
+                      ? 'Consumo propio'
+                      : o.motivo === 'regalo'
+                      ? 'Regalo'
+                      : o.motivo === 'dano'
+                      ? 'Daño'
+                      : 'Otro'}
+                    {o.notas ? ` · ${o.notas}` : ''}
+                  </span>
+                  {isAdmin && onDeleteOtraSalida && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteOtraTarget(o)}
+                      className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FDECEA] dark:text-[#E66358] dark:hover:bg-[#49201C]"
+                      aria-label="Eliminar salida"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteOtraTarget)}
+        title="Eliminar otra salida de huevo"
+        description={
+          deleteOtraTarget
+            ? `¿Eliminar la salida de ${formatInteger(
+                deleteOtraTarget.cantidadHuevos
+              )} huevos (${getCalidadLabel(deleteOtraTarget.calidad)}) del ${formatDateCO(
+                deleteOtraTarget.fecha
+              )}? Esos huevos regresarán al saldo de bodega. Tendrás 10 segundos para deshacer.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar salida"
+        tone="danger"
+        onConfirm={() => {
+          if (deleteOtraTarget && onDeleteOtraSalida) {
+            onDeleteOtraSalida(deleteOtraTarget.id);
+          }
+          setDeleteOtraTarget(null);
+        }}
+        onCancel={() => setDeleteOtraTarget(null)}
+      />
     </div>
   );
 };

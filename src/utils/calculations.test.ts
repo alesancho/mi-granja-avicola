@@ -32,7 +32,10 @@ import {
   VentaHuevo,
 } from '../types/farm';
 import {
+  applyIdsDeletionToArray,
+  assertAdminDeletionPermission,
   buildCierreWhatsAppText,
+  buildLotReviewSummaries,
   buildMigratedConcentradoData,
   buildPreciosPorUnidades,
   buildResumenSemanaDocsForLote,
@@ -40,6 +43,7 @@ import {
   calcularTotalesVenta,
   canUpdateNumeroInicialFacturacion,
   canUserEditDeleteRecogida,
+  checkCleanupVersionSync,
   chunkIntoBatches,
   coalesceOutboxMutations,
   computeAmortizacionAvesSemana,
@@ -83,6 +87,11 @@ import {
   PENDIENTE_NUMERO_LABEL,
   planMigrationBatches,
   resolveDeviceSeriesLetter,
+  summarizeDeletionExampleData,
+  summarizeDeletionForDay,
+  summarizeDeletionForLots,
+  summarizeDeletionForRange,
+  summarizeFactoryReset,
   validateFarmMemberChange,
   validateNuevoAbono,
   validateRecogidaVsAvesVivas,
@@ -125,7 +134,7 @@ const loteTest: Lote = {
   pesosHuevoConfig: { ...DEFAULT_EGG_WEIGHTS },
 };
 
-describe('Motor de cálculos de Granja Contable', () => {
+describe('Motor de cálculos de Ecohuevos', () => {
   it('calcula saldo de aves y g/ave/día correctamente en levante', () => {
     const levante: RegistroDiarioLevante[] = [
       {
@@ -3101,6 +3110,334 @@ describe('Utilidades de sincronización en la nube (Firebase Spark)', () => {
       currentUserEmail: 'admin1@gmail.com',
     });
     expect(opChange.ok).toBe(true);
+  });
+
+  it('exige rol Administrador para herramientas de borrado y limpieza', () => {
+    expect(() => assertAdminDeletionPermission('Administrador')).not.toThrow();
+    expect(() => assertAdminDeletionPermission('Operario')).toThrow();
+    expect(() =>
+      summarizeDeletionForDay({ lotes: [loteTest] }, loteTest.id, '2025-09-10', 'Operario')
+    ).toThrow();
+    expect(() =>
+      summarizeFactoryReset(
+        { lotes: [loteTest] },
+        {
+          lotesYDiarios: true,
+          ventasYFacturas: false,
+          gastos: false,
+          bodegas: false,
+          clientes: false,
+          reiniciarConsecutivos: false,
+        },
+        'Operario'
+      )
+    ).toThrow();
+  });
+
+  it('resume lotes antiguos o de ejemplo y planifica borrados por día, rango, lote completo y reinicio desde cero', () => {
+    const loteEjemplo: Lote = {
+      ...loteTest,
+      id: 'lote-ex',
+      numeroLote: 'Lote Ejemplo',
+      esEjemplo: true,
+    };
+    const recogida1: RecogidaHuevo = {
+      ...baseMeta('rec-d1'),
+      loteId: loteTest.id,
+      fecha: '2025-09-10',
+      hora: '09:00',
+      cantidad: 500,
+    };
+    const recogida2: RecogidaHuevo = {
+      ...baseMeta('rec-d2'),
+      loteId: loteTest.id,
+      fecha: '2025-09-12',
+      hora: '10:00',
+      cantidad: 600,
+    };
+    const alim1: RegistroAlimentoDia = {
+      ...baseMeta('lote-1_2025-09-10'),
+      loteId: loteTest.id,
+      fecha: '2025-09-10',
+      hora: '07:00',
+      etapa: 'produccion',
+      productoConcentradoId: 'prod-1',
+      consumoModo: 'bultos',
+      consumoCantidad: 2,
+      litrosAgua: 120,
+      observaciones: '',
+    };
+    const prod1: RegistroDiarioProduccion = {
+      ...baseMeta('prod-d1'),
+      loteId: loteTest.id,
+      fecha: '2025-09-10',
+      mortalidad: 2,
+      seleccion: 0,
+      avesVendidasTrasladadas: 0,
+      litrosAgua: 120,
+      documentoEntradaAlimento: '',
+      valorPorBulto: 0,
+      bultosEntran: 0,
+      consumoModo: 'bultos',
+      consumoCantidad: 2,
+      bultosTrasladados: 0,
+      huevosProducidos: 500,
+      descarteCantidad: 0,
+      descartePrecioPromedio: 0,
+      descarteComprador: '',
+      observaciones: '',
+    };
+    const gastoEx: GastoGeneral = {
+      ...baseMeta('g-ex'),
+      esEjemplo: true,
+      fecha: '2025-09-10',
+      categoriaId: 'agua',
+      descripcion: 'Demo',
+      valorCOP: 50000,
+      proveedor: 'Demo',
+      formaPago: 'efectivo',
+      loteIds: ['lote-ex'],
+      revisadoPorAdmin: true,
+    };
+    const clienteReal: ClienteHuevo = {
+      ...baseMeta('cli-real'),
+      nombre: 'Tienda Real',
+      telefono: '3000000000',
+      notas: '',
+    };
+
+    const review = buildLotReviewSummaries({
+      lotes: [loteTest, loteEjemplo],
+      recogidasHuevo: [recogida1, recogida2],
+      registrosAlimentoDia: [alim1],
+      registrosProduccion: [prod1],
+      gastosGenerales: [gastoEx],
+    });
+    expect(review).toHaveLength(2);
+    const revReal = review.find((r) => r.loteId === loteTest.id)!;
+    const revEx = review.find((r) => r.loteId === 'lote-ex')!;
+    expect(revReal.recogidasCount).toBe(2);
+    expect(revReal.alimentoCount).toBe(1);
+    expect(revReal.avesCount).toBe(1);
+    expect(revEx.esEjemplo).toBe(true);
+    expect(revEx.gastosCount).toBe(1);
+
+    // Borrar un día específico (2025-09-10)
+    const dayPlan = summarizeDeletionForDay(
+      {
+        lotes: [loteTest],
+        recogidasHuevo: [recogida1, recogida2],
+        registrosAlimentoDia: [alim1],
+        registrosProduccion: [prod1],
+      },
+      loteTest.id,
+      '2025-09-10',
+      'Administrador'
+    );
+    expect(dayPlan.idsByTable.recogidasHuevo).toEqual(['rec-d1']);
+    expect(dayPlan.idsByTable.registrosAlimentoDia).toEqual(['lote-1_2025-09-10']);
+    expect(dayPlan.idsByTable.registrosProduccion).toEqual(['prod-d1']);
+
+    // Borrar rango 2025-09-10 .. 2025-09-12
+    const rangePlan = summarizeDeletionForRange(
+      {
+        lotes: [loteTest],
+        recogidasHuevo: [recogida1, recogida2],
+      },
+      loteTest.id,
+      '2025-09-10',
+      '2025-09-12',
+      'Administrador'
+    );
+    expect(rangePlan.idsByTable.recogidasHuevo).toEqual(['rec-d1', 'rec-d2']);
+
+    // Borrar lote de ejemplo completo + solo datos de ejemplo
+    const exPlan = summarizeDeletionExampleData(
+      {
+        lotes: [loteTest, loteEjemplo],
+        gastosGenerales: [gastoEx],
+        clientesHuevo: [clienteReal],
+      },
+      'Administrador'
+    );
+    expect(exPlan.idsByTable.lotes).toEqual(['lote-ex']);
+    expect(exPlan.idsByTable.gastosGenerales).toEqual(['g-ex']);
+    expect(exPlan.idsByTable.clientesHuevo ?? []).toEqual([]);
+
+    // Borrar lote completo real
+    const lotPlan = summarizeDeletionForLots(
+      {
+        lotes: [loteTest, loteEjemplo],
+        recogidasHuevo: [recogida1, recogida2],
+        registrosAlimentoDia: [alim1],
+      },
+      [loteTest.id],
+      'Administrador'
+    );
+    expect(lotPlan.idsByTable.lotes).toEqual([loteTest.id]);
+    expect(lotPlan.idsByTable.recogidasHuevo).toHaveLength(2);
+
+    // Reinicio desde cero: conserva clientes si no está marcado
+    const resetPlan = summarizeFactoryReset(
+      {
+        lotes: [loteTest],
+        recogidasHuevo: [recogida1],
+        clientesHuevo: [clienteReal],
+      },
+      {
+        lotesYDiarios: true,
+        ventasYFacturas: true,
+        gastos: true,
+        bodegas: true,
+        clientes: false,
+        reiniciarConsecutivos: true,
+      },
+      'Administrador'
+    );
+    expect(resetPlan.idsByTable.lotes).toEqual([loteTest.id]);
+    expect(resetPlan.idsByTable.clientesHuevo).toBeUndefined();
+    expect(resetPlan.resetConsecutivos).toBe(true);
+  });
+
+  it('recalcula saldos de bodega, concentrado y cartera tras eliminar registros', () => {
+    const clas1: ClasificacionHuevoDiaria = {
+      ...baseMeta('cl-1'),
+      loteId: loteTest.id,
+      fecha: '2025-09-10',
+      AAAA: 0,
+      AAA: 0,
+      AA: 300,
+      A: 120,
+      B: 0,
+      C: 0,
+      Congolo: 0,
+      revolturaGrande: 0,
+      revolturaMediana: 0,
+      revolturaPequena: 0,
+      problemaColor: 0,
+      problemaCascara: 0,
+      vencido: 0,
+      roto: 0,
+      observaciones: '',
+    };
+    const clas2: ClasificacionHuevoDiaria = {
+      ...clas1,
+      ...baseMeta('cl-2'),
+      fecha: '2025-09-11',
+      AA: 180,
+      A: 0,
+    };
+
+    const clasAfter = applyIdsDeletionToArray([clas1, clas2], ['cl-2']);
+    const bodegaRecalc = computeBodegaEstado([loteTest], clasAfter, [], [], [], [], '2025-09-11');
+    expect(bodegaRecalc.totalSaldoActualHuevos).toBe(420);
+
+    const prodConc: ProductoConcentrado = {
+      ...baseMeta('pc-1'),
+      nombre: 'Postura',
+      fase: 'postura_1',
+      marca: 'Italcol',
+      kgPorBulto: 40,
+      stockMinimoBultos: 5,
+      activo: true,
+    };
+    const mov1: MovimientoConcentrado = {
+      ...baseMeta('mc-1'),
+      fecha: '2025-09-09',
+      productoId: 'pc-1',
+      tipo: 'entrada',
+      cantidadBultos: 10,
+      cantidadKg: 400,
+      proveedor: 'Prov',
+      numeroFactura: 'F-1',
+      precioPorBultoCOP: 80000,
+      totalCOP: 800000,
+      precioPendiente: false,
+      formaPago: 'efectivo',
+      notas: '',
+    };
+    const alimConsum: RegistroAlimentoDia = {
+      ...baseMeta('al-1'),
+      loteId: loteTest.id,
+      fecha: '2025-09-10',
+      hora: '08:00',
+      etapa: 'produccion',
+      productoConcentradoId: 'pc-1',
+      consumoModo: 'bultos',
+      consumoCantidad: 3,
+      litrosAgua: 150,
+      observaciones: '',
+    };
+    const concAntes = computeConcentradoEstado([prodConc], [mov1], [], [], [loteTest], '2025-09-11', [
+      alimConsum,
+    ]);
+    expect(concAntes.totalSaldoBultos).toBe(7);
+
+    const alimAfter = applyIdsDeletionToArray([alimConsum], ['al-1']);
+    const concDespues = computeConcentradoEstado([prodConc], [mov1], [], [], [loteTest], '2025-09-11', alimAfter);
+    expect(concDespues.totalSaldoBultos).toBe(10);
+
+    // Recalcular cartera al borrar un abono
+    const ventaCred: VentaHuevo = {
+      ...baseMeta('v-cred'),
+      loteId: 'GRANJA',
+      fecha: '2025-09-10',
+      clienteId: 'cli-1',
+      clienteNombre: 'Cliente Crédito',
+      numeroFactura: '01',
+      items: [calcularLineaVenta('AA', 2, 'bandejas_30', 15000)],
+      totalHuevos: 60,
+      subtotalVentaCOP: 30000,
+      descuentoCOP: 0,
+      totalCobrarCOP: 30000,
+      formaPago: 'credito',
+      valorPagadoInicialCOP: 0,
+      notas: '',
+    };
+    const abono: CobroAbono = {
+      ...baseMeta('ab-1'),
+      ventaId: 'v-cred',
+      clienteId: 'cli-1',
+      loteId: 'GRANJA',
+      numeroRecibo: '01',
+      fecha: '2025-09-11',
+      montoCOP: 12000,
+      formaPago: 'efectivo',
+      notas: '',
+    };
+    const ventasEstadoConAbono = computeVentasEstado([ventaCred], [abono], '2025-09-12', 15);
+    expect(computeCarteraPorCliente(ventasEstadoConAbono, [])[0].saldoPorCobrarCOP).toBe(18000);
+
+    const abonosAfter = applyIdsDeletionToArray([abono], ['ab-1']);
+    const ventasEstadoSinAbono = computeVentasEstado([ventaCred], abonosAfter, '2025-09-12', 15);
+    expect(computeCarteraPorCliente(ventasEstadoSinAbono, [])[0].saldoPorCobrarCOP).toBe(30000);
+  });
+
+  it('detecta cleanupVersion remoto mayor y fuerza purga anti-zombi al reconectar', () => {
+    const stalePhone = checkCleanupVersionSync({
+      localVersion: 2,
+      remoteVersion: 4,
+      isLocalCleanupInFlight: false,
+    });
+    expect(stalePhone.shouldPurgeLocal).toBe(true);
+    expect(stalePhone.clearOutbox).toBe(true);
+    expect(stalePhone.nextVersion).toBe(4);
+    expect(stalePhone.noticeMsg).toBe('Se limpiaron datos en esta granja; se actualizó tu teléfono');
+
+    const upToDatePhone = checkCleanupVersionSync({
+      localVersion: 4,
+      remoteVersion: 4,
+      isLocalCleanupInFlight: false,
+    });
+    expect(upToDatePhone.shouldPurgeLocal).toBe(false);
+    expect(upToDatePhone.clearOutbox).toBe(false);
+
+    const initiatorPhone = checkCleanupVersionSync({
+      localVersion: 3,
+      remoteVersion: 4,
+      isLocalCleanupInFlight: true,
+    });
+    expect(initiatorPhone.shouldPurgeLocal).toBe(false);
   });
 });
 

@@ -40,7 +40,6 @@ import { WeekAndHistoryView } from './components/modules/WeekAndHistoryView';
 import {
   EggDropCelebration,
   HeaderFeatherPattern,
-  HenProfileIllustration,
   getGreetingByHour,
 } from './components/ui/FarmIllustrations';
 import { OfflineStatusBanner } from './components/ui/PWAInstallButton';
@@ -70,14 +69,19 @@ import {
   assignFacturaNumberTransactional,
   assignReciboNumberTransactional,
   bootstrapFirstFarm,
+  buildCloudDocPathsFromDeletionPlan,
+  executeCloudDeletionPlan,
   flushOutboxNow,
   getCloudUsageStats,
+  getSavedDeletionCheckpoint,
   loadFullFarmHistoryFromCloud,
   migrateAllLocalDataToCloud,
   onCloudUsageUpdate,
   queueCloudSyncMutation,
+  reauthenticateCurrentGoogleUser,
   resolvePendingConsecutivosOnReconnect,
   resolveUserFarmMembership,
+  resumePendingCloudDeletion,
   signInWithGoogle,
   signOutGoogle,
   startRealtimeCloudSync,
@@ -93,10 +97,12 @@ import {
   AlertaProductiva,
   AlertasConfig,
   AppSettings,
+  BitacoraBorrado,
   CierreDiaBodega,
   CierreRecogidaLote,
   ClasificacionHuevoDiaria,
   ClienteHuevo,
+  CloudDeletionCheckpoint,
   CloudSyncState,
   CloudUsageStats,
   CobroAbono,
@@ -105,6 +111,7 @@ import {
   CostosParametros,
   DEFAULT_ALERTAS_CONFIG,
   DEFAULT_CATEGORIAS_GASTO,
+  DeletionPlan,
   EggWeightConfig,
   FarmMember,
   GastoGeneral,
@@ -157,6 +164,7 @@ import {
   isDiaRecogidaCerrado,
   isPendienteNumero,
   resolveDeviceSeriesLetter,
+  summarizeDeletionExampleData,
   validateNuevoAbono,
   validateRecogidaVsAvesVivas,
 } from './utils/calculations';
@@ -244,6 +252,12 @@ function AppContent() {
   const [usuarios, setUsuarios] = useState<UserProfile[]>(DEFAULT_USERS);
   const [farmMembers, setFarmMembers] = useState<FarmMember[]>([]);
   const [resumenesSemana, setResumenesSemana] = useState<ResumenSemanaDoc[]>([]);
+  const [bitacoraBorrados, setBitacoraBorrados] = useState<BitacoraBorrado[]>([]);
+  const [deletionCheckpoint, setDeletionCheckpoint] = useState<CloudDeletionCheckpoint | null>(null);
+  const [cloudDeleteProgress, setCloudDeleteProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [unsyncedCount, setUnsyncedCount] = useState(0);
 
   // Estado de autenticación Google, granja y sincronización en la nube
@@ -337,6 +351,8 @@ function AppContent() {
       userRows,
       memberRows,
       resumenRows,
+      bitacoraRows,
+      savedCheckpoint,
       outboxCount,
     ] = await Promise.all([
       db.lotes.toArray(),
@@ -371,6 +387,8 @@ function AppContent() {
       db.usuarios.toArray(),
       db.farmMembers.toArray(),
       db.resumenesSemana.toArray(),
+      db.bitacoraBorrados.toArray(),
+      getSavedDeletionCheckpoint(),
       db.syncOutbox.count(),
     ]);
 
@@ -386,6 +404,9 @@ function AppContent() {
       (!nextCfg.activeLoteId || !activeLotes.some((l) => l.id === nextCfg.activeLoteId))
     ) {
       nextCfg = { ...nextCfg, activeLoteId: activeLotes[0].id };
+      await saveSettings(nextCfg);
+    } else if (activeLotes.length === 0 && nextCfg.activeLoteId) {
+      nextCfg = { ...nextCfg, activeLoteId: null };
       await saveSettings(nextCfg);
     }
 
@@ -422,6 +443,8 @@ function AppContent() {
     setUsuarios(activeUsers);
     setFarmMembers(memberRows.filter((m) => !m.eliminadoEn));
     setResumenesSemana(resumenRows.filter((r) => !r.eliminadoEn));
+    setBitacoraBorrados([...bitacoraRows].sort((a, b) => b.creadoEn.localeCompare(a.creadoEn)));
+    setDeletionCheckpoint(savedCheckpoint);
     const localUnsynced = await countUnsyncedChanges(nextCfg);
     setUnsyncedCount(Math.max(outboxCount, localUnsynced));
     setCloudSyncState((prev) => ({
@@ -492,9 +515,9 @@ function AppContent() {
     const t = setTimeout(() => {
       setToastMsg(null);
       setUndoEntry(null);
-    }, 6500);
+    }, undoEntry ? 10000 : 6500);
     return () => clearTimeout(t);
-  }, [toastMsg]);
+  }, [toastMsg, undoEntry]);
 
   const handleUpdateSettings = useCallback(
     async (partial: Partial<AppSettings>) => {
@@ -1120,6 +1143,22 @@ function AppContent() {
       };
       await db.table(tabla).put(deleted);
       void queueCloudSyncMutation(tabla, id, prev.granjaId || settings.granjaId, 'delete');
+      const loteId = typeof prev.loteId === 'string' ? prev.loteId : null;
+      if (
+        loteId &&
+        (tabla === 'registrosAlimentoDia' ||
+          tabla === 'registrosLevante' ||
+          tabla === 'registrosProduccion' ||
+          tabla === 'clasificacionesHuevo' ||
+          tabla === 'recogidasHuevo' ||
+          tabla === 'cierresRecogida')
+      ) {
+        void syncResumenesSemanaForLote(
+          loteId,
+          settings,
+          `${activeUser.nombre} (${activeUser.rol})`
+        );
+      }
       await reloadAllFromDexie(settings);
       showToast(label, {
         tabla,
@@ -1243,7 +1282,7 @@ function AppContent() {
               creadoEn: nowISO,
               actualizadoEn: nextHlc(curCfg.dispositivoId),
               eliminadoEn: null,
-              autor: 'Sistema Granja Contable',
+              autor: 'Sistema Ecohuevos',
               loteId: targetLoteId,
               fecha: fechaTarget,
               tipo: cand.tipo,
@@ -1663,6 +1702,41 @@ function AppContent() {
     [activeUser.nombre, activeUser.rol, putSyncRecord, settings, syncAlertasProductivasForDates]
   );
 
+  const handleDeleteAlimentoDia = useCallback(
+    async (id: string) => {
+      if (activeUser.rol !== 'Administrador') {
+        showToast('Solo el Administrador puede borrar registros.');
+        return;
+      }
+      const prev = await db.registrosAlimentoDia.get(id);
+      await softDeleteSyncRecord(
+        'registrosAlimentoDia',
+        id,
+        'Eliminado: alimento y agua del día.'
+      );
+      if (prev) {
+        await syncAlertasProductivasForDates(prev.loteId, [prev.fecha]);
+      }
+    },
+    [activeUser.rol, showToast, softDeleteSyncRecord, syncAlertasProductivasForDates]
+  );
+
+  const handleDeleteAvesDia = useCallback(
+    async (tipo: 'levante' | 'produccion', id: string) => {
+      if (activeUser.rol !== 'Administrador') {
+        showToast('Solo el Administrador puede borrar registros.');
+        return;
+      }
+      const tabla = tipo === 'produccion' ? 'registrosProduccion' : 'registrosLevante';
+      const prev = await db.table(tabla).get(id);
+      await softDeleteSyncRecord(tabla, id, 'Eliminado: registro de aves del día.');
+      if (prev && typeof prev.loteId === 'string' && typeof prev.fecha === 'string') {
+        await syncAlertasProductivasForDates(prev.loteId, [prev.fecha]);
+      }
+    },
+    [activeUser.rol, showToast, softDeleteSyncRecord, syncAlertasProductivasForDates]
+  );
+
   const handleToggleAlertaChecklist = useCallback(
     async (alertaId: string, itemKey: string) => {
       const existing = await db.alertasProductivas.get(alertaId);
@@ -1978,6 +2052,22 @@ function AppContent() {
           actualizadoEn: nextHlc(settings.dispositivoId),
         });
         void queueCloudSyncMutation(op.tabla, op.newRecordId, settings.granjaId, 'upsert');
+        const loteId = typeof op.prevRecord.loteId === 'string' ? op.prevRecord.loteId : null;
+        if (
+          loteId &&
+          (op.tabla === 'registrosAlimentoDia' ||
+            op.tabla === 'registrosLevante' ||
+            op.tabla === 'registrosProduccion' ||
+            op.tabla === 'clasificacionesHuevo' ||
+            op.tabla === 'recogidasHuevo' ||
+            op.tabla === 'cierresRecogida')
+        ) {
+          void syncResumenesSemanaForLote(
+            loteId,
+            settings,
+            `${activeUser.nombre} (${activeUser.rol})`
+          );
+        }
       } else {
         await db.table(op.tabla).delete(op.newRecordId);
         void queueCloudSyncMutation(op.tabla, op.newRecordId, settings.granjaId, 'delete');
@@ -1988,8 +2078,71 @@ function AppContent() {
     await reloadAllFromDexie(settings);
   };
 
-  // Cargar datos de ejemplo
+  const exampleDataCount = useMemo(
+    () =>
+      summarizeDeletionExampleData(
+        {
+          lotes,
+          manejosSanitarios: manejos,
+          registrosLevante,
+          registrosProduccion,
+          clasificacionesHuevo,
+          salidasHuevo,
+          movimientosInventario,
+          costosLevante,
+          costosProduccion,
+          ventasSemanales,
+          clientesHuevo,
+          ventasHuevo,
+          cobrosAbono,
+          otrasSalidasHuevo,
+          ajustesBodega,
+          cierresDia,
+          pedidosHuevo,
+          movimientosConcentrado,
+          gastosGenerales,
+          gastosRecurrentes,
+          recogidasHuevo,
+          cierresRecogida,
+          registrosAlimentoDia,
+          alertasProductivas,
+        },
+        'Administrador'
+      ).totalRegistros,
+    [
+      lotes,
+      manejos,
+      registrosLevante,
+      registrosProduccion,
+      clasificacionesHuevo,
+      salidasHuevo,
+      movimientosInventario,
+      costosLevante,
+      costosProduccion,
+      ventasSemanales,
+      clientesHuevo,
+      ventasHuevo,
+      cobrosAbono,
+      otrasSalidasHuevo,
+      ajustesBodega,
+      cierresDia,
+      pedidosHuevo,
+      movimientosConcentrado,
+      gastosGenerales,
+      gastosRecurrentes,
+      recogidasHuevo,
+      cierresRecogida,
+      registrosAlimentoDia,
+      alertasProductivas,
+    ]
+  );
+
+  // Cargar datos de ejemplo (solo Administrador, marcados con esEjemplo = true)
   const handleLoadExample = async () => {
+    if (activeUser.rol !== 'Administrador') {
+      showToast('Solo el Administrador puede cargar datos de ejemplo.');
+      return;
+    }
     const bundle = createExampleDataset(settings.granjaId, settings.dispositivoId);
     await db.transaction(
       'rw',
@@ -2044,6 +2197,35 @@ function AppContent() {
         await db.alertasProductivas.bulkPut(bundle.alertasProductivas);
       }
     );
+    const queueTable = <T extends { id: string }>(table: SyncTableName, rows: T[]) => {
+      for (const r of rows) {
+        void queueCloudSyncMutation(table, r.id, settings.granjaId, 'upsert');
+      }
+    };
+    queueTable('lotes', bundle.lotes);
+    queueTable('manejosSanitarios', bundle.manejosSanitarios);
+    queueTable('registrosLevante', bundle.registrosLevante);
+    queueTable('registrosProduccion', bundle.registrosProduccion);
+    queueTable('clasificacionesHuevo', bundle.clasificacionesHuevo);
+    queueTable('salidasHuevo', bundle.salidasHuevo);
+    queueTable('movimientosInventario', bundle.movimientosInventario);
+    queueTable('costosLevante', bundle.costosLevante);
+    queueTable('costosProduccion', bundle.costosProduccion);
+    queueTable('ventasSemanales', bundle.ventasSemanales);
+    queueTable('clientesHuevo', bundle.clientesHuevo);
+    queueTable('preciosCalidad', bundle.preciosCalidad);
+    queueTable('ventasHuevo', bundle.ventasHuevo);
+    queueTable('cobrosAbono', bundle.cobrosAbono);
+    queueTable('otrasSalidasHuevo', bundle.otrasSalidasHuevo);
+    queueTable('productosConcentrado', bundle.productosConcentrado);
+    queueTable('movimientosConcentrado', bundle.movimientosConcentrado);
+    queueTable('gastosGenerales', bundle.gastosGenerales);
+    queueTable('gastosRecurrentes', bundle.gastosRecurrentes);
+    queueTable('recogidasHuevo', bundle.recogidasHuevo);
+    queueTable('cierresRecogida', bundle.cierresRecogida);
+    queueTable('registrosAlimentoDia', bundle.registrosAlimentoDia);
+    queueTable('alertasProductivas', bundle.alertasProductivas);
+
     await db.appMeta.put({
       key: 'bodega_concentrado_migrated_v1',
       value: { verifiedAt: new Date().toISOString(), granjaId: settings.granjaId, exampleSeed: true },
@@ -2054,19 +2236,229 @@ function AppContent() {
     });
     const next = {
       ...settings,
-      granjaNombre: 'Granja Eco Huevos',
-      activeLoteId: bundle.lotes[0].id,
+      activeLoteId: settings.activeLoteId || bundle.lotes[0].id,
     };
     await saveSettings(next);
     await reloadAllFromDexie(next);
-    setActiveTab('inicio');
-    showToast('Datos de ejemplo cargados (Granja Eco Huevos · Lote 3).');
+    showToast('Datos de ejemplo cargados (Lote de prueba).');
   };
+
+  // Ejecutar plan de borrado en lote / día / rango / ejemplo / reinicio (solo Administrador)
+  const handleExecuteDeletionPlan = useCallback(
+    async (plan: DeletionPlan) => {
+      if (activeUser.rol !== 'Administrador') {
+        showToast('Solo el Administrador puede borrar datos.');
+        return;
+      }
+      if (plan.totalRegistros === 0 && !plan.resetConsecutivos) {
+        showToast('No hay registros seleccionados para borrar.');
+        return;
+      }
+
+      const [allAlimento, allResumenes] = await Promise.all([
+        db.registrosAlimentoDia.toArray(),
+        db.resumenesSemana.toArray(),
+      ]);
+
+      const augmentedIdsByTable: Partial<Record<SyncTableName, string[]>> = {
+        ...plan.idsByTable,
+      };
+
+      const deletedLoteIds = new Set(augmentedIdsByTable.lotes ?? []);
+      if (deletedLoteIds.size > 0) {
+        const resIds = allResumenes
+          .filter((r) => deletedLoteIds.has(r.loteId))
+          .map((r) => r.id);
+        if (resIds.length > 0) {
+          augmentedIdsByTable.resumenesSemana = Array.from(
+            new Set([...(augmentedIdsByTable.resumenesSemana ?? []), ...resIds])
+          );
+        }
+      }
+
+      // Capturar lotes activos afectados (para recalcular resúmenes semanales y alertas luego del borrado)
+      const affectedLotesDates = new Map<string, Set<string>>();
+      const markAffected = (loteId?: string, fecha?: string) => {
+        if (!loteId || deletedLoteIds.has(loteId)) return;
+        const set = affectedLotesDates.get(loteId) ?? new Set<string>();
+        if (fecha) set.add(fecha);
+        affectedLotesDates.set(loteId, set);
+      };
+      const delSet = (t: SyncTableName) => new Set(augmentedIdsByTable[t] ?? []);
+      recogidasHuevo
+        .filter((r) => delSet('recogidasHuevo').has(r.id))
+        .forEach((r) => markAffected(r.loteId, r.fecha));
+      allAlimento
+        .filter((r) => delSet('registrosAlimentoDia').has(r.id))
+        .forEach((r) => markAffected(r.loteId, r.fecha));
+      registrosLevante
+        .filter((r) => delSet('registrosLevante').has(r.id))
+        .forEach((r) => markAffected(r.loteId, r.fecha));
+      registrosProduccion
+        .filter((r) => delSet('registrosProduccion').has(r.id))
+        .forEach((r) => markAffected(r.loteId, r.fecha));
+      clasificacionesHuevo
+        .filter((r) => delSet('clasificacionesHuevo').has(r.id))
+        .forEach((r) => markAffected(r.loteId, r.fecha));
+      cierresRecogida
+        .filter((r) => delSet('cierresRecogida').has(r.id))
+        .forEach((r) => markAffected(r.loteId, r.fecha));
+
+      const targetPaths = buildCloudDocPathsFromDeletionPlan(augmentedIdsByTable, {
+        registrosAlimentoDia: allAlimento,
+      });
+
+      const autor = `${activeUser.nombre} (${activeUser.rol})`;
+      setCloudDeleteProgress({ done: 0, total: targetPaths.length });
+      try {
+        const res = await executeCloudDeletionPlan({
+          farmId: settings.granjaId,
+          rol: activeUser.rol,
+          scope: plan.scope,
+          descripcion: plan.resumenTexto,
+          resumenConteo: plan.countsByTable,
+          idsByTable: augmentedIdsByTable,
+          targetPaths,
+          resetConsecutivos: Boolean(plan.resetConsecutivos),
+          settings,
+          autor,
+          onProgress: (done, total) => setCloudDeleteProgress({ done, total }),
+        });
+
+        for (const [loteId, datesSet] of affectedLotesDates.entries()) {
+          await syncResumenesSemanaForLote(loteId, res.nextSettings, autor);
+          if (datesSet.size > 0) {
+            await syncAlertasProductivasForDates(
+              loteId,
+              Array.from(datesSet),
+              res.nextSettings
+            );
+          }
+        }
+
+        await reloadAllFromDexie(res.nextSettings);
+        showToast(
+          res.completed
+            ? 'Datos eliminados y saldos recalculados.'
+            : res.pausedReason || 'Limpieza local lista; reanuda en la nube cuando tengas señal.'
+        );
+      } finally {
+        setCloudDeleteProgress(null);
+      }
+    },
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      clasificacionesHuevo,
+      cierresRecogida,
+      recogidasHuevo,
+      registrosLevante,
+      registrosProduccion,
+      reloadAllFromDexie,
+      settings,
+      showToast,
+      syncAlertasProductivasForDates,
+    ]
+  );
+
+  const handleResumeCloudDeletion = useCallback(async () => {
+    if (activeUser.rol !== 'Administrador') return;
+    const autor = `${activeUser.nombre} (${activeUser.rol})`;
+    setCloudDeleteProgress({ done: 0, total: deletionCheckpoint?.remainingPaths.length ?? 0 });
+    try {
+      const res = await resumePendingCloudDeletion({
+        rol: activeUser.rol,
+        settings,
+        autor,
+        onProgress: (done, total) => setCloudDeleteProgress({ done, total }),
+      });
+      if (!res) {
+        await reloadAllFromDexie(settings);
+        showToast('No hay borrados pendientes en la nube.');
+        return;
+      }
+      await reloadAllFromDexie(res.nextSettings);
+      showToast(
+        res.completed
+          ? 'Borrado pendiente en la nube completado.'
+          : res.pausedReason || 'Aún quedan documentos pendientes por borrar en la nube.'
+      );
+    } finally {
+      setCloudDeleteProgress(null);
+    }
+  }, [
+    activeUser.nombre,
+    activeUser.rol,
+    deletionCheckpoint?.remainingPaths.length,
+    reloadAllFromDexie,
+    settings,
+    showToast,
+  ]);
+
+  const handleDeleteExampleData = useCallback(async () => {
+    const plan = summarizeDeletionExampleData(
+      {
+        lotes,
+        manejosSanitarios: manejos,
+        registrosLevante,
+        registrosProduccion,
+        clasificacionesHuevo,
+        salidasHuevo,
+        movimientosInventario,
+        costosLevante,
+        costosProduccion,
+        ventasSemanales,
+        clientesHuevo,
+        ventasHuevo,
+        cobrosAbono,
+        otrasSalidasHuevo,
+        ajustesBodega,
+        cierresDia,
+        pedidosHuevo,
+        movimientosConcentrado,
+        gastosGenerales,
+        gastosRecurrentes,
+        recogidasHuevo,
+        cierresRecogida,
+        registrosAlimentoDia,
+        alertasProductivas,
+      },
+      activeUser.rol
+    );
+    await handleExecuteDeletionPlan(plan);
+  }, [
+    activeUser.rol,
+    ajustesBodega,
+    alertasProductivas,
+    cierresDia,
+    cierresRecogida,
+    clasificacionesHuevo,
+    clientesHuevo,
+    cobrosAbono,
+    costosLevante,
+    costosProduccion,
+    gastosGenerales,
+    gastosRecurrentes,
+    handleExecuteDeletionPlan,
+    lotes,
+    manejos,
+    movimientosConcentrado,
+    movimientosInventario,
+    otrasSalidasHuevo,
+    pedidosHuevo,
+    recogidasHuevo,
+    registrosAlimentoDia,
+    registrosLevante,
+    registrosProduccion,
+    salidasHuevo,
+    ventasHuevo,
+    ventasSemanales,
+  ]);
 
   // Exportar JSON completo
   const handleExportJSON = async () => {
     const payload = {
-      app: 'Granja Contable',
+      app: 'Ecohuevos',
       version: 5,
       exportedAt: new Date().toISOString(),
       settings,
@@ -2103,7 +2495,7 @@ function AppContent() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `granja-contable-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `ecohuevos-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     await handleUpdateSettings({ ultimoRespaldoAt: new Date().toISOString() });
@@ -2256,7 +2648,7 @@ function AppContent() {
       opts
     );
     const blob = workbookToBlob(wb);
-    const filename = `GranjaContable-${settings.granjaId}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const filename = `Ecohuevos-${settings.granjaId}-${new Date().toISOString().slice(0, 10)}.xlsx`;
 
     if (tryShare) {
       const file = new File([blob], filename, {
@@ -2265,7 +2657,7 @@ function AppContent() {
       const navShare = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
       if (navShare.share && (!navShare.canShare || navShare.canShare({ files: [file] }))) {
         try {
-          await navShare.share({ title: 'Granja Contable Excel', files: [file] });
+          await navShare.share({ title: 'Ecohuevos Excel', files: [file] });
           await handleUpdateSettings({ ultimoRespaldoAt: new Date().toISOString() });
           return;
         } catch {
@@ -2585,9 +2977,13 @@ function AppContent() {
   if (!ready || authStatus === 'loading') {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#FFF8EC] text-base font-bold text-[#6B4A2E] dark:bg-[#241710] dark:text-[#DFC5A6]">
-        <HenProfileIllustration className="h-20 w-20" />
+        <img
+          src="/logo_ecohuevos_sin_fondo.png"
+          alt="Ecohuevos"
+          className="h-28 w-28 object-contain"
+        />
         <span>
-          {!ready ? 'Abriendo Granja Contable...' : 'Verificando tu sesión con Google...'}
+          {!ready ? 'Abriendo Ecohuevos...' : 'Verificando tu sesión con Google...'}
         </span>
       </div>
     );
@@ -2597,11 +2993,15 @@ function AppContent() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]">
         <div className={`${FARM_UI.card} w-full max-w-md p-6 text-center shadow-xl sm:p-8`}>
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-[#F2A81D] p-2 shadow-sm">
-            <HenProfileIllustration className="h-16 w-16" />
+          <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-3xl border border-[#DCC3A1] bg-[#FFF8EC] p-2 shadow-sm dark:border-[#5C402D] dark:bg-[#241710]">
+            <img
+              src="/logo_ecohuevos_sin_fondo.png"
+              alt="Logo Ecohuevos"
+              className="h-24 w-24 object-contain"
+            />
           </div>
           <h1 className="mt-4 font-display text-2xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-            Granja Contable
+            Ecohuevos
           </h1>
           <p className="mt-2 text-sm text-[#6B4A2E] dark:text-[#DFC5A6]">
             Inicia sesión con tu cuenta de Google para sincronizar en tiempo real todos los teléfonos de tu granja.
@@ -2675,8 +3075,12 @@ function AppContent() {
           className={`${FARM_UI.card} w-full max-w-md p-6 shadow-xl sm:p-8`}
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#F2A81D] p-1.5">
-              <HenProfileIllustration className="h-11 w-11" />
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+              <img
+                src="/logo_ecohuevos_sin_fondo.png"
+                alt="Ecohuevos"
+                className="h-12 w-12 object-contain"
+              />
             </div>
             <div>
               <h1 className="font-display text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
@@ -2918,6 +3322,9 @@ function AppContent() {
             );
             triggerEggDrop('¡Cierre del día confirmado!');
           }}
+          onDeleteCierre={(cierreId) =>
+            softDeleteSyncRecord('cierresDia', cierreId, 'Cierre del día eliminado.')
+          }
           onGoToRegister={() => goToTab('registrar')}
           onGoToBodega={() => setSubVistaMas('bodega')}
         />
@@ -2947,7 +3354,6 @@ function AppContent() {
           onDeleteLote={async (id) => {
             await softDeleteSyncRecord('lotes', id, 'Lote eliminado.');
           }}
-          onLoadExample={handleLoadExample}
         />
       );
     }
@@ -3191,6 +3597,45 @@ function AppContent() {
           onExportBackup={handleExportJSON}
           onImportBackup={handleImportJSON}
           onLoadExample={handleLoadExample}
+          onDeleteExampleData={handleDeleteExampleData}
+          exampleDataCount={exampleDataCount}
+          datosLimpiezaProps={{
+            activeUser,
+            settings,
+            lotes,
+            recogidasHuevo,
+            registrosAlimentoDia,
+            registrosLevante,
+            registrosProduccion,
+            clasificacionesHuevo,
+            cierresRecogida,
+            alertasProductivas,
+            manejosSanitarios: manejos,
+            movimientosInventario,
+            costosLevante,
+            costosProduccion,
+            ventasSemanales,
+            resumenesSemana,
+            ventasHuevo,
+            cobrosAbono,
+            clientesHuevo,
+            otrasSalidasHuevo,
+            ajustesBodega,
+            cierresDia,
+            pedidosHuevo,
+            salidasHuevo,
+            movimientosConcentrado,
+            gastosGenerales,
+            gastosRecurrentes,
+            bitacoraBorrados,
+            deletionCheckpoint,
+            cloudDeleteProgress,
+            onExecuteDeletionPlan: handleExecuteDeletionPlan,
+            onResumeCloudDeletion: handleResumeCloudDeletion,
+            onExportJsonBackup: handleExportJSON,
+            onOpenExcelModal: () => setShowExcelModal(true),
+            onReauthGoogle: reauthenticateCurrentGoogleUser,
+          }}
           onOpenTutorial={() => setShowTutorial(true)}
         >
           {renderMoreSubVista()}
@@ -3213,7 +3658,6 @@ function AppContent() {
             await handleUpdateSettings({ activeLoteId: lote.id });
           }}
           onDeleteLote={async (id) => softDeleteSyncRecord('lotes', id, 'Lote eliminado.')}
-          onLoadExample={handleLoadExample}
         />
       );
     }
@@ -3319,6 +3763,7 @@ function AppContent() {
           onConfirmarPorVerificar={handleConfirmarPorVerificar}
           onCerrarRecogidasDia={handleCerrarRecogidasDia}
           onSaveAlimentoDia={handleSaveAlimentoDia}
+          onDeleteAlimentoDia={handleDeleteAlimentoDia}
           onSaveLevante={async (rec, silent) => {
             await putSyncRecord(
               'registrosLevante',
@@ -3339,6 +3784,7 @@ function AppContent() {
             await syncAlertasProductivasForDates(rec.loteId, [rec.fecha]);
             if (!silent) triggerEggDrop('¡Registro de aves actualizado!');
           }}
+          onDeleteAvesDia={handleDeleteAvesDia}
           onSaveClasificacion={async (rec, silent) => {
             await putSyncRecord(
               'clasificacionesHuevo',
@@ -3350,6 +3796,9 @@ function AppContent() {
           }}
           onOpenNuevaVenta={() => setShowNuevaVenta(true)}
           onOpenOtraSalida={() => setShowOtraSalida(true)}
+          onDeleteOtraSalida={(id) =>
+            softDeleteSyncRecord('otrasSalidasHuevo', id, 'Salida de huevo eliminada.')
+          }
           onOpenNuevaEntradaConcentrado={openNuevaEntradaConcentrado}
         />
       );
@@ -3524,6 +3973,9 @@ function AppContent() {
         onOpenOtraSalida={() => setShowOtraSalida(true)}
         onDownloadExcel={() => setShowExcelModal(true)}
         onCompletarValorVenta={handleCompletarValorVenta}
+        onDeleteOtraSalida={(id) =>
+          softDeleteSyncRecord('otrasSalidasHuevo', id, 'Salida de huevo eliminada.')
+        }
       />
     );
   };
@@ -3536,12 +3988,16 @@ function AppContent() {
       <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-[#DCC3A1] lg:bg-[#FFFDF7] dark:lg:border-[#5C402D] dark:lg:bg-[#33231A]">
         <div className="relative flex items-center gap-3 overflow-hidden border-b border-[#DCC3A1] px-5 py-4 text-[#6B4A2E] dark:border-[#5C402D] dark:text-[#DFC5A6]">
           <HeaderFeatherPattern />
-          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F2A81D] p-1 shadow-sm">
-            <HenProfileIllustration className="h-10 w-10" />
+          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-1 shadow-sm dark:border-[#5C402D] dark:bg-[#241710]">
+            <img
+              src="/logo_ecohuevos_sin_fondo.png"
+              alt="Ecohuevos"
+              className="h-10 w-10 object-contain"
+            />
           </div>
           <div className="relative min-w-0">
             <p className="font-display text-base font-extrabold leading-tight text-[#3B2314] dark:text-[#FFF4E2]">
-              Granja Contable
+              Ecohuevos
             </p>
             <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">
               100 % sin conexión
@@ -3607,8 +4063,12 @@ function AppContent() {
           </div>
           <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F2A81D] p-1 shadow-sm lg:hidden">
-                <HenProfileIllustration className="h-7 w-7" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 shadow-sm dark:border-[#5C402D] dark:bg-[#241710] lg:hidden">
+                <img
+                  src="/logo_ecohuevos_sin_fondo.png"
+                  alt="Ecohuevos"
+                  className="h-7 w-7 object-contain"
+                />
               </div>
               {lotes.length > 0 ? (
                 <select
@@ -3625,7 +4085,7 @@ function AppContent() {
                 </select>
               ) : (
                 <span className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-                  Granja Contable
+                  Ecohuevos
                 </span>
               )}
               <span className="hidden text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6] md:inline">

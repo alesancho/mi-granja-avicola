@@ -107,11 +107,14 @@ interface RegisterTodayViewProps {
   onConfirmarPorVerificar: (loteId: string, fecha: string, nota: string) => Promise<void>;
   onCerrarRecogidasDia: (loteId: string, fecha: string) => Promise<void>;
   onSaveAlimentoDia: (rec: RegistroAlimentoDia) => Promise<void>;
+  onDeleteAlimentoDia?: (id: string) => Promise<void>;
   onSaveLevante: (rec: RegistroDiarioLevante, silent?: boolean) => Promise<void>;
   onSaveProduccion: (rec: RegistroDiarioProduccion, silent?: boolean) => Promise<void>;
+  onDeleteAvesDia?: (tipo: 'levante' | 'produccion', id: string) => Promise<void>;
   onSaveClasificacion: (rec: ClasificacionHuevoDiaria, silent?: boolean) => Promise<void>;
   onOpenNuevaVenta: () => void;
   onOpenOtraSalida: () => void;
+  onDeleteOtraSalida?: (id: string) => Promise<void>;
   onOpenNuevaEntradaConcentrado: (productoId?: string | null) => void;
 }
 
@@ -165,11 +168,14 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   onConfirmarPorVerificar,
   onCerrarRecogidasDia,
   onSaveAlimentoDia,
+  onDeleteAlimentoDia,
   onSaveLevante,
   onSaveProduccion,
+  onDeleteAvesDia,
   onSaveClasificacion,
   onOpenNuevaVenta,
   onOpenOtraSalida,
+  onDeleteOtraSalida,
   onOpenNuevaEntradaConcentrado,
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
@@ -217,6 +223,9 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   const [alimError, setAlimError] = useState<string | null>(null);
   const [blockedConcentradoProdId, setBlockedConcentradoProdId] = useState<string | null>(null);
   const [alimSavedMsg, setAlimSavedMsg] = useState<string | null>(null);
+  const [deleteAlimConfirm, setDeleteAlimConfirm] = useState(false);
+  const [deleteAvesConfirm, setDeleteAvesConfirm] = useState(false);
+  const [deleteOtraSalidaTarget, setDeleteOtraSalidaTarget] = useState<OtraSalidaHuevo | null>(null);
 
   // Estado Parte C: Aves (mortalidad, selección, descarte, pesaje)
   const [avesMort, setAvesMort] = useState('0');
@@ -308,6 +317,19 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       ) ?? null,
     [registrosAlimentoDia, lote.id, fecha]
   );
+
+  const existingAvesDia = useMemo(() => {
+    if (esProduccion) {
+      return (
+        allProduccionRaw.find((p) => !p.eliminadoEn && p.loteId === lote.id && p.fecha === fecha) ??
+        null
+      );
+    }
+    return (
+      allLevanteRaw.find((l) => !l.eliminadoEn && l.loteId === lote.id && l.fecha === fecha) ??
+      null
+    );
+  }, [esProduccion, allProduccionRaw, allLevanteRaw, lote.id, fecha]);
 
   const saldoPrevioAves = useMemo(() => {
     if (esProduccion) {
@@ -1495,14 +1517,26 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                   </p>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => setEditingAlimento(true)}
-                className={`${FARM_UI.btnSecondary} !min-h-[42px] px-4 text-xs`}
-              >
-                <Edit3 className="h-3.5 w-3.5" />
-                Editar
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingAlimento(true)}
+                  className={`${FARM_UI.btnSecondary} !min-h-[42px] px-4 text-xs`}
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  Editar
+                </button>
+                {isAdmin && onDeleteAlimentoDia && (
+                  <button
+                    type="button"
+                    onClick={() => setDeleteAlimConfirm(true)}
+                    className="inline-flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full border border-[#C8372D]/40 text-[#C8372D] hover:bg-[#FCE8E6] dark:border-[#E66358]/40 dark:text-[#FF8A80] dark:hover:bg-[#4A221F]"
+                    aria-label="Eliminar registro de alimento y agua"
+                  >
+                    <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         ) : (
@@ -1649,6 +1683,17 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                 Aves disponibles al inicio del día: {formatInteger(saldoPrevioAves)}
               </p>
             </div>
+            {isAdmin && existingAvesDia && onDeleteAvesDia && (
+              <button
+                type="button"
+                onClick={() => setDeleteAvesConfirm(true)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#C8372D]/40 px-3 text-xs font-bold text-[#C8372D] hover:bg-[#FCE8E6] dark:border-[#E66358]/40 dark:text-[#FF8A80] dark:hover:bg-[#4A221F]"
+                aria-label="Eliminar registro de aves del día"
+              >
+                <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                Borrar
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1847,13 +1892,25 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                   </div>
                 ))}
                 {otrasDelDia.map((o) => (
-                  <div key={o.id} className="flex items-center justify-between py-2.5">
+                  <div key={o.id} className="flex items-center justify-between gap-2 py-2.5">
                     <span>
                       Otra salida ({o.motivo}) · {getCalidadLabel(o.calidad)}
                     </span>
-                    <span className="font-bold tabular-nums-mono">
-                      {formatInteger(o.cantidadHuevos)} huevos
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold tabular-nums-mono">
+                        {formatInteger(o.cantidadHuevos)} huevos
+                      </span>
+                      {isAdmin && onDeleteOtraSalida && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteOtraSalidaTarget(o)}
+                          className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358] dark:hover:bg-[#4A221F]"
+                          aria-label="Eliminar otra salida"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -2097,6 +2154,61 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
           setDeleteRecogidaTarget(null);
         }}
         onCancel={() => setDeleteRecogidaTarget(null)}
+      />
+
+      <ConfirmModal
+        open={deleteAlimConfirm && Boolean(existingAlimentoDia)}
+        title="Eliminar alimento y agua del día"
+        description={`¿Eliminar el registro de alimento y agua del ${formatDateCO(
+          fecha
+        )} de ${lote.numeroLote}? Se devolverá el consumo a la bodega de concentrado. Tendrás 10 segundos para deshacer.`}
+        confirmLabel="Sí, eliminar"
+        tone="danger"
+        onConfirm={async () => {
+          if (existingAlimentoDia && onDeleteAlimentoDia) {
+            await onDeleteAlimentoDia(existingAlimentoDia.id);
+          }
+          setDeleteAlimConfirm(false);
+        }}
+        onCancel={() => setDeleteAlimConfirm(false)}
+      />
+
+      <ConfirmModal
+        open={deleteAvesConfirm && Boolean(existingAvesDia)}
+        title="Eliminar registro de aves del día"
+        description={`¿Eliminar el registro de mortalidad/selección del ${formatDateCO(
+          fecha
+        )} de ${lote.numeroLote}? Se recalculará el saldo de aves vivas y los costos del lote. Tendrás 10 segundos para deshacer.`}
+        confirmLabel="Sí, eliminar"
+        tone="danger"
+        onConfirm={async () => {
+          if (existingAvesDia && onDeleteAvesDia) {
+            await onDeleteAvesDia(esProduccion ? 'produccion' : 'levante', existingAvesDia.id);
+          }
+          setDeleteAvesConfirm(false);
+        }}
+        onCancel={() => setDeleteAvesConfirm(false)}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteOtraSalidaTarget)}
+        title="Eliminar otra salida"
+        description={
+          deleteOtraSalidaTarget
+            ? `¿Eliminar esta salida de ${formatInteger(
+                deleteOtraSalidaTarget.cantidadHuevos
+              )} huevos? Esos huevos regresarán a la bodega. Tendrás 10 segundos para deshacer.`
+            : ''
+        }
+        confirmLabel="Sí, eliminar"
+        tone="danger"
+        onConfirm={async () => {
+          if (deleteOtraSalidaTarget && onDeleteOtraSalida) {
+            await onDeleteOtraSalida(deleteOtraSalidaTarget.id);
+          }
+          setDeleteOtraSalidaTarget(null);
+        }}
+        onCancel={() => setDeleteOtraSalidaTarget(null)}
       />
     </div>
   );

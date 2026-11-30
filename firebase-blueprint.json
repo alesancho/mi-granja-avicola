@@ -23,7 +23,11 @@
         "ownerUid": { "type": "string", "maxLength": 128 },
         "ownerEmail": { "type": "string", "maxLength": 160 },
         "creadoEn": { "type": "string", "maxLength": 64 },
-        "actualizadoEn": { "type": "string", "maxLength": 80 }
+        "actualizadoEn": { "type": "string", "maxLength": 80 },
+        "cleanupVersion": { "type": "number" },
+        "lastCleanupAt": { "type": "string", "maxLength": 64 },
+        "lastCleanupScope": { "type": "string", "maxLength": 64 },
+        "lastCleanupBy": { "type": "string", "maxLength": 120 }
       },
       "required": ["id", "nombre", "ownerUid", "ownerEmail", "creadoEn", "actualizadoEn"]
     },
@@ -318,6 +322,23 @@
         "autorUid": { "type": "string", "maxLength": 128 }
       },
       "required": ["id", "granjaId", "lineaGenetica", "actualizadoEn", "autorUid"]
+    },
+    "BitacoraBorrado": {
+      "title": "BitacoraBorrado",
+      "description": "Registro inmutable de auditoría de eliminaciones ejecutadas por el Administrador.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 140 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "creadoEn": { "type": "string", "maxLength": 64 },
+        "autor": { "type": "string", "maxLength": 120 },
+        "autorEmail": { "type": "string", "maxLength": 160 },
+        "scope": { "type": "string", "enum": ["registro_unico", "dia_lote", "rango_lote", "lote_completo", "datos_ejemplo", "lotes_antiguos", "reinicio_cero"] },
+        "resumen": { "type": "string", "maxLength": 600 },
+        "cantidadRegistros": { "type": "number" },
+        "autorUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "granjaId", "creadoEn", "autor", "autorEmail", "scope", "resumen", "cantidadRegistros", "autorUid"]
     }
   },
   "firestore": {
@@ -404,6 +425,10 @@
     "/farms/{farmId}/guias/{lineaId}": {
       "schema": { "$ref": "#/entities/GuiaLinea" },
       "description": "Guías genéticas personalizadas (un documento por línea)."
+    },
+    "/farms/{farmId}/bitacora_borrados/{logId}": {
+      "schema": { "$ref": "#/entities/BitacoraBorrado" },
+      "description": "Bitácora inmutable de borrados administrativos."
     }
   }
 }

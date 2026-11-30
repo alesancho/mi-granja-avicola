@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, HelpCircle, X } from 'lucide-react';
 import { FARM_UI } from '../../theme/farmTheme';
-import { HenProfileIllustration } from './FarmIllustrations';
 
 interface TutorialModalProps {
   open: boolean;
@@ -55,8 +54,12 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ open, onClose }) =
 
         <div className="mt-3 flex items-center gap-3">
           {step === 0 && (
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#F2A81D] p-1.5 shadow-sm">
-              <HenProfileIllustration className="h-11 w-11" />
+            <div className="flex h-16 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-1 shadow-sm dark:border-[#5C402D] dark:bg-[#241710]">
+              <img
+                src="/logo_ecohuevos_sin_fondo.png"
+                alt="Ecohuevos"
+                className="h-full w-auto object-contain"
+              />
             </div>
           )}
           <h3 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">

@@ -2,6 +2,7 @@
 import {
   User,
   onAuthStateChanged,
+  reauthenticateWithPopup,
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
@@ -23,7 +24,13 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, loadSettings, saveSettings } from '../db/dexieDb';
+import {
+  clearLocalDeletionIds,
+  db,
+  loadSettings,
+  purgeLocalOperationalTables,
+  saveSettings,
+} from '../db/dexieDb';
 import {
   OperationType,
   firebaseAuth,
@@ -38,11 +45,13 @@ import {
   AjusteBodegaHuevo,
   AlertaProductiva,
   AppSettings,
+  BitacoraBorrado,
   CategoriaGastoConfig,
   CierreDiaBodega,
   CierreRecogidaLote,
   ClasificacionHuevoDiaria,
   ClienteHuevo,
+  CloudDeletionCheckpoint,
   CloudMigrationParity,
   CloudMigrationState,
   CloudUsageStats,
@@ -54,6 +63,7 @@ import {
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_FACTURACION_CONFIG,
   DEFAULT_INVENTARIO_CONFIG,
+  DeletionScope,
   FarmMember,
   FacturacionConfig,
   GastoGeneral,
@@ -88,7 +98,9 @@ import {
   MIGRATION_DAILY_WRITE_CAP,
   PENDIENTE_NUMERO_LABEL,
   SYNC_WINDOW_DAYS,
+  assertAdminDeletionPermission,
   buildResumenSemanaDocsForLote,
+  checkCleanupVersionSync,
   chunkIntoBatches,
   coalesceOutboxMutations,
   computeLoteAnalytics,
@@ -133,6 +145,13 @@ export interface FirestoreSyncCallbacks {
 const CLOUD_USAGE_META_KEY = 'cloud_usage_stats_v1';
 const CLOUD_MIGRATION_META_KEY = 'cloud_migration_state_v1';
 const CLOUD_AUTH_SNAPSHOT_KEY = 'cloud_auth_membership_v1';
+export const CLOUD_DELETION_CHECKPOINT_KEY = 'cloud_deletion_checkpoint_v1';
+
+let localCleanupInFlight = false;
+
+export function isLocalCleanupInFlight(): boolean {
+  return localCleanupInFlight;
+}
 
 // --- Helpers de saneamiento estricto para firestore.rules ---
 
@@ -201,6 +220,7 @@ function buildSyncBase(
     eliminadoEn: rec.eliminadoEn ? clampStr(rec.eliminadoEn, 64) : null,
     autor: nonEmptyStr(rec.autor || autor, 120, 'Usuario'),
     autorUid,
+    ...(rec.esEjemplo ? { esEjemplo: true } : {}),
     serverUpdatedAt: serverTimestamp(),
   };
 }
@@ -224,6 +244,7 @@ export async function getCloudUsageStats(): Promise<CloudUsageStats> {
     dateISO: today,
     readsToday: 0,
     writesToday: 0,
+    deletesToday: 0,
     quotaExceededFlag: false,
     lastUpdatedAt: new Date().toISOString(),
   };
@@ -243,13 +264,17 @@ export function onCloudUsageUpdate(cb: (stats: CloudUsageStats) => void): () => 
 async function trackCloudUsage(delta: {
   reads?: number;
   writes?: number;
+  deletes?: number;
   quotaExceeded?: boolean;
 }): Promise<CloudUsageStats> {
   const current = await getCloudUsageStats();
+  const deleteDelta = Math.max(0, Math.round(delta.deletes ?? 0));
+  const writeDelta = Math.max(0, Math.round(delta.writes ?? 0)) + deleteDelta;
   const next: CloudUsageStats = {
     dateISO: todayISO(),
     readsToday: current.readsToday + Math.max(0, Math.round(delta.reads ?? 0)),
-    writesToday: current.writesToday + Math.max(0, Math.round(delta.writes ?? 0)),
+    writesToday: current.writesToday + writeDelta,
+    deletesToday: (current.deletesToday ?? 0) + deleteDelta,
     quotaExceededFlag: delta.quotaExceeded ?? current.quotaExceededFlag,
     lastUpdatedAt: new Date().toISOString(),
   };
@@ -500,6 +525,7 @@ export async function bootstrapFirstFarm(params: {
     nombre: cleanFarmName,
     ownerUid: user.uid,
     ownerEmail: email,
+    cleanupVersion: 1,
     creadoEn: nowIso,
     actualizadoEn: hlc,
     serverUpdatedAt: serverTimestamp(),
@@ -1492,7 +1518,7 @@ export async function queueCloudSyncMutation(
   flushImmediately = false
 ): Promise<void> {
   const user = firebaseAuth.currentUser;
-  if (!user) return;
+  if (!user || localCleanupInFlight) return;
   const item: SyncOutboxItem = {
     id: `${tableName}::${docId}`,
     tableName,
@@ -1522,7 +1548,7 @@ export async function queueCloudSyncMutation(
 }
 
 export async function flushOutboxNow(): Promise<void> {
-  if (outboxFlushInFlight) return;
+  if (outboxFlushInFlight || localCleanupInFlight) return;
   const user = firebaseAuth.currentUser;
   if (!user) return;
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -2128,6 +2154,7 @@ function baseFromSnapshotData(d: DocumentData, docId: string, farmId: string): S
     actualizadoEn: String(d.actualizadoEn || ''),
     eliminadoEn: d.eliminadoEn ? String(d.eliminadoEn) : null,
     autor: String(d.autor || 'Nube'),
+    ...(d.esEjemplo ? { esEjemplo: true } : {}),
   };
 }
 
@@ -2201,6 +2228,46 @@ export function startRealtimeCloudSync(params: {
     );
     activeUnsubs.push(unsub);
   };
+
+  // 0. Vigilancia de versión anti-zombi en farms/{farmId}
+  const farmDocUnsub = onSnapshot(
+    doc(firestoreDb, 'farms', farmId),
+    { includeMetadataChanges: true },
+    (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data() as DocumentData;
+      const remoteVersion = Math.max(1, Number(d.cleanupVersion ?? 1));
+      const lastCleanupAt = d.lastCleanupAt ? String(d.lastCleanupAt) : null;
+      void (async () => {
+        const cur = await loadSettings();
+        const check = checkCleanupVersionSync({
+          localVersion: Math.max(1, cur.cleanupVersion ?? 1),
+          remoteVersion,
+          isLocalCleanupInFlight: localCleanupInFlight,
+        });
+        if (!check.shouldPurgeLocal) return;
+        localCleanupInFlight = true;
+        try {
+          await purgeLocalOperationalTables(farmId);
+          const refreshed = await loadSettings();
+          const updated: AppSettings = {
+            ...refreshed,
+            cleanupVersion: remoteVersion,
+            lastCleanupAt: lastCleanupAt ?? new Date().toISOString(),
+          };
+          await saveSettings(updated);
+          await callbacks.onSettingsUpdated?.(updated);
+          await callbacks.onDataMerged('Se limpiaron datos en esta granja; se actualizó tu teléfono');
+        } finally {
+          localCleanupInFlight = false;
+        }
+      })();
+    },
+    (error) => {
+      if (isOfflineFirestoreError(error) || isQuotaExceededError(error)) return;
+    }
+  );
+  activeUnsubs.push(farmDocUnsub);
 
   // 1. Configuración compartida
   listenCollection('config', collection(firestoreDb, 'farms', farmId, 'config'), async (rows) => {
@@ -2703,6 +2770,26 @@ export function startRealtimeCloudSync(params: {
         await callbacks.onDataMerged(null);
       }
     });
+
+    listenCollection(
+      'bitacora_borrados',
+      collection(firestoreDb, 'farms', farmId, 'bitacora_borrados'),
+      async (rows) => {
+        if (rows.length === 0) return;
+        const entries: BitacoraBorrado[] = rows.map((r) => ({
+          id: String(r.data.id || r.id),
+          granjaId: String(r.data.granjaId || farmId),
+          creadoEn: deserializeTimestampField(r.data.creadoEn),
+          autor: String(r.data.autor || 'Administrador'),
+          autorEmail: String(r.data.autorEmail || ''),
+          scope: (r.data.scope || 'registro_unico') as DeletionScope,
+          resumen: String(r.data.resumen || r.data.descripcion || ''),
+          cantidadRegistros: Number(r.data.cantidadRegistros ?? r.data.totalRegistros ?? 0),
+        }));
+        await db.bitacoraBorrados.bulkPut(entries);
+        await callbacks.onDataMerged(null);
+      }
+    );
   }
 
   return stopRealtimeCloudSync;
@@ -2929,4 +3016,429 @@ export async function migrateAllLocalDataToCloud(params: {
   await saveMigrationState(state);
   onProgress?.({ ...state });
   return state;
+}
+
+// --- Herramientas de borrado en nube, re-autenticación, bitácora y anti-zombi (Parte B) ---
+
+export async function reauthenticateCurrentGoogleUser(): Promise<void> {
+  const user = firebaseAuth.currentUser;
+  if (!user) {
+    throw new Error('Debes iniciar sesión con Google antes de confirmar esta acción.');
+  }
+  await reauthenticateWithPopup(user, googleProvider);
+}
+
+export async function getSavedDeletionCheckpoint(): Promise<CloudDeletionCheckpoint | null> {
+  const row = await db.appMeta.get(CLOUD_DELETION_CHECKPOINT_KEY);
+  return (row?.value as CloudDeletionCheckpoint | undefined) ?? null;
+}
+
+export async function clearSavedDeletionCheckpoint(): Promise<void> {
+  await db.appMeta.delete(CLOUD_DELETION_CHECKPOINT_KEY);
+}
+
+export function buildCloudDocPathsFromDeletionPlan(
+  idsByTable: Partial<Record<SyncTableName, string[]>>,
+  rowsSnapshot?: {
+    registrosAlimentoDia?: { id: string; loteId: string; fecha: string }[];
+  }
+): string[] {
+  const paths = new Set<string>();
+  const alimById = new Map(
+    (rowsSnapshot?.registrosAlimentoDia ?? []).map((r) => [r.id, r])
+  );
+
+  for (const [tableRaw, ids] of Object.entries(idsByTable)) {
+    if (!ids || ids.length === 0) continue;
+    const table = tableRaw as SyncTableName;
+    for (const rawId of ids) {
+      const id = sanitizeId(rawId);
+      if (table === 'lotes') {
+        paths.add(`lotes/${id}`);
+      } else if (table === 'recogidasHuevo') {
+        paths.add(`recogidas/${id}`);
+      } else if (table === 'registrosAlimentoDia') {
+        const rec = alimById.get(rawId);
+        const docId = rec
+          ? `${sanitizeId(rec.loteId)}_${safeDateStr(rec.fecha)}`
+          : id;
+        paths.add(`alimento_dia/${docId}`);
+      } else if (
+        table === 'registrosLevante' ||
+        table === 'registrosProduccion' ||
+        table === 'manejosSanitarios' ||
+        table === 'movimientosInventario'
+      ) {
+        paths.add(`aves_dia/${id}`);
+        paths.add(`gastos/aves-val-${id}`);
+      } else if (
+        table === 'clasificacionesHuevo' ||
+        table === 'otrasSalidasHuevo' ||
+        table === 'ajustesBodega' ||
+        table === 'pedidosHuevo' ||
+        table === 'salidasHuevo'
+      ) {
+        paths.add(`movimientos_huevo/${id}`);
+      } else if (table === 'productosConcentrado') {
+        paths.add(`movimientos_concentrado/${id}`);
+      } else if (table === 'movimientosConcentrado') {
+        paths.add(`movimientos_concentrado/${id}`);
+        paths.add(`gastos/conc-val-${id}`);
+      } else if (table === 'cierresDia') {
+        paths.add(`cierres_dia/${id}`);
+        paths.add(`gastos/cierre-val-${id}`);
+      } else if (table === 'cierresRecogida') {
+        paths.add(`cierres_dia/${id}`);
+      } else if (table === 'ventasHuevo') {
+        paths.add(`ventas/${id}`);
+        paths.add(`ventas_valores/${id}`);
+      } else if (table === 'cobrosAbono') {
+        paths.add(`abonos/${id}`);
+      } else if (table === 'clientesHuevo') {
+        paths.add(`clientes/${id}`);
+      } else if (
+        table === 'gastosGenerales' ||
+        table === 'gastosRecurrentes' ||
+        table === 'costosLevante' ||
+        table === 'costosProduccion' ||
+        table === 'ventasSemanales'
+      ) {
+        paths.add(`gastos/${id}`);
+      } else if (table === 'alertasProductivas') {
+        paths.add(`alertas/${id}`);
+      } else if (table === 'resumenesSemana') {
+        paths.add(`resumenes_semana/${id}`);
+      }
+    }
+  }
+
+  return Array.from(paths);
+}
+
+export interface CloudDeletionExecutionResult {
+  completed: boolean;
+  deletedCount: number;
+  totalCount: number;
+  pausedReason: string | null;
+  checkpoint: CloudDeletionCheckpoint | null;
+  nextSettings: AppSettings;
+  bitacoraEntry: BitacoraBorrado | null;
+}
+
+const CLOUD_DELETE_BATCH_SIZE = 400;
+
+export async function executeCloudDeletionPlan(params: {
+  farmId: string;
+  rol: RolUsuario;
+  scope: DeletionScope;
+  descripcion: string;
+  resumenConteo: Record<string, number>;
+  idsByTable: Partial<Record<SyncTableName, string[]>>;
+  targetPaths: string[];
+  resetConsecutivos?: boolean;
+  settings: AppSettings;
+  autor: string;
+  onProgress?: (done: number, total: number) => void;
+}): Promise<CloudDeletionExecutionResult> {
+  const {
+    farmId,
+    rol,
+    scope,
+    descripcion,
+    resumenConteo,
+    idsByTable,
+    targetPaths,
+    resetConsecutivos = false,
+    settings,
+    autor,
+    onProgress,
+  } = params;
+
+  assertAdminDeletionPermission(rol);
+
+  const uniquePaths = Array.from(new Set(targetPaths));
+  const totalCount = uniquePaths.length;
+  const user = firebaseAuth.currentUser;
+  const nowIso = new Date().toISOString();
+
+  localCleanupInFlight = true;
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+
+  try {
+    // 1. Limpiar cola de sincronización local para estos documentos y borrar localmente primero
+    const outboxIdsToClear: string[] = [];
+    for (const [table, ids] of Object.entries(idsByTable)) {
+      for (const id of ids ?? []) {
+        outboxIdsToClear.push(`${table}::${id}`);
+      }
+    }
+    if (outboxIdsToClear.length > 0) {
+      await db.syncOutbox.bulkDelete(outboxIdsToClear);
+    }
+    await clearLocalDeletionIds(idsByTable, farmId);
+
+    // 2. Guardar checkpoint resumible antes de borrar en Firestore
+    let remaining = [...uniquePaths];
+    let deletedCount = 0;
+    const checkpoint: CloudDeletionCheckpoint = {
+      id: generateUUID(),
+      granjaId: farmId,
+      scope,
+      resumen: descripcion,
+      resumenConteo,
+      startedAt: nowIso,
+      updatedAt: nowIso,
+      totalDocs: totalCount,
+      deletedDocs: 0,
+      remainingPaths: remaining,
+      resetConsecutivos,
+      pausedForDailyQuota: false,
+      pausedUntilDate: null,
+      pausedReason: null,
+    };
+    await db.appMeta.put({ key: CLOUD_DELETION_CHECKPOINT_KEY, value: checkpoint });
+    onProgress?.(0, totalCount);
+
+    const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+    if (!user || !isOnline) {
+      const reason = !user
+        ? 'Inicia sesión con Google para completar el borrado en la nube.'
+        : 'Sin conexión a internet. Se guardó el avance para continuar al reconectar.';
+      const pausedCk: CloudDeletionCheckpoint = {
+        ...checkpoint,
+        pausedReason: reason,
+        updatedAt: new Date().toISOString(),
+      };
+      await db.appMeta.put({ key: CLOUD_DELETION_CHECKPOINT_KEY, value: pausedCk });
+      return {
+        completed: false,
+        deletedCount: 0,
+        totalCount,
+        pausedReason: reason,
+        checkpoint: pausedCk,
+        nextSettings: settings,
+        bitacoraEntry: null,
+      };
+    }
+
+    // 3. Borrar físicamente en lotes de máximo 400 documentos respetando tope diario Spark (20,000)
+    const usage = await getCloudUsageStats();
+    const remainingDailyQuota = Math.max(0, MIGRATION_DAILY_WRITE_CAP - usage.writesToday);
+    if (remainingDailyQuota === 0 && remaining.length > 0) {
+      const reason =
+        'Límite diario gratuito de la nube alcanzado (20.000 operaciones). Reanuda mañana desde donde quedó.';
+      const pausedCk: CloudDeletionCheckpoint = {
+        ...checkpoint,
+        pausedForDailyQuota: true,
+        pausedUntilDate: todayISO(),
+        pausedReason: reason,
+        updatedAt: new Date().toISOString(),
+      };
+      await db.appMeta.put({ key: CLOUD_DELETION_CHECKPOINT_KEY, value: pausedCk });
+      return {
+        completed: false,
+        deletedCount: 0,
+        totalCount,
+        pausedReason: reason,
+        checkpoint: pausedCk,
+        nextSettings: settings,
+        bitacoraEntry: null,
+      };
+    }
+
+    const allowedToday = Math.min(remaining.length, remainingDailyQuota);
+    const pathsToday = remaining.slice(0, allowedToday);
+    const chunks = chunkIntoBatches(pathsToday, CLOUD_DELETE_BATCH_SIZE);
+
+    for (const chunk of chunks) {
+      const batch = writeBatch(firestoreDb);
+      for (const relPath of chunk) {
+        const segs = relPath.split('/');
+        batch.delete(doc(firestoreDb, 'farms', farmId, ...segs));
+      }
+      try {
+        await batch.commit();
+        await trackCloudUsage({ deletes: chunk.length });
+        deletedCount += chunk.length;
+        remaining = remaining.slice(chunk.length);
+        const progressCk: CloudDeletionCheckpoint = {
+          ...checkpoint,
+          remainingPaths: remaining,
+          deletedDocs: deletedCount,
+          updatedAt: new Date().toISOString(),
+          pausedForDailyQuota: false,
+          pausedUntilDate: null,
+          pausedReason: null,
+        };
+        await db.appMeta.put({ key: CLOUD_DELETION_CHECKPOINT_KEY, value: progressCk });
+        onProgress?.(deletedCount, totalCount);
+      } catch (err) {
+        const quotaErr = isQuotaExceededError(err);
+        const reason = quotaErr
+          ? 'Límite diario gratuito alcanzado. Mañana puedes reanudar exactamente desde donde quedó.'
+          : isOfflineFirestoreError(err)
+          ? 'Se perdió la conexión durante el borrado. Reanuda cuando vuelva el internet.'
+          : err instanceof Error
+          ? err.message
+          : 'Error borrando registros en la nube.';
+        if (quotaErr) {
+          await trackCloudUsage({ quotaExceeded: true });
+        }
+        const pausedCk: CloudDeletionCheckpoint = {
+          ...checkpoint,
+          remainingPaths: remaining,
+          deletedDocs: deletedCount,
+          updatedAt: new Date().toISOString(),
+          pausedForDailyQuota: quotaErr,
+          pausedUntilDate: quotaErr ? todayISO() : null,
+          pausedReason: reason,
+        };
+        await db.appMeta.put({ key: CLOUD_DELETION_CHECKPOINT_KEY, value: pausedCk });
+        return {
+          completed: false,
+          deletedCount,
+          totalCount,
+          pausedReason: reason,
+          checkpoint: pausedCk,
+          nextSettings: settings,
+          bitacoraEntry: null,
+        };
+      }
+    }
+
+    if (remaining.length > 0) {
+      const reason = `Borrados ${deletedCount} de ${totalCount} documentos en la nube. Restan ${remaining.length} para mañana sin superar el plan gratuito.`;
+      const pausedCk: CloudDeletionCheckpoint = {
+        ...checkpoint,
+        remainingPaths: remaining,
+        deletedDocs: deletedCount,
+        updatedAt: new Date().toISOString(),
+        pausedForDailyQuota: true,
+        pausedUntilDate: todayISO(),
+        pausedReason: reason,
+      };
+      await db.appMeta.put({ key: CLOUD_DELETION_CHECKPOINT_KEY, value: pausedCk });
+      return {
+        completed: false,
+        deletedCount,
+        totalCount,
+        pausedReason: reason,
+        checkpoint: pausedCk,
+        nextSettings: settings,
+        bitacoraEntry: null,
+      };
+    }
+
+    // 4. Finalizar: reiniciar contadores si aplica, incrementar cleanupVersion y registrar en bitacora_borrados
+    const nextVersion = Math.max(1, settings.cleanupVersion ?? 1) + 1;
+    const finishedIso = new Date().toISOString();
+    const hlc = nextHlc(settings.dispositivoId);
+    const nextFactConfig = resetConsecutivos
+      ? {
+          ...DEFAULT_FACTURACION_CONFIG,
+          ...(settings.facturacionConfig ?? {}),
+          numeroInicial: 1,
+        }
+      : settings.facturacionConfig;
+
+    const nextSettings: AppSettings = {
+      ...settings,
+      cleanupVersion: nextVersion,
+      lastCleanupAt: finishedIso,
+      facturacionConfig: nextFactConfig,
+    };
+
+    const totalRegistros = Object.values(resumenConteo).reduce((a, b) => a + b, 0);
+    const bitacoraEntry: BitacoraBorrado = {
+      id: generateUUID(),
+      granjaId: farmId,
+      creadoEn: finishedIso,
+      autor: nonEmptyStr(autor, 120, 'Administrador'),
+      autorEmail: nonEmptyStr(user.email?.trim().toLowerCase() || settings.cachedAuthEmail || 'admin@ecohuevos.local', 160, 'admin@ecohuevos.local'),
+      scope,
+      resumen: nonEmptyStr(descripcion, 600, 'Limpieza administrativa'),
+      cantidadRegistros: totalRegistros,
+    };
+
+    const finishBatch = writeBatch(firestoreDb);
+    finishBatch.set(
+      doc(firestoreDb, 'farms', farmId),
+      {
+        cleanupVersion: nextVersion,
+        lastCleanupAt: finishedIso,
+        lastCleanupScope: scope,
+        lastCleanupBy: autor,
+        actualizadoEn: hlc,
+        serverUpdatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    finishBatch.set(doc(firestoreDb, 'farms', farmId, 'bitacora_borrados', bitacoraEntry.id), {
+      ...bitacoraEntry,
+      autorUid: user.uid,
+      serverUpdatedAt: serverTimestamp(),
+    });
+
+    let extraWrites = 2;
+    if (resetConsecutivos) {
+      finishBatch.set(doc(firestoreDb, 'farms', farmId, 'contadores', 'facturas'), {
+        ...buildSyncBase({}, 'facturas', farmId, settings.dispositivoId, autor, user.uid),
+        siguienteNumero: 1,
+      });
+      finishBatch.set(doc(firestoreDb, 'farms', farmId, 'contadores', 'recibos'), {
+        ...buildSyncBase({}, 'recibos', farmId, settings.dispositivoId, autor, user.uid),
+        siguienteNumero: 1,
+      });
+      finishBatch.set(
+        doc(firestoreDb, 'farms', farmId, 'config', 'main'),
+        buildConfigFirestorePayload(nextSettings, autor, user.uid)
+      );
+      extraWrites += 3;
+    }
+
+    await finishBatch.commit();
+    await trackCloudUsage({ writes: extraWrites });
+    await db.bitacoraBorrados.put(bitacoraEntry);
+    await saveSettings(nextSettings);
+    await clearSavedDeletionCheckpoint();
+
+    return {
+      completed: true,
+      deletedCount,
+      totalCount,
+      pausedReason: null,
+      checkpoint: null,
+      nextSettings,
+      bitacoraEntry,
+    };
+  } finally {
+    localCleanupInFlight = false;
+    await notifySyncStatus(false);
+  }
+}
+
+export async function resumePendingCloudDeletion(params: {
+  rol: RolUsuario;
+  settings: AppSettings;
+  autor: string;
+  onProgress?: (done: number, total: number) => void;
+}): Promise<CloudDeletionExecutionResult | null> {
+  const ck = await getSavedDeletionCheckpoint();
+  if (!ck || ck.remainingPaths.length === 0) return null;
+  return executeCloudDeletionPlan({
+    farmId: ck.granjaId,
+    rol: params.rol,
+    scope: ck.scope,
+    descripcion: ck.resumen,
+    resumenConteo: ck.resumenConteo,
+    idsByTable: {},
+    targetPaths: ck.remainingPaths,
+    resetConsecutivos: ck.resetConsecutivos,
+    settings: params.settings,
+    autor: params.autor,
+    onProgress: params.onProgress,
+  });
 }
