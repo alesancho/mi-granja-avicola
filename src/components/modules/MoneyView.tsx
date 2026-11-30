@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FileSpreadsheet, Lock, ShoppingBag } from 'lucide-react';
+import { ArrowUpRight, Banknote, FileSpreadsheet, Lock } from 'lucide-react';
 import { FARM_UI } from '../../theme/farmTheme';
 import {
   CategoriaGastoConfig,
@@ -35,6 +35,7 @@ import {
 import { formatCOP, formatDateCO, formatInteger, formatNumber, formatPercent } from '../../utils/formatters';
 import { nextHlc } from '../../utils/hlc';
 import { HenNestIllustration } from '../ui/FarmIllustrations';
+import { HorizontalScrollTable } from '../ui/HorizontalScrollTable';
 import { HelpButton } from '../ui/TutorialModal';
 import { CobrosView } from './CobrosView';
 import { GastosView } from './GastosView';
@@ -199,56 +200,57 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
     return (
       <div className="space-y-4">
         <div className={`${FARM_UI.card} p-5`}>
-          <h1 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h1 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Despachos y salidas de huevo
           </h1>
-          <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-1 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Registra entregas a clientes por cantidad y calidad, o salidas sin venta. El Administrador completará los valores.
           </p>
-          <div className="mt-4 flex flex-wrap gap-2.5">
+          <div className="mt-4 flex flex-wrap gap-3">
             <button
               type="button"
               onClick={onOpenNuevaVenta}
-              className={`${FARM_UI.btnPrimary} min-h-[52px] flex-1 text-base`}
+              className={`${FARM_UI.btnMoney} min-h-[52px] flex-1`}
             >
-              <ShoppingBag className="h-5 w-5" strokeWidth={2.25} />
-              Nuevo despacho
+              <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
+              <span>Vender huevos</span>
             </button>
             <button
               type="button"
               onClick={onOpenOtraSalida}
-              className={`${FARM_UI.btnSecondary} min-h-[52px]`}
+              className={`${FARM_UI.btnMoneyOutline} min-h-[52px] flex-1`}
             >
-              Otra salida
+              <ArrowUpRight className="h-6 w-6 shrink-0" strokeWidth={2} />
+              <span>Salida sin venta</span>
             </button>
           </div>
         </div>
 
         <div className={FARM_UI.card}>
-          <div className="border-b border-[#DCC3A1] px-4 py-3 text-sm font-bold dark:border-[#5C402D]">
+          <div className="border-b border-[#E8D9B8] px-4 py-3 text-sm font-bold dark:border-[#4A3625]">
             Últimos despachos de la granja ({despachosOperario.length})
           </div>
           {despachosOperario.length === 0 ? (
-            <div className="flex flex-col items-center p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+            <div className="flex flex-col items-center p-6 text-center text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
               <HenNestIllustration className="h-24 w-32" />
               <p className="mt-2 font-semibold">Aún no hay entregas registradas.</p>
             </div>
           ) : (
-            <div className="divide-y divide-[#E8D6BC] px-4 dark:divide-[#5C402D]">
+            <div className="divide-y divide-[#E8D9B8] px-4 dark:divide-[#4A3625]">
               {despachosOperario.map((v) => (
-                <div key={v.id} className="flex items-center justify-between gap-2 py-3 text-xs">
+                <div key={v.id} className="flex items-center justify-between gap-2 py-3 text-[13px]">
                   <div className="min-w-0">
-                    <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                       {formatDateCO(v.fecha)} · {v.clienteNombre}
                     </p>
-                    <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <p className="text-[#5E4630] dark:text-[#DFCEB4]">
                       {v.items
-                        .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} h.`)
+                        .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} huevos`)
                         .join(' · ')}
                     </p>
                   </div>
-                  <span className="shrink-0 font-bold tabular-nums-mono">
-                    {formatInteger(v.totalHuevos)} h.
+                  <span className="shrink-0 font-bold tabular-nums">
+                    {formatInteger(v.totalHuevos)} huevos
                   </span>
                 </div>
               ))}
@@ -257,13 +259,13 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
         </div>
 
         <div className={`${FARM_UI.card} p-6 text-center`}>
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#F7EBD5] text-[#6B4A2E] dark:bg-[#241710] dark:text-[#F7BC46]">
-            <Lock className="h-5 w-5" strokeWidth={2.25} />
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
+            <Lock className="h-5 w-5" strokeWidth={2} />
           </div>
-          <p className="mt-3 text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+          <p className="mt-3 text-sm font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
             Precios, gastos, cobros, costos y balances son exclusivos del Administrador
           </p>
-          <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+          <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
             Los permisos se asignan según tu cuenta de Google en Más → Personas.
           </p>
         </div>
@@ -380,18 +382,18 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h1 className="font-display text-xl font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Dinero: Costos, Ventas y Balance
           </h1>
-          <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Valor de la pollona (S18):{' '}
-            <strong className="tabular-nums-mono text-[#3B2314] dark:text-[#FFF4E2]">
+            <strong className="tabular-nums text-[#2B1D10] dark:text-[#FFF8EC]">
               {formatCOP(valorPollonaCOP)}
             </strong>{' '}
             · Balance acumulado postura:{' '}
             <strong
-              className={`tabular-nums-mono ${
-                balanceAcumLote >= 0 ? 'text-[#3F6B23] dark:text-[#82B95C]' : 'text-[#C8372D] dark:text-[#E66358]'
+              className={`tabular-nums ${
+                balanceAcumLote >= 0 ? 'text-[#2E7D32] dark:text-[#7CD481]' : 'text-[#B3261E] dark:text-[#F27C74]'
               }`}
             >
               {formatCOP(balanceAcumLote)}
@@ -399,28 +401,29 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={onOpenNuevaVenta}
-            className={FARM_UI.btnPrimary}
+            className={FARM_UI.btnMoney}
           >
-            <ShoppingBag className="h-4 w-4" strokeWidth={2.25} />
-            Nueva venta
+            <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
+            <span>Vender huevos</span>
           </button>
           <button
             type="button"
             onClick={onOpenOtraSalida}
-            className={FARM_UI.btnSecondary}
+            className={FARM_UI.btnMoneyOutline}
           >
-            Otra salida
+            <ArrowUpRight className="h-6 w-6 shrink-0" strokeWidth={2} />
+            <span>Salida sin venta</span>
           </button>
           <button
             type="button"
             onClick={onDownloadExcel}
             className={FARM_UI.btnSecondary}
           >
-            <FileSpreadsheet className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+            <FileSpreadsheet className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
             Excel
           </button>
           <HelpButton
@@ -431,12 +434,12 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
       </div>
 
       {savedMsg && (
-        <div className="rounded-2xl border border-[#82B95C] bg-[#5B8C3A]/10 px-4 py-3 text-sm font-bold text-[#3F6B23] dark:border-[#5B8C3A] dark:bg-[#5B8C3A]/20 dark:text-[#B9E29C]">
+        <div className={`${FARM_UI.alertSuccess} px-4 py-3 text-sm font-bold`}>
           {savedMsg}
         </div>
       )}
 
-      <div className="inline-flex flex-wrap gap-1 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] p-1 dark:border-[#5C402D] dark:bg-[#33231A]">
+      <div className="inline-flex max-w-full flex-wrap gap-1 rounded-[16px] border border-[#E8D9B8] bg-[#FFFFFF] p-1 dark:border-[#4A3625] dark:bg-[#261B12]">
         {(
           [
             ['ventas', 'Ventas'],
@@ -455,19 +458,19 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
               setTab(id);
               setSavedMsg(null);
             }}
-            className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full px-3.5 text-xs font-bold whitespace-nowrap transition-colors ${
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] px-3.5 text-[13px] font-bold whitespace-nowrap transition-colors ${
               tab === id
-                ? 'bg-[#C8372D] text-white'
-                : 'text-[#6B4A2E] hover:bg-[#F7EBD5]/70 dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]'
+                ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                : 'text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4] dark:hover:bg-[#312317]'
             }`}
           >
             {label}
             {id === 'gastos' && pendientesRevisionGastos > 0 && (
               <span
-                className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                className={`rounded-full px-2 py-0.5 text-[13px] font-extrabold ${
                   tab === 'gastos'
-                    ? 'bg-white text-[#C8372D]'
-                    : 'bg-[#F2A81D] text-[#3B2314]'
+                    ? 'bg-white text-[#1F4A2A]'
+                    : 'bg-[#F2A81D] text-[#2B1D10]'
                 }`}
               >
                 {pendientesRevisionGastos}
@@ -565,24 +568,24 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           {currentProdCalc && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className={`${FARM_UI.card} p-3.5`}>
-                <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">Costo total S{currentProdCalc.semana}</p>
-                <p className="mt-1 tabular-nums-mono text-lg font-extrabold">{formatCOP(currentProdCalc.costoTotalSemanaCOP)}</p>
+                <p className="text-[13px] font-medium text-[#5E4630] dark:text-[#DFCEB4]">Costo total S{currentProdCalc.semana}</p>
+                <p className="mt-1 tabular-nums text-lg font-extrabold">{formatCOP(currentProdCalc.costoTotalSemanaCOP)}</p>
               </div>
               <div className={`${FARM_UI.card} p-3.5`}>
-                <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">Costo por huevo</p>
-                <p className="mt-1 tabular-nums-mono text-lg font-extrabold text-[#3F6B23] dark:text-[#82B95C]">
+                <p className="text-[13px] font-medium text-[#5E4630] dark:text-[#DFCEB4]">Costo por huevo</p>
+                <p className="mt-1 tabular-nums text-lg font-extrabold text-[#1F4A2A] dark:text-[#7CD481]">
                   {formatCOP(currentProdCalc.costoPorHuevoCOP)}
                 </p>
               </div>
               <div className={`${FARM_UI.card} p-3.5`}>
-                <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">Costo por docena</p>
-                <p className="mt-1 tabular-nums-mono text-lg font-extrabold">{formatCOP(currentProdCalc.costoPorDocenaCOP)}</p>
+                <p className="text-[13px] font-medium text-[#5E4630] dark:text-[#DFCEB4]">Costo por docena</p>
+                <p className="mt-1 tabular-nums text-lg font-extrabold">{formatCOP(currentProdCalc.costoPorDocenaCOP)}</p>
               </div>
               <div className={`${FARM_UI.card} p-3.5`}>
-                <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">
+                <p className="text-[13px] font-medium text-[#5E4630] dark:text-[#DFCEB4]">
                   Costo por panal ({huevosPorPanal})
                 </p>
-                <p className="mt-1 tabular-nums-mono text-lg font-extrabold">
+                <p className="mt-1 tabular-nums text-lg font-extrabold">
                   {formatCOP(
                     huevosPorPanal === 30
                       ? currentProdCalc.costoPorBandejaCOP
@@ -599,7 +602,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
             onSubmit={handleSaveProd}
             className={`${FARM_UI.card} p-4`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCC3A1] pb-3 dark:border-[#5C402D]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8D9B8] pb-3 dark:border-[#4A3625]">
               <div className="flex items-center gap-2">
                 <label className="text-sm font-bold">Semana:</label>
                 <select
@@ -608,7 +611,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                     setSelectedWeekProd(Number(e.target.value));
                     setProdDraft({});
                   }}
-                  className={`${FARM_UI.input} w-auto px-3 text-sm tabular-nums-mono`}
+                  className={`${FARM_UI.input} w-auto px-3 text-sm tabular-nums`}
                 >
                   {Array.from({ length: 72 }, (_, i) => i + 19).map((w) => (
                     <option key={w} value={w}>
@@ -617,12 +620,12 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                   ))}
                 </select>
               </div>
-              <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="inline-flex min-h-[48px] cursor-pointer items-center gap-2 text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 <input
                   type="checkbox"
                   checked={activeProdForm.esMensual}
                   onChange={(e) => setProdDraft({ ...prodDraft, esMensual: e.target.checked })}
-                  className="h-5 w-5 accent-[#C8372D]"
+                  className="h-5 w-5 accent-[#1F4A2A]"
                 />
                 Digitar valores mensuales (convierte × 12/52)
               </label>
@@ -647,7 +650,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                 ] as const
               ).map(([key, label]) => (
                 <div key={key}>
-                  <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                     {label} (COP)
                   </label>
                   <input
@@ -658,7 +661,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                     onChange={(e) =>
                       setProdDraft({ ...prodDraft, [key]: Math.max(0, Number(e.target.value)) })
                     }
-                    className={`${FARM_UI.input} mt-1 tabular-nums-mono`}
+                    className={`${FARM_UI.input} mt-1 tabular-nums`}
                   />
                 </div>
               ))}
@@ -676,37 +679,37 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
 
           {currentProdCalc && (
             <div className={FARM_UI.card}>
-              <div className="border-b border-[#DCC3A1] px-4 py-3 text-sm font-bold dark:border-[#5C402D]">
+              <div className="border-b border-[#E8D9B8] px-4 py-3 text-sm font-bold dark:border-[#4A3625]">
                 Desglose por cuenta — Semana {currentProdCalc.semana}
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs">
+              <HorizontalScrollTable className="pt-2">
+                <table className="w-full border-collapse text-left text-[13px]">
                   <thead>
-                    <tr className="border-b border-[#DCC3A1] bg-[#FFF8EC] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+                    <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
                       <th className="px-3 py-2.5 font-semibold">Rubro</th>
                       <th className="px-3 py-2.5 text-right font-semibold">Total COP</th>
                       <th className="px-3 py-2.5 text-right font-semibold">$/huevo</th>
                       <th className="px-3 py-2.5 text-right font-semibold">% Part.</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+                  <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                     {RUBROS_PRODUCCION_KEYS.map((k) => (
                       <tr key={k}>
                         <td className="px-3 py-2">{RUBROS_PRODUCCION_LABELS[k]}</td>
-                        <td className="px-3 py-2 text-right tabular-nums-mono">
+                        <td className="px-3 py-2 text-right tabular-nums">
                           {formatCOP(currentProdCalc.rubrosCOP[k])}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums-mono">
+                        <td className="px-3 py-2 text-right tabular-nums">
                           {formatNumber(currentProdCalc.costoPorHuevoRubroCOP[k], 1)}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums-mono">
+                        <td className="px-3 py-2 text-right tabular-nums">
                           {formatPercent(currentProdCalc.participacionPct[k], 1)}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </HorizontalScrollTable>
             </div>
           )}
         </div>
@@ -719,7 +722,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
             onSubmit={handleSaveLev}
             className={`${FARM_UI.card} p-4`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCC3A1] pb-3 dark:border-[#5C402D]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8D9B8] pb-3 dark:border-[#4A3625]">
               <div className="flex items-center gap-2">
                 <label className="text-sm font-bold">Semana levante:</label>
                 <select
@@ -728,7 +731,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                     setSelectedWeekLev(Number(e.target.value));
                     setLevDraft({});
                   }}
-                  className={`${FARM_UI.input} w-auto px-3 text-sm tabular-nums-mono`}
+                  className={`${FARM_UI.input} w-auto px-3 text-sm tabular-nums`}
                 >
                   {Array.from({ length: 18 }, (_, i) => i + 1).map((w) => (
                     <option key={w} value={w}>
@@ -737,7 +740,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                   ))}
                 </select>
               </div>
-              <span className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <span className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                 Alimento y vacunas se toman solos del registro diario y calendario
               </span>
             </div>
@@ -763,7 +766,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                 ] as const
               ).map(([key, label]) => (
                 <div key={key}>
-                  <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                     {label} (COP)
                   </label>
                   <input
@@ -774,7 +777,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                     onChange={(e) =>
                       setLevDraft({ ...levDraft, [key]: Math.max(0, Number(e.target.value)) })
                     }
-                    className={`${FARM_UI.input} mt-1 tabular-nums-mono`}
+                    className={`${FARM_UI.input} mt-1 tabular-nums`}
                   />
                 </div>
               ))}
@@ -791,10 +794,10 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           </form>
 
           <div className={FARM_UI.card}>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
+            <HorizontalScrollTable className="pt-2">
+              <table className="w-full border-collapse text-left text-[13px]">
                 <thead>
-                  <tr className="border-b border-[#DCC3A1] bg-[#FFF8EC] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+                  <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
                     <th className="px-3 py-3 font-semibold">Sem</th>
                     <th className="px-3 py-3 text-right font-semibold">Alimento</th>
                     <th className="px-3 py-3 text-right font-semibold">Vacunas</th>
@@ -803,30 +806,30 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                     <th className="px-3 py-3 text-right font-semibold">Acum./ave</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+                <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                   {costosLevanteCalculados.map((c) => (
                     <tr key={c.semana}>
-                      <td className="px-3 py-2.5 font-bold tabular-nums-mono">S{c.semana}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                      <td className="px-3 py-2.5 font-bold tabular-nums">S{c.semana}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
                         {formatCOP(c.alimentoAutoCOP)}
                       </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                      <td className="px-3 py-2.5 text-right tabular-nums">
                         {formatCOP(c.vacunasAutoCOP)}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-medium tabular-nums-mono">
+                      <td className="px-3 py-2.5 text-right font-medium tabular-nums">
                         {formatCOP(c.totalSemanaCOP)}
                       </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                      <td className="px-3 py-2.5 text-right tabular-nums">
                         {formatCOP(c.valorPorAveSemanaCOP)}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-bold tabular-nums-mono">
+                      <td className="px-3 py-2.5 text-right font-bold tabular-nums">
                         {formatCOP(c.valorAcumuladoPorAveCOP)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </HorizontalScrollTable>
           </div>
         </div>
       )}
@@ -841,12 +844,12 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           }}
           className={`${FARM_UI.card} p-5`}
         >
-          <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h2 className="font-display text-base font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Parámetros de amortización y costos automáticos
           </h2>
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-sm font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-sm font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Valor residual de la gallina (%)
               </label>
               <input
@@ -858,11 +861,11 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                 onChange={(e) =>
                   setParamDraft({ ...paramDraft, valorResidualPct: Number(e.target.value) })
                 }
-                className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
+                className={`${FARM_UI.input} mt-1.5 tabular-nums`}
               />
             </div>
             <div>
-              <label className="block text-sm font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-sm font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Semanas de amortización (vida productiva)
               </label>
               <input
@@ -874,11 +877,11 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                 onChange={(e) =>
                   setParamDraft({ ...paramDraft, semanasAmortizacion: Number(e.target.value) })
                 }
-                className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
+                className={`${FARM_UI.input} mt-1.5 tabular-nums`}
               />
             </div>
             <div>
-              <label className="block text-sm font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-sm font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Precio unitario de bandeja (COP)
               </label>
               <input
@@ -889,11 +892,11 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                 onChange={(e) =>
                   setParamDraft({ ...paramDraft, precioBandejaCOP: Number(e.target.value) })
                 }
-                className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
+                className={`${FARM_UI.input} mt-1.5 tabular-nums`}
               />
             </div>
             <div>
-              <label className="block text-sm font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-sm font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Precio por kg alimento por defecto (COP)
               </label>
               <input
@@ -907,7 +910,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                     precioKgAlimentoDefectoCOP: Number(e.target.value),
                   })
                 }
-                className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
+                className={`${FARM_UI.input} mt-1.5 tabular-nums`}
               />
             </div>
           </div>

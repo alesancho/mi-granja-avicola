@@ -42,10 +42,10 @@ export const SimpleLineChart: React.FC<SimpleLineChartProps> = ({
   if (validPoints.length === 0) {
     return (
       <div className={`${FARM_UI.card} p-5`}>
-        <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+        <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
           {title}
         </h3>
-        <div className="mt-4 flex h-44 items-center justify-center rounded-2xl border border-[#E8D6BC] bg-[#FFF8EC] px-4 text-center text-sm text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+        <div className="mt-4 flex h-44 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFF8EC] px-4 text-center text-sm text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
           {emptyMessage}
         </div>
       </div>
@@ -60,7 +60,7 @@ export const SimpleLineChart: React.FC<SimpleLineChartProps> = ({
 
   return (
     <div className={`${FARM_UI.card} p-5`}>
-      <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+      <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
         {title}
       </h3>
       <div className="mt-3 h-56 w-full">
@@ -69,11 +69,11 @@ export const SimpleLineChart: React.FC<SimpleLineChartProps> = ({
             <CartesianGrid strokeDasharray="3 3" stroke={FARM_CHART_COLORS.gridLight} opacity={0.75} />
             <XAxis
               dataKey="label"
-              tick={{ fontSize: 11, fill: '#6B4A2E' }}
+              tick={{ fontSize: 12, fill: '#5E4630' }}
               tickLine={false}
             />
             <YAxis
-              tick={{ fontSize: 11, fill: '#6B4A2E' }}
+              tick={{ fontSize: 12, fill: '#5E4630' }}
               tickLine={false}
               axisLine={false}
             />
@@ -84,15 +84,15 @@ export const SimpleLineChart: React.FC<SimpleLineChartProps> = ({
               }}
               contentStyle={{
                 borderRadius: '14px',
-                border: '1px solid #DCC3A1',
-                backgroundColor: '#FFFDF7',
-                color: '#3B2314',
-                fontSize: '12px',
+                border: '1px solid #E8D9B8',
+                backgroundColor: '#FFFFFF',
+                color: '#2B1D10',
+                fontSize: '13px',
               }}
             />
             <Legend
               formatter={(value) => (value === 'real' ? 'Real' : 'Guía')}
-              wrapperStyle={{ fontSize: '12px' }}
+              wrapperStyle={{ fontSize: '13px' }}
             />
             <Line
               type="monotone"

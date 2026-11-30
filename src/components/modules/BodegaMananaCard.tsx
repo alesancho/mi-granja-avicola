@@ -28,6 +28,7 @@ import {
 } from '../../utils/formatters';
 import { generateUUID, nextHlc } from '../../utils/hlc';
 import { QualityEggChip } from '../ui/FarmIllustrations';
+import { HorizontalScrollTable } from '../ui/HorizontalScrollTable';
 
 interface BodegaMananaCardProps {
   granjaId: string;
@@ -156,24 +157,24 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
 
   const semaforoBadge = (sem: 'verde' | 'amarillo' | 'rojo' | 'sin_pedido', diffHuevos: number) => {
     if (sem === 'sin_pedido') {
-      return <span className="text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">Sin pedido</span>;
+      return <span className={FARM_UI.helperText}>Sin pedido</span>;
     }
     if (sem === 'verde') {
       return (
-        <span className="inline-flex items-center rounded-full bg-[#EDF5E6] px-2.5 py-0.5 text-[11px] font-extrabold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
+        <span className="inline-flex items-center rounded-full bg-[#EAF5EB] px-2.5 py-0.5 text-[13px] font-extrabold text-[#2E7D32] dark:bg-[#1B341E] dark:text-[#A8E6AC]">
           Alcanza (+{formatPanalesYHuevos(diffHuevos, huevosPorPanal, 'panales', false)})
         </span>
       );
     }
     if (sem === 'amarillo') {
       return (
-        <span className="inline-flex items-center rounded-full bg-[#FEF4DA] px-2.5 py-0.5 text-[11px] font-extrabold text-[#8A5A00] dark:bg-[#473317] dark:text-[#FCE09A]">
+        <span className="inline-flex items-center rounded-full bg-[#FFF1D6] px-2.5 py-0.5 text-[13px] font-extrabold text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
           Justo (+{formatPanalesYHuevos(diffHuevos, huevosPorPanal, 'panales', false)})
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center rounded-full bg-[#FDECEA] px-2.5 py-0.5 text-[11px] font-extrabold text-[#C8372D] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+      <span className="inline-flex items-center rounded-full bg-[#FDECEB] px-2.5 py-0.5 text-[13px] font-extrabold text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#FFDAD6]">
         Falta {formatPanalesYHuevos(Math.abs(diffHuevos), huevosPorPanal, 'panales', false)}
       </span>
     );
@@ -181,30 +182,30 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
 
   return (
     <div className={`${FARM_UI.card} overflow-hidden`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCC3A1] bg-[#FFF8EC] px-4 py-3.5 dark:border-[#5C402D] dark:bg-[#2C1D14]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8D9B8] bg-[#FFF8EC] px-4 py-3.5 dark:border-[#4A3625] dark:bg-[#312317]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            <h2 className={`text-base ${FARM_UI.headingText}`}>
               Bodega para mañana ({formatDateCO(bodegaManana.fechaManana)})
             </h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#F2A81D]/25 px-2.5 py-0.5 text-[11px] font-extrabold text-[#6B4200] dark:text-[#F7BC46]">
-              <Sparkles className="h-3 w-3" strokeWidth={2.25} />
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#F2A81D]/25 px-2.5 py-0.5 text-[13px] font-extrabold text-[#8A5300] dark:text-[#F5B536]">
+              <Sparkles className="h-3.5 w-3.5" strokeWidth={2} />
               {bodegaManana.metodo === 'guia'
                 ? 'Guía + mezcla 7 días'
                 : 'Promedio últimos 7 días'}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className={`mt-0.5 ${FARM_UI.helperText}`}>
             En bodega hoy:{' '}
-            <strong className="text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+            <strong className="text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
               {formatPanalesYHuevos(bodegaManana.totalEnBodegaHuevos, huevosPorPanal)}
             </strong>{' '}
             + Estimado mañana:{' '}
-            <strong className="text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+            <strong className="text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
               {formatPanalesYHuevos(bodegaManana.totalEstimadoMananaHuevos, huevosPorPanal)}
             </strong>{' '}
             = Total disponible:{' '}
-            <strong className="text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+            <strong className="text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
               {formatPanalesYHuevos(bodegaManana.totalDisponibleMananaHuevos, huevosPorPanal)}
             </strong>
           </p>
@@ -214,7 +215,7 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
           <button
             type="button"
             onClick={onOpenBodega}
-            className={`${FARM_UI.btnSecondary} min-h-[40px] px-3.5 text-xs`}
+            className={`${FARM_UI.btnSecondary} !min-h-[44px] px-3.5 text-[13px]`}
           >
             Abrir bodega
           </button>
@@ -222,9 +223,9 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
             <button
               type="button"
               onClick={() => setShowOrderForm((v) => !v)}
-              className={`${FARM_UI.btnYolk} min-h-[40px] px-3.5 text-xs`}
+              className={`${FARM_UI.btnMoneyOutline} !min-h-[44px] px-3.5 text-[14px]`}
             >
-              <ClipboardList className="h-3.5 w-3.5" strokeWidth={2.25} />
+              <ClipboardList className="h-4 w-4" strokeWidth={2} />
               Pedido para mañana
             </button>
           )}
@@ -235,14 +236,14 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
       {isAdmin && showOrderForm && (
         <form
           onSubmit={handleGuardarPedido}
-          className="border-b border-[#DCC3A1] bg-[#FFFDF7] p-4 dark:border-[#5C402D] dark:bg-[#33231A]"
+          className="border-b border-[#E8D9B8] bg-[#FFFFFF] p-4 dark:border-[#4A3625] dark:bg-[#261B12]"
         >
-          <p className="text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-            Nuevo pedido para entregar mañana ({formatDateCO(bodegaManana.fechaManana)})
+          <p className="text-[13px] font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+            Agregar pedido para entregar mañana ({formatDateCO(bodegaManana.fechaManana)})
           </p>
 
           {errorMsg && (
-            <p className="mt-2 text-xs font-bold text-[#C8372D] dark:text-[#FF8C82]">{errorMsg}</p>
+            <p className={`mt-2 px-3 py-2 text-[13px] font-bold ${FARM_UI.alertDanger}`}>{errorMsg}</p>
           )}
 
           <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -298,7 +299,7 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
               value={cantidad}
               onChange={(e) => setCantidad(e.target.value)}
               placeholder="Cantidad"
-              className={`${FARM_UI.input} tabular-nums-mono`}
+              className={`${FARM_UI.input} tabular-nums`}
             />
             <select
               value={unidad}
@@ -314,19 +315,19 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
               onClick={handleAddLineToPedido}
               className={FARM_UI.btnSecondary}
             >
-              <Plus className="h-4 w-4" strokeWidth={2.25} />
+              <Plus className="h-4 w-4" strokeWidth={2} />
               Otra calidad
             </button>
           </div>
 
           {extraItems.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5 text-xs">
+            <div className="mt-2.5 flex flex-wrap gap-1.5 text-[13px]">
               {extraItems.map((it, idx) => (
                 <span
                   key={`${it.calidad}-${idx}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-3 py-1 font-bold dark:border-[#5C402D] dark:bg-[#241710]"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#E8D9B8] bg-[#FFF8EC] px-3 py-1 font-bold text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#FFF8EC]"
                 >
-                  {getCalidadLabel(it.calidad)}: {formatInteger(it.cantidadHuevos)} h.
+                  {getCalidadLabel(it.calidad)}: {formatInteger(it.cantidadHuevos)} huevos
                 </span>
               ))}
             </div>
@@ -349,14 +350,14 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
 
       {/* Tabla comparativa: En bodega + Estimado vs Pedidos */}
       {rowsVisibles.length === 0 ? (
-        <div className="p-5 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+        <div className={`p-5 text-center ${FARM_UI.helperText}`}>
           Registra al menos un día de producción y clasificación para proyectar la bodega de mañana.
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
+        <HorizontalScrollTable className="pt-2">
+          <table className="w-full border-collapse text-left text-[13px]">
             <thead>
-              <tr className="border-b border-[#DCC3A1] bg-[#FFFDF7] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+              <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
                 <th className="px-3 py-2.5 font-semibold">Calidad</th>
                 <th className="px-3 py-2.5 text-right font-semibold">En bodega</th>
                 <th className="px-3 py-2.5 text-right font-semibold">Estimado mañana</th>
@@ -365,25 +366,25 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
                 <th className="px-3 py-2.5 text-right font-semibold">Estado</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+            <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
               {rowsVisibles.map((r) => (
                 <tr key={r.calidad}>
                   <td className="px-3 py-2.5 font-semibold">
                     <QualityEggChip calidad={r.calidad} compact />
                   </td>
-                  <td className="px-3 py-2.5 text-right font-bold tabular-nums-mono">
+                  <td className="px-3 py-2.5 text-right font-bold tabular-nums text-[#2B1D10] dark:text-[#FFF8EC]">
                     {formatPanalesYHuevos(r.enBodegaHuevos, huevosPorPanal)}
                   </td>
-                  <td className="px-3 py-2.5 text-right text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+                  <td className="px-3 py-2.5 text-right text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
                     +{formatPanalesYHuevos(r.estimadoMananaHuevos, huevosPorPanal)}{' '}
-                    <span className="ml-1 rounded bg-[#EDF5E6] px-1.5 py-0.5 text-[10px] font-bold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
+                    <span className="ml-1 rounded bg-[#EAF5EB] px-1.5 py-0.5 text-[13px] font-bold text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]">
                       estimado
                     </span>
                   </td>
-                  <td className="px-3 py-2.5 text-right font-extrabold tabular-nums-mono">
+                  <td className="px-3 py-2.5 text-right font-extrabold tabular-nums text-[#2B1D10] dark:text-[#FFF8EC]">
                     {formatPanalesYHuevos(r.totalMananaHuevos, huevosPorPanal)}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                  <td className="px-3 py-2.5 text-right tabular-nums text-[#2B1D10] dark:text-[#FFF8EC]">
                     {r.pedidoMananaHuevos > 0
                       ? formatPanalesYHuevos(r.pedidoMananaHuevos, huevosPorPanal)
                       : '—'}
@@ -395,20 +396,20 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
               ))}
             </tbody>
           </table>
-        </div>
+        </HorizontalScrollTable>
       )}
 
       {/* Lista de pedidos pendientes para mañana */}
       {isAdmin && bodegaManana.pedidosManana.length > 0 && (
-        <div className="border-t border-[#DCC3A1] bg-[#FFF8EC]/60 px-4 py-3 dark:border-[#5C402D] dark:bg-[#241710]/60">
-          <p className="text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+        <div className="border-t border-[#E8D9B8] bg-[#FFFDF7] px-4 py-3 dark:border-[#4A3625] dark:bg-[#312317]/70">
+          <p className="text-[13px] font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Pedidos registrados para mañana ({bodegaManana.pedidosManana.length})
           </p>
           <div className="mt-2 space-y-1.5">
             {bodegaManana.pedidosManana.map((p) => (
               <div
                 key={p.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCC3A1] bg-[#FFFDF7] px-3 py-2 text-xs dark:border-[#5C402D] dark:bg-[#33231A]"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8D9B8] bg-[#FFFFFF] px-3 py-2 text-[13px] text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]"
               >
                 <div>
                   <strong>{p.clienteNombre}</strong> ·{' '}
@@ -429,18 +430,18 @@ export const BodegaMananaCard: React.FC<BodegaMananaCardProps> = ({
                   <button
                     type="button"
                     onClick={() => handleToggleEntregado(p)}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[#EDF5E6] px-2.5 text-[11px] font-bold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[#EAF5EB] px-3 text-[13px] font-bold text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]"
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                    <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
                     Entregado
                   </button>
                   <button
                     type="button"
                     onClick={() => onDeletePedido(p.id)}
-                    className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FDECEA] dark:text-[#E66358]"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#B3261E] hover:bg-[#FDECEB] dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
                     aria-label="Eliminar pedido"
                   >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                    <Trash2 className="h-4 w-4" strokeWidth={2} />
                   </button>
                 </div>
               </div>

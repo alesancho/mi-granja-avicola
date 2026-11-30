@@ -338,12 +338,12 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
       ======================================================================== */}
       <div className={`p-4 sm:p-5 ${FARM_UI.card}`}>
         <div className="flex items-start gap-2.5">
-          <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+          <ClipboardList className="mt-0.5 h-5 w-5 shrink-0 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
           <div>
             <h2 className={`text-base ${FARM_UI.headingText}`}>
               Revisar lotes y datos antiguos
             </h2>
-            <p className={`mt-1 text-xs leading-relaxed ${FARM_UI.mutedText}`}>
+            <p className={`mt-1 leading-relaxed ${FARM_UI.helperText}`}>
               Revisa cuántos registros tiene cada lote antes de decidir si alguno es de prueba o antiguo.
               Nada se borra automáticamente: tú eliges exactamente qué lotes marcar.
             </p>
@@ -351,7 +351,7 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
         </div>
 
         {lotSummaries.length === 0 ? (
-          <p className={`mt-3 rounded-2xl border border-dashed border-[#DCC3A1] px-4 py-4 text-center text-xs ${FARM_UI.mutedText} dark:border-[#5C402D]`}>
+          <p className={`mt-3 rounded-[16px] border border-dashed border-[#E8D9B8] px-4 py-4 text-center ${FARM_UI.helperText} dark:border-[#4A3625]`}>
             No hay lotes registrados en esta granja.
           </p>
         ) : (
@@ -361,10 +361,10 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
               return (
                 <label
                   key={item.loteId}
-                  className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition-colors ${
+                  className={`flex cursor-pointer items-start gap-3 rounded-[16px] border p-3.5 transition-colors ${
                     checked
-                      ? 'border-[#C8372D] bg-[#FDECEA]/70 dark:border-[#E66358] dark:bg-[#42201D]/60'
-                      : 'border-[#E5D1B3] bg-[#FFF8EC]/70 dark:border-[#5C402D] dark:bg-[#241710]'
+                      ? 'border-[#B3261E] bg-[#FDECEB]/80 dark:border-[#F27C74] dark:bg-[#4A1D19]/70'
+                      : 'border-[#E8D9B8] bg-[#FFF8EC] dark:border-[#4A3625] dark:bg-[#312317]'
                   }`}
                 >
                   <input
@@ -376,43 +376,43 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
                         on ? [...prev, item.loteId] : prev.filter((id) => id !== item.loteId)
                       );
                     }}
-                    className="mt-1 h-5 w-5 shrink-0 accent-[#C8372D]"
+                    className="mt-1 h-5 w-5 shrink-0 accent-[#B3261E]"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                      <span className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                         {item.numeroLote}
                       </span>
-                      <span className={`text-xs ${FARM_UI.mutedText}`}>
+                      <span className={FARM_UI.helperText}>
                         Galpón {item.numeroGalpon}
                       </span>
                       {item.esEjemplo && (
-                        <span className="rounded-full bg-[#FEF4DA] px-2 py-0.5 text-[10px] font-extrabold text-[#6B4200] dark:bg-[#473317] dark:text-[#FCE09A]">
+                        <span className="rounded-full bg-[#FFF1D6] px-2.5 py-0.5 text-[13px] font-extrabold text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
                           Ejemplo
                         </span>
                       )}
                     </div>
-                    <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
-                      Nacimiento: <strong className="text-[#3B2314] dark:text-[#FFF4E2]">{formatDateCO(item.fechaNacimiento)}</strong> ·{' '}
-                      Aves: <strong className="tabular-nums-mono text-[#3B2314] dark:text-[#FFF4E2]">{formatInteger(item.avesVivasAprox)}</strong> / {formatInteger(item.pollitasRecibidas)}
+                    <p className={`mt-1 ${FARM_UI.helperText}`}>
+                      Nacimiento: <strong className="text-[#2B1D10] dark:text-[#FFF8EC]">{formatDateCO(item.fechaNacimiento)}</strong> ·{' '}
+                      Aves: <strong className="tabular-nums text-[#2B1D10] dark:text-[#FFF8EC]">{formatInteger(item.avesVivasAprox)}</strong> / {formatInteger(item.pollitasRecibidas)}
                     </p>
-                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                      <span className="rounded-xl bg-[#FFFDF7] px-2 py-0.5 border border-[#E5D1B3] dark:bg-[#33231A] dark:border-[#5C402D]">
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
+                      <span className="rounded-xl border border-[#E8D9B8] bg-[#FFFFFF] px-2.5 py-0.5 dark:border-[#4A3625] dark:bg-[#261B12]">
                         Recogidas: {formatInteger(item.recogidasCount)}
                       </span>
-                      <span className="rounded-xl bg-[#FFFDF7] px-2 py-0.5 border border-[#E5D1B3] dark:bg-[#33231A] dark:border-[#5C402D]">
+                      <span className="rounded-xl border border-[#E8D9B8] bg-[#FFFFFF] px-2.5 py-0.5 dark:border-[#4A3625] dark:bg-[#261B12]">
                         Alimento: {formatInteger(item.alimentoCount)}
                       </span>
-                      <span className="rounded-xl bg-[#FFFDF7] px-2 py-0.5 border border-[#E5D1B3] dark:bg-[#33231A] dark:border-[#5C402D]">
+                      <span className="rounded-xl border border-[#E8D9B8] bg-[#FFFFFF] px-2.5 py-0.5 dark:border-[#4A3625] dark:bg-[#261B12]">
                         Aves: {formatInteger(item.avesCount)}
                       </span>
-                      <span className="rounded-xl bg-[#FFFDF7] px-2 py-0.5 border border-[#E5D1B3] dark:bg-[#33231A] dark:border-[#5C402D]">
+                      <span className="rounded-xl border border-[#E8D9B8] bg-[#FFFFFF] px-2.5 py-0.5 dark:border-[#4A3625] dark:bg-[#261B12]">
                         Ventas: {formatInteger(item.ventasCount)}
                       </span>
-                      <span className="rounded-xl bg-[#FFFDF7] px-2 py-0.5 border border-[#E5D1B3] dark:bg-[#33231A] dark:border-[#5C402D]">
+                      <span className="rounded-xl border border-[#E8D9B8] bg-[#FFFFFF] px-2.5 py-0.5 dark:border-[#4A3625] dark:bg-[#261B12]">
                         Gastos: {formatInteger(item.gastosCount)}
                       </span>
-                      <span className="rounded-xl bg-[#FFFDF7] px-2 py-0.5 border border-[#E5D1B3] dark:bg-[#33231A] dark:border-[#5C402D]">
+                      <span className="rounded-xl border border-[#E8D9B8] bg-[#FFFFFF] px-2.5 py-0.5 dark:border-[#4A3625] dark:bg-[#261B12]">
                         Bodega: {formatInteger(item.movimientosBodegaCount)}
                       </span>
                     </div>
@@ -422,20 +422,20 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             })}
 
             {reviewLotsPlan && (
-              <div className="rounded-2xl border border-[#C8372D] bg-[#FDECEA] p-3.5 text-xs dark:border-[#E66358] dark:bg-[#42201D]">
-                <p className="font-extrabold text-[#8E211A] dark:text-[#FFDAD6]">
+              <div className={`p-3.5 text-[13px] ${FARM_UI.alertDanger}`}>
+                <p className="font-extrabold">
                   Seleccionados {selectedLotIdsForReview.length} lote(s): {reviewLotsPlan.resumenTexto}
                 </p>
-                <p className="mt-1 text-[#6A1B16] dark:text-[#F5C6C2]">
+                <p className="mt-1">
                   {reviewLotsPlan.impactoFinanciero}
                 </p>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => setConfirmReviewLotsOpen(true)}
-                  className={`${FARM_UI.btnDanger} mt-3 !min-h-[44px] w-full text-xs sm:w-auto sm:px-5`}
+                  className={`${FARM_UI.btnDanger} mt-3 !min-h-[44px] w-full text-[13px] sm:w-auto sm:px-5`}
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-4 w-4" strokeWidth={2} />
                   Eliminar lotes marcados ({selectedLotIdsForReview.length})
                 </button>
               </div>
@@ -447,16 +447,16 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
       {/* ========================================================================
           PARTE B: ZONA DE PELIGRO — DATOS Y LIMPIEZA (SOLO ADMIN)
       ======================================================================== */}
-      <div className="rounded-[24px] border-2 border-[#C8372D] bg-[#FFFDF7] p-4 shadow-sm sm:p-5 dark:border-[#E66358] dark:bg-[#33231A]">
+      <div className="rounded-[20px] border-2 border-[#B3261E] bg-[#FFFFFF] p-4 shadow-sm sm:p-5 dark:border-[#F27C74] dark:bg-[#261B12]">
         <div className="flex items-start gap-2.5">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#FCE8E6] text-[#C8372D] dark:bg-[#4A221F] dark:text-[#FF8A80]">
-            <ShieldAlert className="h-5 w-5" strokeWidth={2.25} />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#FDECEB] text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#F27C74]">
+            <ShieldAlert className="h-5 w-5" strokeWidth={2} />
           </div>
           <div>
-            <h2 className="font-display text-base font-extrabold text-[#C8372D] dark:text-[#FF8A80]">
+            <h2 className="font-display text-base font-extrabold text-[#B3261E] dark:text-[#F27C74]">
               Datos y limpieza (Zona de peligro)
             </h2>
-            <p className={`mt-1 text-xs leading-relaxed ${FARM_UI.mutedText}`}>
+            <p className={`mt-1 leading-relaxed ${FARM_UI.helperText}`}>
               Solo visible para el Administrador. Borra registros erróneos, un día, un rango de fechas, un lote entero o reinicia módulos completos.
               Al confirmar en esta zona el borrado es <strong>definitivo</strong> en la nube y en todos los teléfonos sincronizados (solo la papelera fila por fila tiene Deshacer por 10 segundos).
             </p>
@@ -465,16 +465,16 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
 
         {/* Barra de progreso o reanudación en la nube */}
         {(cloudDeleteProgress || deletionCheckpoint) && (
-          <div className="mt-4 rounded-2xl border border-[#F2A81D] bg-[#FFF8E4] p-3.5 text-xs dark:border-[#F7BC46] dark:bg-[#3A2B18]">
+          <div className={`mt-4 p-3.5 text-[13px] ${FARM_UI.alertWarning}`}>
             {cloudDeleteProgress ? (
               <>
-                <p className="font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                <p className="font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                   Limpiando nube en lotes... {formatInteger(cloudDeleteProgress.done)} /{' '}
                   {formatInteger(cloudDeleteProgress.total)} documentos
                 </p>
-                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#E5D1B3] dark:bg-[#5C402D]">
+                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#E8D9B8] dark:bg-[#4A3625]">
                   <div
-                    className="h-full bg-[#C8372D] transition-all"
+                    className="h-full bg-[#B3261E] transition-all"
                     style={{
                       width: `${
                         cloudDeleteProgress.total > 0
@@ -488,11 +488,11 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             ) : deletionCheckpoint ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="font-extrabold text-[#7A5100] dark:text-[#FCE09A]">
+                  <p className="font-extrabold">
                     Borrado en la nube pendiente de terminar ({deletionCheckpoint.remainingPaths.length} documentos restantes)
                   </p>
                   {deletionCheckpoint.pausedReason && (
-                    <p className="mt-0.5 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <p className={`mt-0.5 ${FARM_UI.helperText}`}>
                       {deletionCheckpoint.pausedReason}
                     </p>
                   )}
@@ -501,9 +501,9 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void onResumeCloudDeletion()}
-                  className={`${FARM_UI.btnYolk} !min-h-[40px] px-4 text-xs`}
+                  className={`${FARM_UI.btnDanger} !min-h-[44px] px-4 text-[14px]`}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
+                  <RefreshCw className="h-4 w-4" strokeWidth={2} />
                   Reanudar limpieza
                 </button>
               </div>
@@ -512,11 +512,11 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
         )}
 
         {/* 2. Borrar los datos de un día */}
-        <div className="mt-4 rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/60 p-4 dark:border-[#5C402D] dark:bg-[#241710]">
+        <div className={`mt-4 p-4 ${FARM_UI.cardSoft}`}>
           <h3 className={`text-sm ${FARM_UI.headingText}`}>
             1. Borrar los datos de un día
           </h3>
-          <p className={`mt-0.5 text-xs ${FARM_UI.mutedText}`}>
+          <p className={`mt-0.5 ${FARM_UI.helperText}`}>
             Elige lote y fecha para eliminar las recogidas, alimento, aves y alertas de ese día puntual.
           </p>
           <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -541,12 +541,12 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
               aria-label="Fecha para borrar datos del día"
               value={dayFecha}
               onChange={(e) => setDayFecha(e.target.value)}
-              className={`${FARM_UI.input} !min-h-[44px] !text-sm tabular-nums-mono`}
+              className={`${FARM_UI.input} !min-h-[44px] !text-sm tabular-nums`}
             />
           </div>
           {dayPlan && (
-            <div className="mt-3 rounded-xl border border-[#DCC3A1] bg-[#FFFDF7] p-3 text-xs dark:border-[#5C402D] dark:bg-[#33231A]">
-              <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+            <div className={`mt-3 p-3 text-[13px] ${FARM_UI.card}`}>
+              <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Resumen previo: {dayPlan.resumenTexto}
               </p>
               <p className={`mt-1 ${FARM_UI.mutedText}`}>{dayPlan.impactoFinanciero}</p>
@@ -556,19 +556,19 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             type="button"
             disabled={busy || !dayPlan || dayPlan.totalRegistros === 0}
             onClick={() => setConfirmDayOpen(true)}
-            className={`${FARM_UI.btnDanger} mt-3 !min-h-[44px] w-full text-xs sm:w-auto sm:px-5 disabled:opacity-45`}
+            className={`${FARM_UI.btnDanger} mt-3 !min-h-[44px] w-full text-[13px] sm:w-auto sm:px-5 disabled:opacity-45`}
           >
-            <Trash2 className="h-4 w-4" />
+            <Trash2 className="h-4 w-4" strokeWidth={2} />
             Borrar datos de ese día
           </button>
         </div>
 
         {/* 3. Borrar rango de fechas de un lote */}
-        <div className="mt-3 rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/60 p-4 dark:border-[#5C402D] dark:bg-[#241710]">
+        <div className={`mt-3 p-4 ${FARM_UI.cardSoft}`}>
           <h3 className={`text-sm ${FARM_UI.headingText}`}>
             2. Borrar rango de fechas de un lote
           </h3>
-          <p className={`mt-0.5 text-xs ${FARM_UI.mutedText}`}>
+          <p className={`mt-0.5 ${FARM_UI.helperText}`}>
             Elimina todos los registros diarios y movimientos de ese lote entre las fechas elegidas.
           </p>
           <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -593,24 +593,24 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
               aria-label="Fecha desde"
               value={rangeDesde}
               onChange={(e) => setRangeDesde(e.target.value)}
-              className={`${FARM_UI.input} !min-h-[44px] !text-sm tabular-nums-mono`}
+              className={`${FARM_UI.input} !min-h-[44px] !text-sm tabular-nums`}
             />
             <input
               type="date"
               aria-label="Fecha hasta"
               value={rangeHasta}
               onChange={(e) => setRangeHasta(e.target.value)}
-              className={`${FARM_UI.input} !min-h-[44px] !text-sm tabular-nums-mono`}
+              className={`${FARM_UI.input} !min-h-[44px] !text-sm tabular-nums`}
             />
           </div>
           {rangeDesde > rangeHasta && (
-            <p className="mt-2 text-xs font-bold text-[#C8372D] dark:text-[#FF8A80]">
+            <p className="mt-2 text-[13px] font-bold text-[#B3261E] dark:text-[#F27C74]">
               La fecha inicial debe ser menor o igual a la fecha final.
             </p>
           )}
           {rangePlan && (
-            <div className="mt-3 rounded-xl border border-[#DCC3A1] bg-[#FFFDF7] p-3 text-xs dark:border-[#5C402D] dark:bg-[#33231A]">
-              <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+            <div className={`mt-3 p-3 text-[13px] ${FARM_UI.card}`}>
+              <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Resumen previo: {rangePlan.resumenTexto}
               </p>
               <p className={`mt-1 ${FARM_UI.mutedText}`}>{rangePlan.impactoFinanciero}</p>
@@ -620,19 +620,19 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             type="button"
             disabled={busy || !rangePlan || rangePlan.totalRegistros === 0}
             onClick={() => setConfirmRangeOpen(true)}
-            className={`${FARM_UI.btnDanger} mt-3 !min-h-[44px] w-full text-xs sm:w-auto sm:px-5 disabled:opacity-45`}
+            className={`${FARM_UI.btnDanger} mt-3 !min-h-[44px] w-full text-[13px] sm:w-auto sm:px-5 disabled:opacity-45`}
           >
-            <Trash2 className="h-4 w-4" />
+            <Trash2 className="h-4 w-4" strokeWidth={2} />
             Borrar rango seleccionado
           </button>
         </div>
 
         {/* 4. Borrar un lote completo */}
-        <div className="mt-3 rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/60 p-4 dark:border-[#5C402D] dark:bg-[#241710]">
+        <div className={`mt-3 p-4 ${FARM_UI.cardSoft}`}>
           <h3 className={`text-sm ${FARM_UI.headingText}`}>
             3. Borrar un lote completo con todos sus datos
           </h3>
-          <p className={`mt-0.5 text-xs ${FARM_UI.mutedText}`}>
+          <p className={`mt-0.5 ${FARM_UI.helperText}`}>
             Elimina el lote y todo su historial productivo y de costos. Para confirmar deberás escribir el nombre exacto del lote.
           </p>
           <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -659,25 +659,25 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
                 setFullLoteTypedName('');
                 setFullLoteModalOpen(true);
               }}
-              className={`${FARM_UI.btnDanger} !min-h-[44px] w-full text-xs disabled:opacity-45`}
+              className={`${FARM_UI.btnDanger} !min-h-[44px] w-full text-[13px] disabled:opacity-45`}
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-4 w-4" strokeWidth={2} />
               Borrar lote completo
             </button>
           </div>
           {fullLotePlan && (
-            <p className={`mt-2 text-xs ${FARM_UI.mutedText}`}>
-              Incluye: <strong className="text-[#3B2314] dark:text-[#FFF4E2]">{fullLotePlan.resumenTexto}</strong>
+            <p className={`mt-2 ${FARM_UI.helperText}`}>
+              Incluye: <strong className="text-[#2B1D10] dark:text-[#FFF8EC]">{fullLotePlan.resumenTexto}</strong>
             </p>
           )}
         </div>
 
         {/* 5. Reiniciar desde cero */}
-        <div className="mt-3 rounded-2xl border-2 border-[#C8372D]/50 bg-[#FDECEA]/60 p-4 dark:border-[#E66358]/50 dark:bg-[#42201D]/60">
-          <h3 className="font-display text-sm font-extrabold text-[#8E211A] dark:text-[#FFDAD6]">
+        <div className="mt-3 rounded-[16px] border-2 border-[#B3261E]/55 bg-[#FDECEB]/75 p-4 dark:border-[#F27C74]/55 dark:bg-[#4A1D19]/65">
+          <h3 className="font-display text-sm font-extrabold text-[#B3261E] dark:text-[#FFDAD6]">
             4. Reiniciar desde cero
           </h3>
-          <p className="mt-1 text-xs text-[#6A1B16] dark:text-[#F5C6C2]">
+          <p className="mt-1 text-[13px] text-[#8E1C16] dark:text-[#FFDAD6]">
             Marca qué módulos deseas dejar en blanco. Con las facturas seleccionadas es la única forma de borrar todas las facturas emitidas.
           </p>
 
@@ -693,7 +693,7 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             ).map(([key, label]) => (
               <label
                 key={key}
-                className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#E5D1B3] bg-[#FFFDF7] px-3 py-2.5 text-xs font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#FFF4E2]"
+                className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[#E8D9B8] bg-[#FFFFFF] px-3 py-2.5 text-[13px] font-bold text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]"
               >
                 <input
                   type="checkbox"
@@ -708,7 +708,7 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
                         : {}),
                     }));
                   }}
-                  className="h-4 w-4 shrink-0 accent-[#C8372D]"
+                  className="h-4 w-4 shrink-0 accent-[#B3261E]"
                 />
                 <span>{label}</span>
               </label>
@@ -716,28 +716,28 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
           </div>
 
           {resetOpts.ventasYFacturas && (
-            <label className="mt-2.5 flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#C8372D]/40 bg-[#FFFDF7] px-3 py-2.5 text-xs font-extrabold text-[#8E211A] dark:border-[#E66358]/40 dark:bg-[#33231A] dark:text-[#FFDAD6]">
+            <label className="mt-2.5 flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-[#B3261E]/40 bg-[#FFFFFF] px-3 py-2.5 text-[13px] font-extrabold text-[#B3261E] dark:border-[#F27C74]/40 dark:bg-[#261B12] dark:text-[#FFDAD6]">
               <input
                 type="checkbox"
                 checked={resetOpts.reiniciarConsecutivos}
                 onChange={(e) =>
                   setResetOpts((prev) => ({ ...prev, reiniciarConsecutivos: e.target.checked }))
                 }
-                className="h-4 w-4 shrink-0 accent-[#C8372D]"
+                className="h-4 w-4 shrink-0 accent-[#B3261E]"
               />
               <span>Reiniciar consecutivos de facturas y recibos a 01</span>
             </label>
           )}
 
-          <div className="mt-3 rounded-xl border border-[#5B8C3A]/40 bg-[#EDF5E6] p-3 text-xs text-[#2A4B16] dark:border-[#82B95C]/40 dark:bg-[#233818] dark:text-[#D5F0BE]">
+          <div className={`mt-3 p-3 text-[13px] ${FARM_UI.alertSuccess}`}>
             <p className="font-extrabold">Se conservan intactos:</p>
             <p className="mt-0.5">
               Personas y roles, precios vigentes, productos de concentrado, guías genéticas, ajustes de la empresa y logo de Ecohuevos.
             </p>
           </div>
 
-          <div className="mt-3 rounded-xl border border-[#DCC3A1] bg-[#FFFDF7] p-3 text-xs dark:border-[#5C402D] dark:bg-[#33231A]">
-            <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+          <div className={`mt-3 p-3 text-[13px] ${FARM_UI.card}`}>
+            <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
               Total a eliminar: {resetPlan.resumenTexto}
             </p>
           </div>
@@ -748,37 +748,37 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             onClick={openResetWizard}
             className={`${FARM_UI.btnDanger} mt-3 !min-h-[48px] w-full text-sm disabled:opacity-45`}
           >
-            <AlertTriangle className="h-4 w-4" />
+            <AlertTriangle className="h-4 w-4" strokeWidth={2} />
             Iniciar asistente de reinicio ({formatInteger(resetPlan.totalRegistros)} registros)
           </button>
         </div>
 
         {/* Bitácora de borrados */}
-        <div className="mt-4 rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/60 p-4 dark:border-[#5C402D] dark:bg-[#241710]">
+        <div className={`mt-4 p-4 ${FARM_UI.cardSoft}`}>
           <div className="flex items-center gap-2">
-            <History className="h-4 w-4 text-[#6B4A2E] dark:text-[#F7BC46]" />
+            <History className="h-4 w-4 text-[#5E4630] dark:text-[#F5B536]" strokeWidth={2} />
             <h3 className={`text-sm ${FARM_UI.headingText}`}>
               Bitácora de borrados ({sortedBitacora.length})
             </h3>
           </div>
           {sortedBitacora.length === 0 ? (
-            <p className={`mt-2 text-xs ${FARM_UI.mutedText}`}>
+            <p className={`mt-2 ${FARM_UI.helperText}`}>
               Aún no se han ejecutado borrados administrativos.
             </p>
           ) : (
-            <div className="mt-2.5 max-h-56 divide-y divide-[#E5D1B3] overflow-y-auto rounded-xl border border-[#E5D1B3] bg-[#FFFDF7] px-3 dark:divide-[#5C402D] dark:border-[#5C402D] dark:bg-[#33231A]">
+            <div className="mt-2.5 max-h-56 divide-y divide-[#E8D9B8] overflow-y-auto rounded-xl border border-[#E8D9B8] bg-[#FFFFFF] px-3 dark:divide-[#4A3625] dark:border-[#4A3625] dark:bg-[#261B12]">
               {sortedBitacora.slice(0, 25).map((entry) => (
-                <div key={entry.id} className="py-2.5 text-xs">
+                <div key={entry.id} className="py-2.5 text-[13px]">
                   <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <span className="font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                       {SCOPE_LABELS[entry.scope] ?? entry.scope}
                     </span>
-                    <span className={`text-[11px] tabular-nums-mono ${FARM_UI.mutedText}`}>
+                    <span className={`tabular-nums ${FARM_UI.helperText}`}>
                       {formatDateTimeCO(entry.creadoEn)}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[#3B2314] dark:text-[#FFF4E2]">{entry.resumen}</p>
-                  <p className={`mt-0.5 text-[11px] ${FARM_UI.mutedText}`}>
+                  <p className="mt-0.5 text-[#2B1D10] dark:text-[#FFF8EC]">{entry.resumen}</p>
+                  <p className={`mt-0.5 ${FARM_UI.helperText}`}>
                     Por {entry.autor} · {formatInteger(entry.cantidadRegistros)} reg.
                   </p>
                 </div>
@@ -849,22 +849,22 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
       {/* Modal 4: Borrar lote completo escribiendo nombre exacto */}
       {fullLoteModalOpen && fullLoteTarget && fullLotePlan && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#241710]/70 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A120B]/70 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
           <div className={`${FARM_UI.card} w-full max-w-md p-5 shadow-2xl`}>
-            <h3 className="font-display text-lg font-extrabold text-[#C8372D] dark:text-[#FF8A80]">
+            <h3 className="font-display text-lg font-extrabold text-[#B3261E] dark:text-[#F27C74]">
               Borrar lote completo
             </h3>
-            <p className="mt-2 text-xs leading-relaxed text-[#3B2314] dark:text-[#FFF4E2]">
+            <p className="mt-2 text-[13px] leading-relaxed text-[#2B1D10] dark:text-[#FFF8EC]">
               Vas a borrar definitivamente el lote <strong>{fullLoteTarget.numeroLote}</strong> con todos sus datos:{' '}
               <strong>{fullLotePlan.resumenTexto}</strong>.
             </p>
-            <p className={`mt-2 text-xs leading-relaxed ${FARM_UI.mutedText}`}>
+            <p className={`mt-2 leading-relaxed ${FARM_UI.helperText}`}>
               {fullLotePlan.impactoFinanciero}
             </p>
-            <label className="mt-4 block text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+            <label className="mt-4 block text-[13px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
               Escribe exactamente &ldquo;{fullLoteTarget.numeroLote}&rdquo; para confirmar:
               <input
                 type="text"
@@ -904,17 +904,17 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
       {/* Modal 5 pasos: Reiniciar desde cero */}
       {wizardOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#241710]/75 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A120B]/75 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
           <div className={`${FARM_UI.card} max-h-[92vh] w-full max-w-lg overflow-y-auto p-5 shadow-2xl`}>
-            <div className="flex items-center justify-between gap-2 border-b border-[#E5D1B3] pb-3 dark:border-[#5C402D]">
+            <div className="flex items-center justify-between gap-2 border-b border-[#E8D9B8] pb-3 dark:border-[#4A3625]">
               <div>
-                <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#C8372D] dark:text-[#FF8A80]">
+                <p className="text-[13px] font-extrabold uppercase tracking-wide text-[#B3261E] dark:text-[#F27C74]">
                   Reiniciar desde cero · Paso {wizardStep} de 5
                 </p>
-                <h3 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                <h3 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                   {wizardStep === 1 && 'Resumen de lo que se va a borrar'}
                   {wizardStep === 2 && 'Descargar respaldo antes de borrar'}
                   {wizardStep === 3 && 'Confirmación escrita'}
@@ -925,8 +925,8 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             </div>
 
             {wizardStep === 1 && (
-              <div className="mt-4 space-y-3 text-xs">
-                <div className="rounded-2xl border border-[#C8372D] bg-[#FDECEA] p-3.5 text-[#6A1B16] dark:border-[#E66358] dark:bg-[#42201D] dark:text-[#FFDAD6]">
+              <div className="mt-4 space-y-3 text-[13px]">
+                <div className={`p-3.5 ${FARM_UI.alertDanger}`}>
                   <p className="font-extrabold">
                     Se eliminarán {formatInteger(resetPlan.totalRegistros)} registros:
                   </p>
@@ -956,8 +956,8 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             )}
 
             {wizardStep === 2 && (
-              <div className="mt-4 space-y-3 text-xs">
-                <p className="text-[#3B2314] dark:text-[#FFF4E2]">
+              <div className="mt-4 space-y-3 text-[13px]">
+                <p className="text-[#2B1D10] dark:text-[#FFF8EC]">
                   Antes de borrar, descarga una copia de seguridad completa en JSON o Excel por si necesitas consultarla después.
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -967,9 +967,9 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
                       await onExportJsonBackup();
                       setBackupDownloadedInWizard(true);
                     }}
-                    className={`${FARM_UI.btnPrimary} !min-h-[44px] text-xs`}
+                    className={`${FARM_UI.btnPrimary} !min-h-[44px] text-[13px]`}
                   >
-                    <Download className="h-4 w-4" />
+                    <Download className="h-4 w-4" strokeWidth={2} />
                     Descargar respaldo JSON
                   </button>
                   <button
@@ -978,24 +978,24 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
                       onOpenExcelModal();
                       setBackupDownloadedInWizard(true);
                     }}
-                    className={`${FARM_UI.btnSecondary} !min-h-[44px] text-xs`}
+                    className={`${FARM_UI.btnSecondary} !min-h-[44px] text-[13px]`}
                   >
-                    <FileSpreadsheet className="h-4 w-4" />
+                    <FileSpreadsheet className="h-4 w-4" strokeWidth={2} />
                     Descargar Excel (.xlsx)
                   </button>
                 </div>
                 {backupDownloadedInWizard && (
-                  <p className="flex items-center gap-1.5 font-bold text-[#3F6B23] dark:text-[#82B95C]">
-                    <CheckCircle2 className="h-4 w-4" />
+                  <p className="flex items-center gap-1.5 font-bold text-[#2E7D32] dark:text-[#7CD481]">
+                    <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
                     Respaldo descargado. Ya puedes continuar.
                   </p>
                 )}
-                <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
+                <label className="flex min-h-[44px] cursor-pointer items-start gap-2 rounded-xl border border-[#E8D9B8] bg-[#FFF8EC] p-3 dark:border-[#4A3625] dark:bg-[#312317]">
                   <input
                     type="checkbox"
                     checked={skipBackupConfirmed}
                     onChange={(e) => setSkipBackupConfirmed(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-[#C8372D]"
+                    className="mt-0.5 h-4 w-4 accent-[#B3261E]"
                   />
                   <span>
                     Entiendo el riesgo de borrar sin respaldo y quiero continuar de todas formas.
@@ -1022,10 +1022,10 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             )}
 
             {wizardStep === 3 && (
-              <div className="mt-4 space-y-3 text-xs">
-                <p className="text-[#3B2314] dark:text-[#FFF4E2]">
+              <div className="mt-4 space-y-3 text-[13px]">
+                <p className="text-[#2B1D10] dark:text-[#FFF8EC]">
                   Para confirmar que estás seguro, escribe exactamente la palabra{' '}
-                  <strong className="text-[#C8372D] dark:text-[#FF8A80]">BORRAR</strong> en mayúsculas:
+                  <strong className="text-[#B3261E] dark:text-[#F27C74]">BORRAR</strong> en mayúsculas:
                 </p>
                 <input
                   type="text"
@@ -1055,8 +1055,8 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             )}
 
             {wizardStep === 4 && (
-              <div className="mt-4 space-y-3 text-xs">
-                <p className="text-[#3B2314] dark:text-[#FFF4E2]">
+              <div className="mt-4 space-y-3 text-[13px]">
+                <p className="text-[#2B1D10] dark:text-[#FFF8EC]">
                   Re-autentícate con tu cuenta de Google o verifica tu PIN de Administrador para autorizar el reinicio.
                 </p>
                 <button
@@ -1078,9 +1078,9 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
                       setAuthStepLoading(false);
                     }
                   }}
-                  className={`${FARM_UI.btnPrimary} !min-h-[46px] w-full text-xs disabled:opacity-60`}
+                  className={`${FARM_UI.btnPrimary} !min-h-[46px] w-full text-[13px] disabled:opacity-60`}
                 >
-                  <KeyRound className="h-4 w-4" />
+                  <KeyRound className="h-4 w-4" strokeWidth={2} />
                   {googleVerified
                     ? 'Cuenta de Google verificada'
                     : authStepLoading
@@ -1089,8 +1089,8 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
                 </button>
 
                 {hasPinConfigured && (
-                  <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
-                    <label className="block font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                  <div className={`p-3 ${FARM_UI.cardSoft}`}>
+                    <label className="block font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                       O ingresa tu PIN local de 4 dígitos:
                     </label>
                     <div className="mt-2 flex gap-2">
@@ -1110,16 +1110,16 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
                           }
                         }}
                         placeholder="••••"
-                        className={`${FARM_UI.input} !min-h-[42px] text-center font-extrabold tracking-[0.4em] tabular-nums-mono`}
+                        className={`${FARM_UI.input} !min-h-[44px] text-center font-extrabold tracking-[0.4em] tabular-nums`}
                       />
                     </div>
                     {pinCheckInput.length === 4 && !pinVerified && (
-                      <p className="mt-1 font-bold text-[#C8372D] dark:text-[#FF8A80]">
+                      <p className="mt-1 font-bold text-[#B3261E] dark:text-[#F27C74]">
                         PIN incorrecto.
                       </p>
                     )}
                     {pinVerified && (
-                      <p className="mt-1 font-bold text-[#3F6B23] dark:text-[#82B95C]">
+                      <p className="mt-1 font-bold text-[#2E7D32] dark:text-[#7CD481]">
                         PIN verificado correctamente.
                       </p>
                     )}
@@ -1127,7 +1127,7 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
                 )}
 
                 {authStepError && (
-                  <p className="rounded-xl bg-[#FCE8E6] p-2.5 font-bold text-[#8E211A]">
+                  <p className={`p-2.5 font-bold ${FARM_UI.alertDanger}`}>
                     {authStepError}
                   </p>
                 )}
@@ -1153,16 +1153,16 @@ export const DatosLimpiezaPanel: React.FC<DatosLimpiezaPanelProps> = ({
             )}
 
             {wizardStep === 5 && (
-              <div className="mt-4 space-y-3 text-xs">
-                <div className="rounded-2xl border-2 border-[#C8372D] bg-[#FDECEA] p-4 text-center dark:border-[#E66358] dark:bg-[#42201D]">
-                  <p className="font-display text-base font-extrabold text-[#C8372D] dark:text-[#FF8A80]">
+              <div className="mt-4 space-y-3 text-[13px]">
+                <div className={`border-2 p-4 text-center ${FARM_UI.alertDanger}`}>
+                  <p className="font-display text-base font-extrabold">
                     Última advertencia
                   </p>
-                  <p className="mt-1 text-[#6A1B16] dark:text-[#F5C6C2]">
+                  <p className="mt-1">
                     Se borrarán <strong>{formatInteger(resetPlan.totalRegistros)}</strong> registros de tu granja y de la nube.
                   </p>
                   {countdown > 0 && (
-                    <p className="mt-3 font-display text-lg font-extrabold text-[#C8372D] tabular-nums-mono dark:text-[#FF8A80]">
+                    <p className="mt-3 font-display text-lg font-extrabold tabular-nums">
                       Espera {countdown} s para habilitar el botón...
                     </p>
                   )}

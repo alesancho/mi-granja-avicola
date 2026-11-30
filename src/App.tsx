@@ -290,6 +290,7 @@ function AppContent() {
   const [activeTab, setActiveTab] = useState<NavTabPrincipal>('inicio');
   const [subVistaMas, setSubVistaMas] = useState<SubVistaMas>('menu');
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [isCloudMenuOpen, setIsCloudMenuOpen] = useState(false);
   const [moneyInitialTab, setMoneyInitialTab] = useState<
     'ventas' | 'cobros' | 'precios' | 'gastos' | 'costos_prod' | 'costos_lev' | 'parametros' | undefined
   >(undefined);
@@ -481,9 +482,16 @@ function AppContent() {
     };
   }, [reloadAllFromDexie]);
 
-  // Aplicar tema claro/oscuro y tamaño de letra
+  // Aplicar tema claro/oscuro, color-scheme, meta theme-color, tamaño de letra y título del navegador
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', settings.theme === 'dark');
+    document.title = 'Ecohuevos';
+    const isDark = settings.theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute('content', isDark ? '#1A120B' : '#FFF8EC');
+    }
     const px =
       settings.fontSize === 'extragrande'
         ? '20px'
@@ -2872,6 +2880,7 @@ function AppContent() {
 
   const goToTab = useCallback((tab: NavTabPrincipal, subMas?: SubVistaMas) => {
     setIsAccountMenuOpen(false);
+    setIsCloudMenuOpen(false);
     setActiveTab(tab);
     if (tab !== 'dinero') {
       setMoneyInitialTab(undefined);
@@ -2976,7 +2985,7 @@ function AppContent() {
 
   if (!ready || authStatus === 'loading') {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#FFF8EC] text-base font-bold text-[#6B4A2E] dark:bg-[#241710] dark:text-[#DFC5A6]">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-[#FFF8EC] text-base font-bold text-[#5E4630] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
         <img
           src="/logo_ecohuevos_sin_fondo.png"
           alt="Ecohuevos"
@@ -2991,28 +3000,28 @@ function AppContent() {
 
   if (authStatus === 'signed_out') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
         <div className={`${FARM_UI.card} w-full max-w-md p-6 text-center shadow-xl sm:p-8`}>
-          <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-3xl border border-[#DCC3A1] bg-[#FFF8EC] p-2 shadow-sm dark:border-[#5C402D] dark:bg-[#241710]">
+          <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFFFF] p-2 shadow-sm dark:border-[#4A3625] dark:bg-[#1A120B]">
             <img
               src="/logo_ecohuevos_sin_fondo.png"
               alt="Logo Ecohuevos"
               className="h-24 w-24 object-contain"
             />
           </div>
-          <h1 className="mt-4 font-display text-2xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h1 className="mt-4 font-display text-2xl font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Ecohuevos
           </h1>
-          <p className="mt-2 text-sm text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-2 text-sm text-[#5E4630] dark:text-[#DFCEB4]">
             Inicia sesión con tu cuenta de Google para sincronizar en tiempo real todos los teléfonos de tu granja.
           </p>
           {typeof navigator !== 'undefined' && !navigator.onLine && (
-            <div className="mt-4 rounded-2xl border border-[#F2A81D] bg-[#FFF8E4] p-3 text-xs font-semibold text-[#6B4A2E] dark:bg-[#3A2B18] dark:text-[#F7BC46]">
+            <div className={`${FARM_UI.alertWarning} mt-4 p-3 text-[13px] font-semibold`}>
               Sin conexión a internet en este momento. Necesitas conexión la primera vez para iniciar sesión con Google.
             </div>
           )}
           {authError && (
-            <p className="mt-3 rounded-2xl border border-[#C8372D] bg-[#FDECEB] p-3 text-xs font-bold text-[#C8372D] dark:bg-[#42201D] dark:text-[#FF8A80]">
+            <p className={`${FARM_UI.alertDanger} mt-3 p-3 text-[13px] font-bold`}>
               {authError}
             </p>
           )}
@@ -3032,12 +3041,12 @@ function AppContent() {
                 setSigningIn(false);
               }
             }}
-            className={`${FARM_UI.btnPrimary} mt-5 w-full`}
+            className={`${FARM_UI.btnPrimary} mt-5 min-h-[56px] w-full`}
           >
-            <UserCheck className="h-5 w-5" strokeWidth={2.25} />
+            <UserCheck className="h-5 w-5" strokeWidth={2} />
             {signingIn ? 'Abriendo Google...' : 'Continuar con Google'}
           </button>
-          <p className="mt-4 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-4 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Tu sesión queda guardada en este teléfono para trabajar incluso sin señal.
           </p>
         </div>
@@ -3047,7 +3056,7 @@ function AppContent() {
 
   if (authStatus === 'no_farm_yet' && firebaseUser) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -3075,7 +3084,7 @@ function AppContent() {
           className={`${FARM_UI.card} w-full max-w-md p-6 shadow-xl sm:p-8`}
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFFFF] p-1 dark:border-[#4A3625] dark:bg-[#1A120B]">
               <img
                 src="/logo_ecohuevos_sin_fondo.png"
                 alt="Ecohuevos"
@@ -3083,16 +3092,16 @@ function AppContent() {
               />
             </div>
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+              <h1 className="font-display text-xl font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Crear primera granja
               </h1>
-              <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                 {firebaseUser.email} · Quedarás como Administrador
               </p>
             </div>
           </div>
 
-          <label className="mt-5 block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+          <label className="mt-5 block text-[16px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]">
             Nombre de tu granja
             <input
               type="text"
@@ -3105,13 +3114,13 @@ function AppContent() {
           </label>
 
           {authError && (
-            <p className="mt-3 rounded-2xl border border-[#C8372D] bg-[#FDECEB] p-3 text-xs font-bold text-[#C8372D] dark:bg-[#42201D] dark:text-[#FF8A80]">
+            <p className={`${FARM_UI.alertDanger} mt-3 p-3 text-[13px] font-bold`}>
               {authError}
             </p>
           )}
 
-          <button type="submit" disabled={signingIn} className={`${FARM_UI.btnPrimary} mt-5 w-full`}>
-            <ShieldCheck className="h-5 w-5" strokeWidth={2.25} />
+          <button type="submit" disabled={signingIn} className={`${FARM_UI.btnPrimary} mt-5 min-h-[56px] w-full`}>
+            <ShieldCheck className="h-5 w-5" strokeWidth={2} />
             {signingIn ? 'Creando granja...' : 'Crear granja como Administrador'}
           </button>
 
@@ -3120,7 +3129,7 @@ function AppContent() {
             onClick={() => void handleSignOutGoogle()}
             className={`${FARM_UI.btnSecondary} mt-3 w-full`}
           >
-            <LogOut className="h-4 w-4" strokeWidth={2.25} />
+            <LogOut className="h-4 w-4" strokeWidth={2} />
             Usar otra cuenta de Google
           </button>
         </form>
@@ -3130,23 +3139,23 @@ function AppContent() {
 
   if (authStatus === 'no_access') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
         <div className={`${FARM_UI.card} w-full max-w-md p-6 text-center shadow-xl sm:p-8`}>
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#FDECEB] text-[#C8372D] dark:bg-[#42201D] dark:text-[#FF8A80]">
-            <Lock className="h-8 w-8" strokeWidth={2.25} />
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#FDECEB] text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#F27C74]">
+            <Lock className="h-8 w-8" strokeWidth={2} />
           </div>
-          <h1 className="mt-4 font-display text-xl font-extrabold text-[#C8372D] dark:text-[#FF8A80]">
+          <h1 className="mt-4 font-display text-xl font-extrabold text-[#B3261E] dark:text-[#FFDAD6]">
             {authReason || 'No tienes acceso a esta granja'}
           </h1>
-          <p className="mt-2 text-sm text-[#6B4A2E] dark:text-[#DFC5A6]">
-            Sesión actual: <strong className="text-[#3B2314] dark:text-[#FFF4E2]">{firebaseUser?.email}</strong>
+          <p className="mt-2 text-sm text-[#5E4630] dark:text-[#DFCEB4]">
+            Sesión actual: <strong className="text-[#2B1D10] dark:text-[#FFF8EC]">{firebaseUser?.email}</strong>
           </p>
-          <p className="mt-2 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-2 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Pídele al Administrador de la granja que agregue este correo de Google en{' '}
             <strong>Más &gt; Personas</strong> con tu rol correspondiente.
           </p>
           {authError && (
-            <p className="mt-3 rounded-2xl border border-[#C8372D] bg-[#FDECEB] p-3 text-xs font-bold text-[#C8372D]">
+            <p className={`${FARM_UI.alertDanger} mt-3 p-3 text-[13px] font-bold`}>
               {authError}
             </p>
           )}
@@ -3178,7 +3187,7 @@ function AppContent() {
               onClick={() => void handleSignOutGoogle()}
               className={`${FARM_UI.btnSecondary} w-full`}
             >
-              <LogOut className="h-4 w-4" strokeWidth={2.25} />
+              <LogOut className="h-4 w-4" strokeWidth={2} />
               Cerrar sesión
             </button>
           </div>
@@ -3189,18 +3198,18 @@ function AppContent() {
 
   if (isPhoneLocked) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
         <form
           onSubmit={handleUnlockPinScreen}
           className={`${FARM_UI.card} w-full max-w-sm p-6 text-center shadow-xl`}
         >
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#F2A81D] text-[#3B2314]">
-            <Lock className="h-8 w-8" strokeWidth={2.25} />
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#F2A81D] text-[#2B1D10]">
+            <Lock className="h-8 w-8" strokeWidth={2} />
           </div>
-          <h1 className="mt-4 font-display text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h1 className="mt-4 font-display text-xl font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Teléfono bloqueado
           </h1>
-          <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-1 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             {activeUser.nombre} ({activeUser.rol}) · Escribe tu PIN local de 4 números.
           </p>
           <input
@@ -3214,10 +3223,10 @@ function AppContent() {
             }}
             placeholder="••••"
             autoFocus
-            className={`${FARM_UI.input} mt-4 min-h-[54px] text-center text-2xl font-extrabold tracking-[0.5em] tabular-nums-mono`}
+            className={`${FARM_UI.input} mt-4 min-h-[56px] text-center text-2xl font-extrabold tracking-[0.5em] tabular-nums`}
           />
           {pinLockError && (
-            <p className="mt-2 text-xs font-bold text-[#C8372D] dark:text-[#E66358]">{pinLockError}</p>
+            <p className="mt-2 text-[13px] font-bold text-[#B3261E] dark:text-[#FFDAD6]">{pinLockError}</p>
           )}
           <button type="submit" className={`${FARM_UI.btnPrimary} mt-5 w-full`}>
             Desbloquear
@@ -3228,7 +3237,7 @@ function AppContent() {
               setIsPhoneLocked(false);
               void handleSignOutGoogle();
             }}
-            className="mt-3 text-xs font-semibold text-[#6B4A2E] underline dark:text-[#DFC5A6]"
+            className="mt-3 min-h-[44px] text-[13px] font-semibold text-[#5E4630] underline dark:text-[#DFCEB4]"
           >
             Cerrar sesión
           </button>
@@ -3238,11 +3247,11 @@ function AppContent() {
   }
 
   const navItems: { id: NavTabPrincipal; label: string; icon: React.ReactNode }[] = [
-    { id: 'inicio', label: 'Inicio', icon: <BarChart3 className="h-5 w-5" strokeWidth={2.25} /> },
-    { id: 'semana', label: 'Semana', icon: <CalendarDays className="h-5 w-5" strokeWidth={2.25} /> },
-    { id: 'registrar', label: 'Registrar', icon: <Egg className="h-6 w-6" strokeWidth={2.25} /> },
-    { id: 'dinero', label: 'Dinero', icon: <Coins className="h-5 w-5" strokeWidth={2.25} /> },
-    { id: 'mas', label: 'Más', icon: <Menu className="h-5 w-5" strokeWidth={2.25} /> },
+    { id: 'inicio', label: 'Inicio', icon: <BarChart3 className="h-6 w-6" strokeWidth={2} /> },
+    { id: 'semana', label: 'Semana', icon: <CalendarDays className="h-6 w-6" strokeWidth={2} /> },
+    { id: 'registrar', label: 'Registrar', icon: <Egg className="h-6 w-6" strokeWidth={2} /> },
+    { id: 'dinero', label: 'Dinero', icon: <Coins className="h-6 w-6" strokeWidth={2} /> },
+    { id: 'mas', label: 'Más', icon: <Menu className="h-6 w-6" strokeWidth={2} /> },
   ];
 
   const renderMoreSubVista = (): React.ReactNode => {
@@ -3442,7 +3451,7 @@ function AppContent() {
       return (
         <div className={`p-5 text-center ${FARM_UI.card}`}>
           <p className={`text-base ${FARM_UI.headingText}`}>Primero crea o selecciona un lote</p>
-          <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+          <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
             Esta herramienta usa los datos de un lote activo para calcular indicadores o guías.
           </p>
           <button
@@ -3757,6 +3766,10 @@ function AppContent() {
           movimientosConcentrado={movimientosConcentrado}
           alertasConfig={alertasConfig}
           huevosPorPanal={huevosPorPanal}
+          huevosEnBodegaTotalHuevos={bodegaEstado.totalSaldoActualHuevos}
+          onOpenBodegaHuevo={() => goToTab('mas', 'bodega')}
+          onOpenBodegaConcentrado={() => goToTab('mas', 'concentrado')}
+          offlineBanner={<OfflineStatusBanner />}
           onSelectLote={async (id) => handleUpdateSettings({ activeLoteId: id })}
           onSaveRecogida={handleSaveRecogida}
           onDeleteRecogida={handleDeleteRecogida}
@@ -3980,27 +3993,60 @@ function AppContent() {
     );
   };
 
+  const userInitial = (activeUser.nombre || 'U').trim().charAt(0).toUpperCase();
+
+  const renderScrollableLoteSelector = () => {
+    if (lotes.length === 0) return null;
+    return (
+      <div className="relative w-full">
+        <select
+          aria-label="Lote activo"
+          value={activeLote?.id ?? ''}
+          onChange={(e) => handleUpdateSettings({ activeLoteId: e.target.value })}
+          className="min-h-[48px] w-full appearance-none truncate rounded-[14px] border border-[#E8D9B8] bg-[#FFFFFF] py-2 pl-3.5 pr-10 text-sm font-bold text-[#2B1D10] shadow-[0_2px_10px_rgba(43,29,16,0.04)] focus:border-[#1F4A2A] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]"
+        >
+          {lotes.map((l) => {
+            const sem = Math.max(
+              1,
+              Math.ceil(getDiaVida(l.fechaNacimiento, todayISO()) / 7)
+            );
+            return (
+              <option key={l.id} value={l.id}>
+                {l.numeroLote} · Galpón {l.numeroGalpon} · Sem. {sem}
+              </option>
+            );
+          })}
+        </select>
+        <ChevronDown
+          className="pointer-events-none absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[#5E4630] dark:text-[#DFCEB4]"
+          strokeWidth={2}
+          aria-hidden="true"
+        />
+      </div>
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-[#FFF8EC] text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2] lg:flex">
+    <div className="min-h-[100dvh] bg-[#FFF8EC] text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC] lg:flex">
       <EggDropCelebration visible={eggDropState.visible} message={eggDropState.message} />
 
       {/* Barra lateral en tablet/computador */}
-      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-[#DCC3A1] lg:bg-[#FFFDF7] dark:lg:border-[#5C402D] dark:lg:bg-[#33231A]">
-        <div className="relative flex items-center gap-3 overflow-hidden border-b border-[#DCC3A1] px-5 py-4 text-[#6B4A2E] dark:border-[#5C402D] dark:text-[#DFC5A6]">
+      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-[#E8D9B8] lg:bg-[#FFFDF7] dark:lg:border-[#4A3625] dark:lg:bg-[#261B12]">
+        <div className="relative flex items-center gap-3 overflow-hidden border-b border-[#E8D9B8] px-5 py-4 text-[#5E4630] dark:border-[#4A3625] dark:text-[#DFCEB4]">
           <HeaderFeatherPattern />
-          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-1 shadow-sm dark:border-[#5C402D] dark:bg-[#241710]">
+          <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFFFF] p-1 shadow-sm dark:border-[#4A3625] dark:bg-[#1A120B]">
             <img
               src="/logo_ecohuevos_sin_fondo.png"
               alt="Ecohuevos"
-              className="h-10 w-10 object-contain"
+              className="h-9 w-9 object-contain"
             />
           </div>
           <div className="relative min-w-0">
-            <p className="font-display text-base font-extrabold leading-tight text-[#3B2314] dark:text-[#FFF4E2]">
+            <p className="font-display text-base font-extrabold leading-tight text-[#2B1D10] dark:text-[#FFF8EC]">
               Ecohuevos
             </p>
-            <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">
-              100 % sin conexión
+            <p className="text-[13px] font-medium text-[#5E4630] dark:text-[#DFCEB4]">
+              Control en tiempo real
             </p>
           </div>
         </div>
@@ -4013,12 +4059,12 @@ function AppContent() {
                 key={item.id}
                 type="button"
                 onClick={() => goToTab(item.id)}
-                className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-full px-4 text-sm font-bold transition-all ${
+                className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-[16px] px-4 text-sm font-bold transition-colors ${
                   active
                     ? item.id === 'registrar'
-                      ? 'bg-[#F2A81D] text-[#3B2314] shadow-[0_3px_0_#C0810F]'
-                      : 'bg-[#C8372D] text-white shadow-[0_3px_0_#8E211A]'
-                    : 'text-[#3B2314] hover:bg-[#F7EBD5]/75 dark:text-[#FFF4E2] dark:hover:bg-[#3F2B20]'
+                      ? 'bg-[#F2A81D] text-[#2B1D10]'
+                      : 'bg-[#E4F2E6] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#7CD481]'
+                    : 'text-[#2B1D10] hover:bg-[#FFF8EC] dark:text-[#FFF8EC] dark:hover:bg-[#312317]'
                 }`}
               >
                 <span className="flex items-center gap-3">
@@ -4026,7 +4072,7 @@ function AppContent() {
                   <span>{item.label}</span>
                 </span>
                 {item.id === 'inicio' && inicioAlertBadgeCount > 0 && (
-                  <span className="rounded-full bg-[#C8372D] px-2 py-0.5 text-[11px] font-extrabold text-white">
+                  <span className="rounded-full bg-[#B3261E] px-2 py-0.5 text-[12px] font-extrabold text-white">
                     {inicioAlertBadgeCount}
                   </span>
                 )}
@@ -4035,212 +4081,266 @@ function AppContent() {
           })}
         </nav>
 
-        <div className="border-t border-[#DCC3A1] p-4 text-xs dark:border-[#5C402D]">
+        <div className="border-t border-[#E8D9B8] p-4 text-[13px] dark:border-[#4A3625]">
           <button
             type="button"
             onClick={() => goToTab('mas', 'usuarios')}
-            className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] px-3.5 py-2 text-left dark:border-[#5C402D] dark:bg-[#241710]"
+            className="flex min-h-[48px] w-full items-center justify-between rounded-[16px] border border-[#E8D9B8] bg-[#FFFFFF] px-3.5 py-2 text-left dark:border-[#4A3625] dark:bg-[#1A120B]"
           >
             <div className="min-w-0">
-              <p className="truncate font-bold text-[#3B2314] dark:text-[#FFF4E2]">{activeUser.nombre}</p>
-              <p className="truncate text-[#6B4A2E] dark:text-[#DFC5A6]">{activeUser.rol} · Google</p>
+              <p className="truncate font-bold text-[#2B1D10] dark:text-[#FFF8EC]">{activeUser.nombre}</p>
+              <p className="truncate text-[#5E4630] dark:text-[#DFCEB4]">{activeUser.rol}</p>
             </div>
             {settings.pinLockEnabled ? (
-              <Lock className="h-4 w-4 shrink-0 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+              <Lock className="h-4 w-4 shrink-0 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
             ) : (
-              <UserCheck className="h-4 w-4 shrink-0 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+              <UserCheck className="h-4 w-4 shrink-0 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
             )}
           </button>
         </div>
       </aside>
 
       {/* Columna principal */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Encabezado compacto superior (móvil + escritorio) */}
-        <header className="sticky top-0 z-30 border-b border-[#DCC3A1] bg-[#FFFDF7]/95 px-4 py-2.5 text-[#6B4A2E] backdrop-blur dark:border-[#5C402D] dark:bg-[#33231A]/95 dark:text-[#DFC5A6]">
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            <HeaderFeatherPattern />
-          </div>
-          <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-1 flex-col bg-[#FFF8EC] dark:bg-[#1A120B]">
+        {/* Encabezado compacto (1 sola fila fija de 56 px en #FFFDF7 con línea fina #E8D9B8) */}
+        <header className="sticky top-0 z-30 h-14 border-b border-[#E8D9B8] bg-[#FFFDF7] px-3 text-[#5E4630] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#DFCEB4] sm:px-6">
+          <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-2">
+            {/* Fila 1: Emblema 40 px izquierda + Ecohuevos; nube de conexión + avatar circular derecha */}
             <div className="flex min-w-0 items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 shadow-sm dark:border-[#5C402D] dark:bg-[#241710] lg:hidden">
-                <img
-                  src="/logo_ecohuevos_sin_fondo.png"
-                  alt="Ecohuevos"
-                  className="h-7 w-7 object-contain"
-                />
-              </div>
-              {lotes.length > 0 ? (
-                <select
-                  aria-label="Lote activo"
-                  value={activeLote?.id ?? ''}
-                  onChange={(e) => handleUpdateSettings({ activeLoteId: e.target.value })}
-                  className="min-h-[42px] max-w-[160px] truncate rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-3 text-xs font-extrabold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2] sm:max-w-[230px]"
-                >
-                  {lotes.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.numeroLote} · Sem {Math.max(1, Math.ceil(getDiaVida(l.fechaNacimiento, new Date().toISOString().slice(0, 10)) / 7))}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-                  Ecohuevos
-                </span>
-              )}
-              <span className="hidden text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6] md:inline">
-                {getGreetingByHour(settings.granjaNombre)}
+              <img
+                src="/assets/aistudio/emblema_ecohuevos_6634f126.png"
+                alt="Ecohuevos"
+                className="h-10 w-10 shrink-0 object-contain"
+              />
+              <span className="truncate font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                Ecohuevos
+              </span>
+              <span className="hidden truncate text-[13px] font-medium text-[#5E4630] dark:text-[#DFCEB4] md:inline">
+                · {getGreetingByHour(settings.granjaNombre)}
               </span>
             </div>
 
-            <div className="relative flex items-center gap-2">
+            <div className="relative flex shrink-0 items-center gap-1.5">
+              {/* Indicador de conexión: ícono de nube con punto de estado (texto al tocar) */}
               <button
                 type="button"
-                onClick={() => goToTab('mas', 'sincronizar')}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-bold sm:px-3 ${
+                aria-expanded={isCloudMenuOpen}
+                aria-haspopup="dialog"
+                aria-label={
                   cloudSyncState.status === 'quota_exceeded'
-                    ? 'border-[#C8372D] bg-[#FDECEB] text-[#C8372D] dark:bg-[#42201D] dark:text-[#FF8A80]'
-                    : cloudSyncState.status === 'offline_pending'
-                    ? 'border-[#F2A81D] bg-[#FFF8E4] text-[#7A5100] dark:bg-[#3A2B18] dark:text-[#F7BC46]'
+                    ? 'Límite diario de nube alcanzado'
                     : cloudSyncState.status === 'syncing'
-                    ? 'border-[#3B82F6] bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#1E293B] dark:text-[#93C5FD]'
-                    : 'border-[#DCC3A1] bg-[#E8F3E1] text-[#2F5219] dark:border-[#496A36] dark:bg-[#24371A] dark:text-[#A8D688]'
-                }`}
-                title="Estado de sincronización en tiempo real"
+                    ? 'Enviando cambios a la nube'
+                    : cloudSyncState.status === 'offline_pending'
+                    ? `Sin conexión: ${cloudSyncState.pendingCount} cambios por enviar`
+                    : 'Conectado a la nube'
+                }
+                onClick={() => {
+                  setIsAccountMenuOpen(false);
+                  setIsCloudMenuOpen((prev) => !prev);
+                }}
+                className="relative flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#E8D9B8] bg-[#FFFFFF] text-[#2B1D10] transition-colors hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#FFF8EC] dark:hover:bg-[#312317]"
               >
                 {cloudSyncState.status === 'offline_pending' ? (
-                  <CloudOff className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} />
+                  <CloudOff className="h-5 w-5 text-[#8A5300] dark:text-[#FFD27D]" strokeWidth={2} />
                 ) : (
-                  <Cloud className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} />
+                  <Cloud className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                 )}
-                <span className="max-w-[110px] truncate sm:max-w-none">
-                  {cloudSyncState.status === 'quota_exceeded'
-                    ? 'Límite hoy · Local'
-                    : cloudSyncState.status === 'syncing'
-                    ? 'Enviando...'
-                    : cloudSyncState.status === 'offline_pending'
-                    ? cloudSyncState.pendingCount > 0
-                      ? `Sin conexión: ${cloudSyncState.pendingCount}`
-                      : 'Sin conexión'
-                    : 'Conectado'}
-                </span>
+                <span
+                  className={`absolute right-1.5 top-1.5 flex h-2.5 w-2.5 items-center justify-center rounded-full border-2 border-[#FFFFFF] dark:border-[#1A120B] ${
+                    cloudSyncState.status === 'quota_exceeded'
+                      ? 'bg-[#B3261E]'
+                      : cloudSyncState.status === 'offline_pending'
+                      ? 'bg-[#F2A81D]'
+                      : cloudSyncState.status === 'syncing'
+                      ? 'animate-pulse bg-[#2563EB]'
+                      : 'bg-[#2E7D32]'
+                  }`}
+                />
+                {cloudSyncState.status === 'offline_pending' && cloudSyncState.pendingCount > 0 && (
+                  <span className="absolute -bottom-0.5 -right-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#F2A81D] px-1 text-[11px] font-extrabold text-[#2B1D10] tabular-nums">
+                    {cloudSyncState.pendingCount > 99 ? '99+' : cloudSyncState.pendingCount}
+                  </span>
+                )}
               </button>
 
+              {/* Avatar circular con inicial del usuario */}
               <button
                 type="button"
                 aria-expanded={isAccountMenuOpen}
                 aria-haspopup="menu"
-                onClick={() => setIsAccountMenuOpen((prev) => !prev)}
-                className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-2.5 text-xs font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2] sm:px-3"
-                title="Menú de cuenta"
+                aria-label={`Cuenta de ${activeUser.nombre} (${activeUser.rol})`}
+                onClick={() => {
+                  setIsCloudMenuOpen(false);
+                  setIsAccountMenuOpen((prev) => !prev);
+                }}
+                className="flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-0.5 transition-transform active:scale-95"
               >
-                <UserCheck className="h-3.5 w-3.5 shrink-0 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
-                <span className="max-w-[74px] truncate">
-                  {activeUser.rol === 'Administrador' ? 'Admin' : 'Operario'}
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1F4A2A] font-display text-sm font-extrabold text-white shadow-sm dark:bg-[#2B6A3B]">
+                  {userInitial}
                 </span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" strokeWidth={2.25} />
               </button>
 
-              {isAccountMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-30"
-                    onClick={() => setIsAccountMenuOpen(false)}
-                    aria-hidden="true"
-                  />
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-[calc(100%+8px)] z-40 w-72 max-w-[calc(100vw-1.5rem)] rounded-3xl border-2 border-[#DCC3A1] bg-[#FFFDF7] p-4 shadow-2xl dark:border-[#5C402D] dark:bg-[#33231A]"
-                  >
-                    <div className="border-b border-[#E5D1B3] pb-3 dark:border-[#5C402D]">
-                      <p className="truncate font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-                        {activeUser.nombre}
+                {/* Popover de estado de conexión */}
+                {isCloudMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setIsCloudMenuOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div
+                      role="dialog"
+                      aria-label="Estado de conexión"
+                      className="absolute right-0 top-[calc(100%+8px)] z-40 w-72 max-w-[calc(100vw-1.5rem)] rounded-[16px] border border-[#E8D9B8] bg-[#FFFFFF] p-4 shadow-2xl dark:border-[#4A3625] dark:bg-[#261B12]"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className={`h-3 w-3 shrink-0 rounded-full ${
+                            cloudSyncState.status === 'quota_exceeded'
+                              ? 'bg-[#B3261E]'
+                              : cloudSyncState.status === 'offline_pending'
+                              ? 'bg-[#F2A81D]'
+                              : cloudSyncState.status === 'syncing'
+                              ? 'bg-[#2563EB]'
+                              : 'bg-[#2E7D32]'
+                          }`}
+                        />
+                        <p className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                          {cloudSyncState.status === 'quota_exceeded'
+                            ? 'Límite diario alcanzado · Guardado local'
+                            : cloudSyncState.status === 'syncing'
+                            ? 'Enviando cambios...'
+                            : cloudSyncState.status === 'offline_pending'
+                            ? cloudSyncState.pendingCount > 0
+                              ? `Sin conexión: ${cloudSyncState.pendingCount} cambios por enviar`
+                              : 'Sin conexión a internet'
+                            : 'Conectado'}
+                        </p>
+                      </div>
+                      <p className="mt-1.5 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
+                        {cloudSyncState.status === 'connected'
+                          ? 'Todos los cambios están guardados y sincronizados en tiempo real.'
+                          : 'Los cambios quedan seguros en este teléfono y se enviarán al recuperar señal.'}
                       </p>
-                      <p className="mt-0.5 break-all text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-                        {firebaseUser?.email ?? settings.cachedAuthEmail ?? 'Sesión local en caché'}
-                      </p>
-                      <span
-                        className={`mt-2 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                          activeUser.rol === 'Administrador'
-                            ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
-                            : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
-                        }`}
-                      >
-                        {activeUser.rol}
-                      </span>
-                    </div>
-
-                    <div className="mt-3 flex flex-col gap-2">
                       <button
                         type="button"
-                        role="menuitem"
-                        onClick={() => goToTab('mas', 'usuarios')}
-                        className={`${FARM_UI.btnSecondary} !min-h-[42px] w-full justify-start !px-3.5 text-xs`}
+                        onClick={() => goToTab('mas', 'sincronizar')}
+                        className={`${FARM_UI.btnSecondary} mt-3 w-full text-sm`}
                       >
-                        <Users className="h-4 w-4 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />
-                        Personas
+                        <Cloud className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+                        Ver sincronización
                       </button>
-                      {settings.pinLockEnabled && (
+                    </div>
+                  </>
+                )}
+
+                {/* Menú de cuenta */}
+                {isAccountMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setIsAccountMenuOpen(false)}
+                      aria-hidden="true"
+                    />
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-[calc(100%+8px)] z-40 w-72 max-w-[calc(100vw-1.5rem)] rounded-[16px] border border-[#E8D9B8] bg-[#FFFFFF] p-4 shadow-2xl dark:border-[#4A3625] dark:bg-[#261B12]"
+                    >
+                      <div className="border-b border-[#E8D9B8] pb-3 dark:border-[#4A3625]">
+                        <p className="truncate font-display text-base font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                          {activeUser.nombre}
+                        </p>
+                        <p className="mt-0.5 break-all text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
+                          {firebaseUser?.email ?? settings.cachedAuthEmail ?? 'Sesión local en caché'}
+                        </p>
+                        <span
+                          className={`mt-2 inline-block rounded-[10px] px-2.5 py-1 text-[13px] font-extrabold ${
+                            activeUser.rol === 'Administrador'
+                              ? 'bg-[#EAF5EB] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]'
+                              : 'bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]'
+                          }`}
+                        >
+                          {activeUser.rol}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 flex flex-col gap-2">
                         <button
                           type="button"
                           role="menuitem"
-                          onClick={() => {
-                            setIsAccountMenuOpen(false);
-                            setPinLockInput('');
-                            setPinLockError(null);
-                            setIsPhoneLocked(true);
-                          }}
-                          className={`${FARM_UI.btnSecondary} !min-h-[42px] w-full justify-start !px-3.5 text-xs`}
+                          onClick={() => goToTab('mas', 'usuarios')}
+                          className={`${FARM_UI.btnSecondary} w-full justify-start px-3.5 text-sm`}
                         >
-                          <Lock className="h-4 w-4 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
-                          Bloquear pantalla (PIN)
+                          <Users className="h-4 w-4 text-[#5E4630] dark:text-[#F5B536]" strokeWidth={2} />
+                          Personas
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => void handleSwitchGoogleAccount()}
-                        className={`${FARM_UI.btnSecondary} !min-h-[42px] w-full justify-start !px-3.5 text-xs`}
-                      >
-                        <UserCheck className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
-                        Cambiar de cuenta
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => void handleSignOutGoogle()}
-                        className={`${FARM_UI.btnSecondary} !min-h-[42px] w-full justify-start !px-3.5 text-xs text-[#C8372D] dark:text-[#FF8A80]`}
-                      >
-                        <LogOut className="h-4 w-4 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />
-                        Cerrar sesión
-                      </button>
+                        {settings.pinLockEnabled && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setIsAccountMenuOpen(false);
+                              setPinLockInput('');
+                              setPinLockError(null);
+                              setIsPhoneLocked(true);
+                            }}
+                            className={`${FARM_UI.btnSecondary} w-full justify-start px-3.5 text-sm`}
+                          >
+                            <Lock className="h-4 w-4 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
+                            Bloquear pantalla (PIN)
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => void handleSwitchGoogleAccount()}
+                          className={`${FARM_UI.btnSecondary} w-full justify-start px-3.5 text-sm`}
+                        >
+                          <UserCheck className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+                          Cambiar de cuenta
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => void handleSignOutGoogle()}
+                          className={`${FARM_UI.btnSecondary} w-full justify-start border-[#B3261E]/40 px-3.5 text-sm text-[#B3261E] hover:bg-[#FDECEB] dark:border-[#F27C74]/40 dark:text-[#FFDAD6] dark:hover:bg-[#4A1D19]`}
+                        >
+                          <LogOut className="h-4 w-4 text-[#B3261E] dark:text-[#F27C74]" strokeWidth={2} />
+                          Cerrar sesión
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </>
-              )}
+                  </>
+                )}
+              </div>
             </div>
-          </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-4 pb-28 sm:px-6 lg:pb-8">
-          <div className="mb-3">
-            <OfflineStatusBanner />
+        <main className="mx-auto w-full max-w-6xl flex-1 px-3 pb-[calc(88px+env(safe-area-inset-bottom,0px))] pt-0 sm:px-6 lg:pb-8">
+          {!(activeTab === 'registrar' && activeLote && activeAnalytics) && (
+            <div className="space-y-3 pt-3">
+              <OfflineStatusBanner />
+              {activeTab !== 'mas' && renderScrollableLoteSelector()}
+            </div>
+          )}
+          <div className={activeTab === 'registrar' && activeLote && activeAnalytics ? '' : 'mt-3'}>
+            <FirebaseErrorBoundary
+              key={`${activeTab}-${subVistaMas}`}
+              onGoHome={() => goToTab('inicio')}
+            >
+              {renderMainContent()}
+            </FirebaseErrorBoundary>
           </div>
-          <FirebaseErrorBoundary
-            key={`${activeTab}-${subVistaMas}`}
-            onGoHome={() => goToTab('inicio')}
-          >
-            {renderMainContent()}
-          </FirebaseErrorBoundary>
         </main>
       </div>
 
-      {/* Navegación inferior fija para móvil (5 opciones claras, botón central con forma de huevo en amarillo yema) */}
+      {/* Navegación inferior fija para móvil (64 px + safe-area en #FFFDF7, sin franja oscura inferior) */}
       <nav
         aria-label="Navegación inferior"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#DCC3A1] bg-[#FFFDF7]/95 px-1 pb-safe backdrop-blur dark:border-[#5C402D] dark:bg-[#33231A]/95 lg:hidden"
+        className="fixed inset-x-0 bottom-0 left-0 right-0 z-30 w-full border-t border-[#E8D9B8] bg-[#FFFDF7] px-1 pb-safe dark:border-[#4A3625] dark:bg-[#261B12] lg:hidden"
       >
-        <div className="mx-auto grid max-w-md grid-cols-5 items-end">
+        <div className="mx-auto grid h-16 max-w-md grid-cols-5 items-center">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             const isCenter = item.id === 'registrar';
@@ -4251,18 +4351,24 @@ function AppContent() {
                   key={item.id}
                   type="button"
                   onClick={() => goToTab('registrar')}
-                  className="flex flex-col items-center justify-center pb-1.5"
+                  className="relative flex h-full flex-col items-center justify-end pb-1"
                 >
                   <span
-                    className={`-mt-6 flex h-16 w-[54px] items-center justify-center rounded-[50%_50%_46%_46%_/_60%_60%_40%_40%] border-2 text-[#3B2314] transition-transform active:translate-y-[2px] ${
+                    className={`-mt-2 flex h-14 w-14 items-center justify-center rounded-full border-2 transition-transform active:scale-95 ${
                       active
-                        ? 'border-[#C8372D] bg-[#F2A81D] shadow-[0_4px_0_#A66B08] ring-4 ring-[#F7EBD5] dark:ring-[#5C402D]'
-                        : 'border-[#B87B0C] bg-[#F2A81D] shadow-[0_4px_0_#B87B0C]'
+                        ? 'border-[#1F4A2A] bg-[#F2A81D] text-[#2B1D10] shadow-md ring-2 ring-[#E4F2E6] dark:border-[#7CD481] dark:ring-[#1B341E]'
+                        : 'border-[#DF9710] bg-[#F2A81D] text-[#2B1D10] shadow-sm'
                     }`}
                   >
                     {item.icon}
                   </span>
-                  <span className="mt-0.5 text-[11px] font-extrabold text-[#3B2314] dark:text-[#F7BC46]">
+                  <span
+                    className={`mt-0.5 text-[12px] font-bold leading-none ${
+                      active
+                        ? 'text-[#1F4A2A] dark:text-[#7CD481]'
+                        : 'text-[#2B1D10] dark:text-[#FFF8EC]'
+                    }`}
+                  >
                     {item.label}
                   </span>
                 </button>
@@ -4274,22 +4380,34 @@ function AppContent() {
                 key={item.id}
                 type="button"
                 onClick={() => goToTab(item.id)}
-                className={`relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold ${
-                  active
-                    ? 'text-[#C8372D] dark:text-[#F7BC46]'
-                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
-                }`}
+                className="relative flex h-full min-h-[48px] flex-col items-center justify-center gap-0.5 px-1"
               >
-                {item.icon}
-                <span>{item.label}</span>
+                <span
+                  className={`flex items-center justify-center rounded-full px-3 py-1 transition-colors ${
+                    active
+                      ? 'bg-[#E4F2E6] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#7CD481]'
+                      : 'text-[#5E4630] dark:text-[#DFCEB4]'
+                  }`}
+                >
+                  {item.icon}
+                </span>
+                <span
+                  className={`text-[12px] leading-none ${
+                    active
+                      ? 'font-bold text-[#1F4A2A] dark:text-[#7CD481]'
+                      : 'font-semibold text-[#5E4630] dark:text-[#DFCEB4]'
+                  }`}
+                >
+                  {item.label}
+                </span>
                 {item.id === 'inicio' && inicioAlertBadgeCount > 0 && (
-                  <span className="absolute right-2.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#FFFDF7] bg-[#C8372D] px-1 text-[10px] font-extrabold text-white">
+                  <span className="absolute right-2.5 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full border border-[#FFFFFF] bg-[#B3261E] px-1 text-[10px] font-extrabold text-white dark:border-[#261B12]">
                     {inicioAlertBadgeCount > 9 ? '9+' : inicioAlertBadgeCount}
                   </span>
                 )}
                 {item.id === 'mas' &&
                   (activeConflictsCount > 0 || sanitaryAlertCount > 0 || concentradoAlertCount > 0) && (
-                    <span className="absolute right-3 top-2 h-2.5 w-2.5 rounded-full border border-[#FFFDF7] bg-[#C8372D]" />
+                    <span className="absolute right-3 top-1.5 h-2.5 w-2.5 rounded-full border border-[#FFFFFF] bg-[#B3261E] dark:border-[#261B12]" />
                   )}
               </button>
             );
@@ -4297,20 +4415,24 @@ function AppContent() {
         </div>
       </nav>
 
-      {/* Toast con Deshacer */}
+      {/* Toast en la parte superior (nunca sobre la barra inferior) */}
       {toastMsg && (
-        <div className="fixed bottom-24 left-3 right-3 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-full border border-[#6B4A2E] bg-[#3B2314] px-4 py-3 text-sm text-[#FFFDF7] shadow-xl dark:border-[#C9A682] lg:bottom-6">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-3 right-3 top-3 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-[16px] border border-[#4A3625] bg-[#2B1D10] px-4 py-3 text-sm text-[#FFFFFF] shadow-xl dark:border-[#8A7358]"
+        >
           <div className="flex min-w-0 items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#F2A81D]" strokeWidth={2.25} />
-            <span className="truncate font-medium">{toastMsg}</span>
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-[#F2A81D]" strokeWidth={2} />
+            <span className="font-medium leading-snug">{toastMsg}</span>
           </div>
           {undoEntry && (
             <button
               type="button"
               onClick={handleUndo}
-              className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full bg-[#F2A81D] px-3.5 text-xs font-extrabold text-[#3B2314] hover:bg-[#E49B12]"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[12px] bg-[#F2A81D] px-3.5 text-[13px] font-extrabold text-[#2B1D10] hover:bg-[#DF9710]"
             >
-              <RotateCcw className="h-3.5 w-3.5" strokeWidth={2.25} />
+              <RotateCcw className="h-4 w-4" strokeWidth={2} />
               Deshacer
             </button>
           )}
@@ -4526,8 +4648,8 @@ function AppContent() {
             const label =
               mov.tipo === 'entrada'
                 ? mov.precioPendiente
-                  ? 'Entrada de concentrado guardada (Precio pendiente).'
-                  : 'Compra de concentrado registrada.'
+                  ? 'Concentrado recibido guardado (Precio pendiente).'
+                  : 'Concentrado recibido guardado.'
                 : mov.tipo === 'otra_salida'
                 ? 'Salida de concentrado registrada.'
                 : 'Ajuste físico de concentrado guardado.';

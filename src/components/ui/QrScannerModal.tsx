@@ -89,29 +89,29 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A120B]/70 p-4"
       role="dialog"
       aria-modal="true"
     >
       <div className={`${FARM_UI.card} w-full max-w-md p-5 shadow-xl`}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Camera className="h-5 w-5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
-            <h3 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            <Camera className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+            <h3 className={`text-base ${FARM_UI.headingText}`}>
               {title}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#6B4A2E] hover:bg-[#F7EBD5] dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4] dark:hover:bg-[#312317]"
             aria-label="Cerrar escáner"
           >
-            <X className="h-5 w-5" strokeWidth={2.25} />
+            <X className="h-5 w-5" strokeWidth={2} />
           </button>
         </div>
 
-        <div className="mt-4 overflow-hidden rounded-2xl border border-[#DCC3A1] bg-black dark:border-[#5C402D]">
+        <div className="mt-4 overflow-hidden rounded-[16px] border border-[#E8D9B8] bg-black dark:border-[#4A3625]">
           {camError ? (
             <div className="flex h-48 items-center justify-center p-4 text-center text-sm text-white">
               {camError}
@@ -134,7 +134,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           }}
           className="mt-4 space-y-2"
         >
-          <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
             O escribe / pega el código manualmente:
           </label>
           <div className="flex gap-2">

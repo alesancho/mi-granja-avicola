@@ -195,7 +195,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           onClick={() => onChangeSubVista('menu')}
           className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-sm`}
         >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.25} />
+          <ArrowLeft className="h-4 w-4" strokeWidth={2} />
           Volver a Más
         </button>
         {validChildren}
@@ -221,7 +221,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       id: 'bodega',
       title: 'Bodega de huevo',
       subtitle: 'Saldo único en panales de toda la granja y conteo físico',
-      icon: <Egg className="h-5 w-5 text-[#F2A81D]" strokeWidth={2.25} />,
+      icon: <Egg className="h-5 w-5 text-[#F2A81D]" strokeWidth={2} />,
       badge: bodegaSaldoLabel,
       badgeTone: 'green',
     },
@@ -229,7 +229,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       id: 'concentrado',
       title: 'Bodega de concentrado',
       subtitle: 'Saldos por producto, compras, consumos y ajustes',
-      icon: <Wheat className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
+      icon: <Wheat className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />,
       badge:
         concentradoAlertCount > 0
           ? `${concentradoAlertCount} alertas`
@@ -240,7 +240,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       id: 'cierre',
       title: 'Cierre del día',
       subtitle: 'Cuadre diario de bodega, auto-cierre y resumen WhatsApp',
-      icon: <CalendarCheck className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />,
+      icon: <CalendarCheck className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />,
       badge:
         diasSinCierreCount > 0
           ? `${diasSinCierreCount} sin cierre`
@@ -253,13 +253,13 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       id: 'lotes',
       title: 'Lotes y galpones',
       subtitle: 'Crear o editar lotes y ficha técnica',
-      icon: <Layers className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />,
+      icon: <Layers className="h-5 w-5 text-[#5E4630] dark:text-[#F5B536]" strokeWidth={2} />,
     },
     {
       id: 'manejos',
       title: 'Vacunas y manejos',
       subtitle: 'Calendario sanitario y alertas 2 días antes',
-      icon: <Calendar className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />,
+      icon: <Calendar className="h-5 w-5 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />,
       badge: sanitaryAlertCount > 0 ? `${sanitaryAlertCount} alertas` : undefined,
       badgeTone: 'amber',
     },
@@ -267,7 +267,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       id: 'inventarios',
       title: 'Inventarios',
       subtitle: 'Bandejas (30 / jumbo) e insumos',
-      icon: <Boxes className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
+      icon: <Boxes className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />,
       badge: lowStockCount > 0 ? `${lowStockCount} bajos` : undefined,
       badgeTone: 'amber',
     },
@@ -275,13 +275,13 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       id: 'guias',
       title: 'Guías genéticas',
       subtitle: 'Metas semanales Isa Brown o personalizadas',
-      icon: <BookOpen className="h-5 w-5 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />,
+      icon: <BookOpen className="h-5 w-5 text-[#5E4630] dark:text-[#F2A81D]" strokeWidth={2} />,
     },
     {
       id: 'sincronizar',
       title: 'Sincronización en la nube y copias',
       subtitle: 'Nube en tiempo real (Firebase) y respaldo .granja',
-      icon: <RefreshCw className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
+      icon: <RefreshCw className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />,
       badge: unsyncedCount > 0 ? `${unsyncedCount} por enviar` : undefined,
       badgeTone: 'green',
     },
@@ -291,7 +291,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             id: 'conflictos' as const,
             title: 'Resolver conflictos',
             subtitle: 'Elegir versión cuando dos teléfonos editaron el mismo día',
-            icon: <AlertTriangle className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />,
+            icon: <AlertTriangle className="h-5 w-5 text-[#B3261E] dark:text-[#F27C74]" strokeWidth={2} />,
             badge: `${conflictCount}`,
             badgeTone: 'red' as const,
           },
@@ -321,18 +321,18 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       <div className={`p-4 sm:p-5 ${FARM_UI.card}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Cloud className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+            <Cloud className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
             <h2 className={`text-base ${FARM_UI.headingText}`}>
               Uso de la nube (Plan gratuito Spark)
             </h2>
           </div>
           <span
-            className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+            className={`rounded-full px-3 py-1 text-[13px] font-extrabold ${
               quota.level === 'exceeded' || quota.level === 'critical_90'
-                ? 'bg-[#FCE8E6] text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]'
+                ? 'bg-[#FDECEB] text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#FFDAD6]'
                 : quota.level === 'warning_70'
-                ? 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
-                : 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
+                ? 'bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]'
+                : 'bg-[#EAF5EB] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]'
             }`}
           >
             {quota.level === 'exceeded'
@@ -345,17 +345,17 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           </span>
         </div>
 
-        <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+        <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
           Límite diario gratuito: {formatInteger(FREE_TIER_DAILY_READS)} lecturas y{' '}
           {formatInteger(FREE_TIER_DAILY_WRITES)} escrituras al día. Si se alcanza, la app sigue funcionando sin internet hasta el día siguiente.
         </p>
 
         {quotaMessage && (
           <div
-            className={`mt-3 rounded-2xl border px-3.5 py-2.5 text-xs font-bold ${
+            className={`mt-3 rounded-2xl px-3.5 py-2.5 text-[13px] font-bold ${
               quota.level === 'exceeded' || quota.level === 'critical_90'
-                ? 'border-[#C8372D] bg-[#FCE8E6] text-[#8E211A] dark:border-[#E66358] dark:bg-[#4A221F] dark:text-[#FFDAD6]'
-                : 'border-[#D99110]/50 bg-[#FFF3D6] text-[#6B4200] dark:border-[#F2A81D]/40 dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                ? FARM_UI.alertDanger
+                : FARM_UI.alertWarning
             }`}
           >
             {quotaMessage}
@@ -363,42 +363,42 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         )}
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
-            <div className="flex items-center justify-between text-xs font-bold">
+          <div className="rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] p-3 dark:border-[#4A3625] dark:bg-[#1A120B]">
+            <div className="flex items-center justify-between text-[13px] font-bold">
               <span>Lecturas hoy</span>
-              <span className="tabular-nums-mono">
+              <span className="tabular-nums">
                 {formatInteger(readsCount)} / {formatInteger(FREE_TIER_DAILY_READS)} ({quota.readsPct}%)
               </span>
             </div>
-            <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#E5D1B3] dark:bg-[#3F2B20]">
+            <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#E8D9B8] dark:bg-[#312317]">
               <div
                 className={`h-full transition-all ${
                   quota.readsPct >= 90
-                    ? 'bg-[#C8372D]'
+                    ? 'bg-[#B3261E]'
                     : quota.readsPct >= 70
-                    ? 'bg-[#D99110]'
-                    : 'bg-[#3F6B23]'
+                    ? 'bg-[#F2A81D]'
+                    : 'bg-[#2E7D32]'
                 }`}
                 style={{ width: `${Math.min(100, quota.readsPct)}%` }}
               />
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
-            <div className="flex items-center justify-between text-xs font-bold">
+          <div className="rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] p-3 dark:border-[#4A3625] dark:bg-[#1A120B]">
+            <div className="flex items-center justify-between text-[13px] font-bold">
               <span>Escrituras hoy</span>
-              <span className="tabular-nums-mono">
+              <span className="tabular-nums">
                 {formatInteger(writesCount)} / {formatInteger(FREE_TIER_DAILY_WRITES)} ({quota.writesPct}%)
               </span>
             </div>
-            <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#E5D1B3] dark:bg-[#3F2B20]">
+            <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#E8D9B8] dark:bg-[#312317]">
               <div
                 className={`h-full transition-all ${
                   quota.writesPct >= 90
-                    ? 'bg-[#C8372D]'
+                    ? 'bg-[#B3261E]'
                     : quota.writesPct >= 70
-                    ? 'bg-[#D99110]'
-                    : 'bg-[#3F6B23]'
+                    ? 'bg-[#F2A81D]'
+                    : 'bg-[#2E7D32]'
                 }`}
                 style={{ width: `${Math.min(100, quota.writesPct)}%` }}
               />
@@ -407,9 +407,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         </div>
 
         {cloudSyncState?.lastSyncedAt && (
-          <p className={`mt-3 text-xs ${FARM_UI.mutedText}`}>
+          <p className={`mt-3 text-[13px] ${FARM_UI.mutedText}`}>
             Última sincronización en la nube:{' '}
-            <strong className="text-[#3B2314] dark:text-[#FFF4E2]">
+            <strong className="text-[#2B1D10] dark:text-[#FFF8EC]">
               {formatDateTimeCO(cloudSyncState.lastSyncedAt)}
             </strong>
           </p>
@@ -421,7 +421,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
   const renderBackupSection = () => (
     <div className={`p-4 sm:p-5 ${FARM_UI.card}`}>
       <div className="flex items-center gap-2">
-        <ShieldCheck className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+        <ShieldCheck className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
         <h2 className={`text-base ${FARM_UI.headingText}`}>
           Respaldo e instalación en teléfono
         </h2>
@@ -430,20 +430,20 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       <div className={`mt-3 space-y-1.5 text-sm ${FARM_UI.mutedText}`}>
         <p>
           Almacenamiento protegido en el teléfono:{' '}
-          <strong className="text-[#3B2314] dark:text-[#FFF4E2]">
+          <strong className="text-[#2B1D10] dark:text-[#FFF8EC]">
             {persisted === true ? 'Activo' : persisted === false ? 'Estándar del navegador' : 'Local'}
           </strong>
         </p>
         <p>
           Último respaldo descargado:{' '}
-          <strong className="text-[#3B2314] dark:text-[#FFF4E2]">
+          <strong className="text-[#2B1D10] dark:text-[#FFF8EC]">
             {settings.ultimoRespaldoAt
               ? formatDateTimeCO(settings.ultimoRespaldoAt)
               : 'Nunca'}
           </strong>
         </p>
         {backupDue && (
-          <p className="rounded-2xl border border-[#D99110]/45 bg-[#FFF3D6] px-3.5 py-2 text-xs font-bold text-[#6B4200] dark:border-[#F2A81D]/40 dark:bg-[#4A3211] dark:text-[#FCE09A]">
+          <p className={`${FARM_UI.alertWarning} px-3.5 py-2 text-[13px] font-bold`}>
             Recordatorio semanal: descarga una copia JSON o Excel para cuidar tu historial.
           </p>
         )}
@@ -455,7 +455,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           onClick={onExportBackup}
           className={FARM_UI.btnPrimary}
         >
-          <Download className="h-4 w-4" strokeWidth={2.25} />
+          <Download className="h-4 w-4" strokeWidth={2} />
           Guardar copia JSON
         </button>
         <button
@@ -463,12 +463,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           onClick={onOpenExcelModal}
           className={FARM_UI.btnSecondary}
         >
-          <FileSpreadsheet className="h-4 w-4" strokeWidth={2.25} />
+          <FileSpreadsheet className="h-4 w-4" strokeWidth={2} />
           Descargar Excel (.xlsx)
         </button>
         {isAdmin && (
           <label className={`cursor-pointer ${FARM_UI.btnSecondary}`}>
-            <Upload className="h-4 w-4" strokeWidth={2.25} />
+            <Upload className="h-4 w-4" strokeWidth={2} />
             Restaurar JSON
             <input
               type="file"
@@ -484,14 +484,14 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         )}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#DCC3A1] pt-4 dark:border-[#5C402D]">
+      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#E8D9B8] pt-4 dark:border-[#4A3625]">
         <PWAInstallButton />
         <button
           type="button"
           onClick={onOpenTutorial}
           className={FARM_UI.btnSecondary}
         >
-          <HelpCircle className="h-4 w-4" strokeWidth={2.25} />
+          <HelpCircle className="h-4 w-4" strokeWidth={2} />
           Ver tutorial de uso
         </button>
       </div>
@@ -504,9 +504,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         <button
           type="button"
           onClick={() => onChangeSubVista('menu')}
-          className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-sm`}
+          className={`${FARM_UI.btnSecondary} !min-h-[48px] !px-4 text-sm`}
         >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.25} />
+          <ArrowLeft className="h-4 w-4" strokeWidth={2} />
           Volver a Más
         </button>
         {renderCloudUsageSection()}
@@ -515,7 +515,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           onClick={() => onChangeSubVista('sincronizar')}
           className={`${FARM_UI.btnSecondary} w-full sm:w-auto`}
         >
-          <RefreshCw className="h-4 w-4" strokeWidth={2.25} />
+          <RefreshCw className="h-4 w-4" strokeWidth={2} />
           Abrir estado de sincronización y copias
         </button>
       </div>
@@ -528,9 +528,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         <button
           type="button"
           onClick={() => onChangeSubVista('menu')}
-          className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-sm`}
+          className={`${FARM_UI.btnSecondary} !min-h-[48px] !px-4 text-sm`}
         >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.25} />
+          <ArrowLeft className="h-4 w-4" strokeWidth={2} />
           Volver a Más
         </button>
         {renderBackupSection()}
@@ -547,9 +547,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         <button
           type="button"
           onClick={() => onChangeSubVista('menu')}
-          className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-sm`}
+          className={`${FARM_UI.btnSecondary} !min-h-[48px] !px-4 text-sm`}
         >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.25} />
+          <ArrowLeft className="h-4 w-4" strokeWidth={2} />
           Volver a Más
         </button>
 
@@ -559,28 +559,28 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             <h1 className={`text-lg ${FARM_UI.headingText}`}>
               Personas y cuenta de Google
             </h1>
-            <p className={`mt-0.5 text-xs ${FARM_UI.mutedText}`}>
+            <p className={`mt-0.5 text-[13px] ${FARM_UI.mutedText}`}>
               Cada teléfono entra con su cuenta de Google. El Administrador autoriza correos y define roles.
             </p>
           </div>
 
-          <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3.5 text-sm dark:border-[#5C402D] dark:bg-[#241710] sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] p-3.5 text-sm dark:border-[#4A3625] dark:bg-[#1A120B] sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-2.5">
-              <Mail className="h-5 w-5 shrink-0 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+              <Mail className="h-5 w-5 shrink-0 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
               <div className="min-w-0 flex-1">
-                <p className="truncate font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                <p className="truncate font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                   {activeUser.nombre}
                 </p>
-                <p className={`break-all text-xs ${FARM_UI.mutedText}`}>
+                <p className={`break-all text-[13px] ${FARM_UI.mutedText}`}>
                   {authEmail || 'Sesión local en caché'}
                 </p>
               </div>
             </div>
             <span
-              className={`self-start rounded-full px-3 py-1 text-xs font-extrabold sm:self-center ${
+              className={`self-start rounded-full px-3 py-1 text-[13px] font-extrabold sm:self-center ${
                 isAdmin
-                  ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
-                  : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                  ? 'bg-[#EAF5EB] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]'
+                  : 'bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]'
               }`}
             >
               {activeUser.rol}
@@ -592,9 +592,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
               <button
                 type="button"
                 onClick={() => void onSwitchGoogleAccount()}
-                className={`${FARM_UI.btnSecondary} !min-h-[46px] w-full text-xs`}
+                className={`${FARM_UI.btnSecondary} !min-h-[48px] w-full text-[13px]`}
               >
-                <UserCheck className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                <UserCheck className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                 Cambiar de cuenta
               </button>
             )}
@@ -602,9 +602,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
               <button
                 type="button"
                 onClick={() => void onSignOutGoogle()}
-                className={`${FARM_UI.btnSecondary} !min-h-[46px] w-full text-xs`}
+                className={`${FARM_UI.btnSecondary} !min-h-[48px] w-full text-[13px]`}
               >
-                <LogOut className="h-4 w-4 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />
+                <LogOut className="h-4 w-4 text-[#B3261E] dark:text-[#F27C74]" strokeWidth={2} />
                 Cerrar sesión
               </button>
             )}
@@ -617,16 +617,16 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             Personas en {settings.granjaNombre}
           </h2>
           {!isAdmin && (
-            <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+            <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
               Solo el Administrador puede ver la lista completa de personas, cambiar roles o autorizar nuevos correos.
             </p>
           )}
 
           {isAdmin && (
             <>
-              <div className="mt-3 divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
+              <div className="mt-3 divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                 {activeMembers.length === 0 ? (
-                  <p className={`py-3 text-xs ${FARM_UI.mutedText}`}>
+                  <p className={`py-3 text-[13px] ${FARM_UI.mutedText}`}>
                     Aún no hay personas sincronizadas desde la nube.
                   </p>
                 ) : (
@@ -644,29 +644,29 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                            <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                               {m.nombre}
                             </p>
                             {isSelf && (
-                              <span className="rounded-full bg-[#EDF5E6] px-2 py-0.5 text-[10px] font-bold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
+                              <span className="rounded-full bg-[#EAF5EB] px-2.5 py-0.5 text-[13px] font-bold text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]">
                                 Tú
                               </span>
                             )}
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              className={`rounded-full px-2.5 py-0.5 text-[13px] font-bold ${
                                 m.activo
-                                  ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
-                                  : 'bg-[#FCE8E6] text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]'
+                                  ? 'bg-[#EAF5EB] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]'
+                                  : 'bg-[#FDECEB] text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#FFDAD6]'
                               }`}
                             >
                               {m.activo ? 'Activa' : 'Desactivada'}
                             </span>
                           </div>
-                          <p className={`mt-0.5 break-all text-xs ${FARM_UI.mutedText}`}>
+                          <p className={`mt-0.5 break-all text-[13px] ${FARM_UI.mutedText}`}>
                             {m.email}
                           </p>
                           {selfCannotRemoveAdmin && (
-                            <p className="mt-1 text-[11px] font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                            <p className="mt-1 text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                               Único administrador activo (agrega otro Admin antes de cambiar tu rol).
                             </p>
                           )}
@@ -710,7 +710,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                                 setSavingMember(false);
                               }
                             }}
-                            className={`${FARM_UI.input} !min-h-[42px] !w-auto min-w-[140px] flex-1 !px-3 !py-1 text-xs sm:flex-none disabled:opacity-60`}
+                            className={`${FARM_UI.input} !min-h-[44px] !w-auto min-w-[140px] flex-1 !px-3 !py-1 text-[13px] sm:flex-none disabled:opacity-60`}
                           >
                             <option value="Operario">Operario</option>
                             <option value="Administrador">Administrador</option>
@@ -758,7 +758,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                                   setSavingMember(false);
                                 }
                               }}
-                              className={`${FARM_UI.btnSecondary} !min-h-[42px] !px-3.5 text-xs`}
+                              className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-[13px]`}
                             >
                               {m.activo ? 'Desactivar' : 'Reactivar'}
                             </button>
@@ -803,18 +803,18 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                       setSavingMember(false);
                     }
                   }}
-                  className="mt-5 space-y-3 border-t border-[#DCC3A1] pt-4 dark:border-[#5C402D]"
+                  className="mt-5 space-y-3 border-t border-[#E8D9B8] pt-4 dark:border-[#4A3625]"
                 >
                   <h3 className={`text-sm ${FARM_UI.headingText}`}>
                     Agregar persona
                   </h3>
                   {userError && (
-                    <p className="rounded-2xl border border-[#C8372D] bg-[#FCE8E6] p-3 text-xs font-semibold text-[#8E211A] dark:border-[#E66358] dark:bg-[#4A221F] dark:text-[#FFDAD6]">
+                    <p className={`${FARM_UI.alertDanger} p-3 text-[13px] font-semibold`}>
                       {userError}
                     </p>
                   )}
                   {userSuccess && (
-                    <p className="rounded-2xl border border-[#3F6B23] bg-[#EDF5E6] p-3 text-xs font-semibold text-[#2F5219] dark:bg-[#233818] dark:text-[#B9E29A]">
+                    <p className={`${FARM_UI.alertSuccess} p-3 text-[13px] font-semibold`}>
                       {userSuccess}
                     </p>
                   )}
@@ -849,7 +849,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                     disabled={savingMember}
                     className={`${FARM_UI.btnPrimary} w-full sm:w-auto`}
                   >
-                    <UserPlus className="h-4 w-4" strokeWidth={2.25} />
+                    <UserPlus className="h-4 w-4" strokeWidth={2} />
                     {savingMember ? 'Guardando...' : 'Agregar persona'}
                   </button>
                 </form>
@@ -862,7 +862,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         <div className={`p-5 ${FARM_UI.card}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Lock className="h-5 w-5 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />
+              <Lock className="h-5 w-5 text-[#5E4630] dark:text-[#F2A81D]" strokeWidth={2} />
               <h2 className={`text-base ${FARM_UI.headingText}`}>
                 Bloqueo local del teléfono con PIN (4 dígitos)
               </h2>
@@ -871,19 +871,19 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
               <button
                 type="button"
                 onClick={onLockPhoneNow}
-                className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3.5 text-xs`}
+                className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-[13px]`}
               >
-                <Lock className="h-3.5 w-3.5" strokeWidth={2.25} />
+                <Lock className="h-4 w-4" strokeWidth={2} />
                 Bloquear pantalla ahora
               </button>
             )}
           </div>
-          <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+          <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
             Solo bloquea la pantalla de este teléfono; los permisos dependen de tu cuenta de Google.
           </p>
 
           <div className="mt-4 flex flex-wrap items-end gap-3">
-            <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] px-3.5 text-sm font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]">
+            <label className="inline-flex min-h-[48px] cursor-pointer items-center gap-2 rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] px-3.5 text-sm font-bold text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
               <input
                 type="checkbox"
                 checked={Boolean(settings.pinLockEnabled)}
@@ -893,13 +893,13 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                   onUpdateSettings({ pinLockEnabled: enabled, pinLockCode: codeValid });
                   setPinSavedMsg(enabled ? 'Bloqueo local activado.' : 'Bloqueo local desactivado.');
                 }}
-                className="h-4 w-4 accent-[#C8372D]"
+                className="h-4 w-4 accent-[#1F4A2A]"
               />
               Pedir PIN al abrir este teléfono
             </label>
 
             <div>
-              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+              <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                 PIN local (4 números)
               </label>
               <input
@@ -909,7 +909,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 value={pinDraft}
                 onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
                 placeholder="1234"
-                className={`mt-1 w-32 tabular-nums-mono ${FARM_UI.input} !text-sm`}
+                className={`mt-1 w-32 tabular-nums ${FARM_UI.input} !text-sm`}
               />
             </div>
 
@@ -923,13 +923,13 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 onUpdateSettings({ pinLockCode: pinDraft });
                 setPinSavedMsg('PIN local guardado en este teléfono.');
               }}
-              className={`${FARM_UI.btnPrimary} !min-h-[44px] !px-4 text-xs`}
+              className={`${FARM_UI.btnPrimary} !min-h-[48px] !px-4 text-[13px]`}
             >
               Guardar PIN
             </button>
           </div>
           {pinSavedMsg && (
-            <p className="mt-2 text-xs font-semibold text-[#3F6B23] dark:text-[#82B95C]">
+            <p className="mt-2 text-[13px] font-semibold text-[#2E7D32] dark:text-[#7CD481]">
               {pinSavedMsg}
             </p>
           )}
@@ -944,9 +944,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         <button
           type="button"
           onClick={() => onChangeSubVista('menu')}
-          className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-sm`}
+          className={`${FARM_UI.btnSecondary} !min-h-[48px] !px-4 text-sm`}
         >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2.25} />
+          <ArrowLeft className="h-4 w-4" strokeWidth={2} />
           Volver a Más
         </button>
 
@@ -968,7 +968,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             <div className={`p-5 ${FARM_UI.card}`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#DCC3A1] bg-white p-1 dark:border-[#5C402D]">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#E8D9B8] bg-white p-1 dark:border-[#4A3625]">
                     <img
                       src="/logo_ecohuevos.png"
                       alt="Logo Ecohuevos"
@@ -978,12 +978,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                   <div>
                     <div className="flex items-center gap-2">
                       <Building2
-                        className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]"
-                        strokeWidth={2.25}
+                        className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]"
+                        strokeWidth={2}
                       />
                       <h2 className={`text-base ${FARM_UI.headingText}`}>Datos de la empresa</h2>
                     </div>
-                    <p className={`text-xs ${FARM_UI.mutedText}`}>
+                    <p className={`text-[13px] ${FARM_UI.mutedText}`}>
                       Identidad oficial de Ecohuevos para pantallas, recibos PNG y reportes.
                     </p>
                   </div>
@@ -992,7 +992,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
 
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Nombre de la empresa / granja
                   </label>
                   <input
@@ -1005,7 +1005,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     NIT o Cédula
                   </label>
                   <input
@@ -1018,7 +1018,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Teléfono
                   </label>
                   <input
@@ -1032,7 +1032,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Dirección de la granja
                   </label>
                   <input
@@ -1045,7 +1045,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Pie de página en facturas y recibos PNG
                   </label>
                   <input
@@ -1059,7 +1059,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 </div>
               </div>
               {!isAdmin && (
-                <p className={`mt-2 text-xs ${FARM_UI.mutedText}`}>
+                <p className={`mt-2 text-[13px] ${FARM_UI.mutedText}`}>
                   Solo el Administrador puede editar los datos de la empresa.
                 </p>
               )}
@@ -1074,39 +1074,39 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           </h2>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-sm font-semibold text-[#3B2314] dark:text-[#FFF4E2]">
+            <span className="text-sm font-semibold text-[#2B1D10] dark:text-[#FFF8EC]">
               Modo de color
             </span>
-            <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+            <div className="inline-flex rounded-[14px] border border-[#E8D9B8] bg-[#FFFDF7] p-1 dark:border-[#4A3625] dark:bg-[#1A120B]">
               <button
                 type="button"
                 onClick={() => onUpdateSettings({ theme: 'light' })}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-colors ${
+                className={`inline-flex min-h-[48px] items-center gap-1.5 rounded-[10px] px-4 text-sm font-bold transition-colors ${
                   settings.theme === 'light'
-                    ? 'bg-[#C8372D] text-white'
-                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                    ? 'bg-[#1F4A2A] text-white'
+                    : 'text-[#5E4630] dark:text-[#DFCEB4]'
                 }`}
               >
-                <Sun className="h-4 w-4" strokeWidth={2.25} />
+                <Sun className="h-4 w-4" strokeWidth={2} />
                 Claro
               </button>
               <button
                 type="button"
                 onClick={() => onUpdateSettings({ theme: 'dark' })}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-colors ${
+                className={`inline-flex min-h-[48px] items-center gap-1.5 rounded-[10px] px-4 text-sm font-bold transition-colors ${
                   settings.theme === 'dark'
-                    ? 'bg-[#C8372D] text-white'
-                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                    ? 'bg-[#1F4A2A] text-white'
+                    : 'text-[#5E4630] dark:text-[#DFCEB4]'
                 }`}
               >
-                <Moon className="h-4 w-4" strokeWidth={2.25} />
+                <Moon className="h-4 w-4" strokeWidth={2} />
                 Oscuro
               </button>
             </div>
           </div>
 
           <div className="mt-4">
-            <span className="block text-sm font-semibold text-[#3B2314] dark:text-[#FFF4E2]">
+            <span className="block text-sm font-semibold text-[#2B1D10] dark:text-[#FFF8EC]">
               Tamaño de letra
             </span>
             <div className="mt-2 grid grid-cols-3 gap-2">
@@ -1119,10 +1119,10 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => onUpdateSettings({ fontSize: opt.id })}
-                  className={`min-h-[48px] rounded-full border-2 px-2 text-xs font-bold transition-colors ${
+                  className={`min-h-[48px] rounded-[14px] border-2 px-2 text-[13px] font-bold transition-colors ${
                     settings.fontSize === opt.id
-                      ? 'border-[#C8372D] bg-[#C8372D] text-white'
-                      : 'border-[#DCC3A1] text-[#3B2314] dark:border-[#5C402D] dark:text-[#FFF4E2]'
+                      ? 'border-[#1F4A2A] bg-[#1F4A2A] text-white'
+                      : 'border-[#E8D9B8] text-[#2B1D10] dark:border-[#4A3625] dark:text-[#FFF8EC]'
                   }`}
                 >
                   {opt.label}
@@ -1132,7 +1132,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           </div>
 
           <div className="mt-4">
-            <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+            <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
               Nombre de este teléfono (para identificar cambios compartidos)
             </label>
             <input
@@ -1149,13 +1149,13 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           <h2 className={`text-base ${FARM_UI.headingText}`}>
             Bodega de huevo, costeo y cierre del día
           </h2>
-          <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+          <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
             Controla cómo se asigna el costo por huevo vendido, la proyección para mañana y las alertas de bodega.
           </p>
 
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+              <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                 Método de costeo en ventas desde Bodega
               </label>
               <select
@@ -1172,7 +1172,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             </div>
 
             <div>
-              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+              <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                 Proyección de huevo para mañana
               </label>
               <select
@@ -1191,7 +1191,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             </div>
 
             <div>
-              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+              <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                 Hora recordatorio de Cierre del día
               </label>
               <input
@@ -1201,12 +1201,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 onChange={(e) =>
                   onUpdateSettings({ horaRecordatorioCierre: e.target.value || '16:00' })
                 }
-                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums disabled:opacity-60`}
               />
             </div>
 
             <div>
-              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+              <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                 Alerta de huevos envejecidos (días en bodega)
               </label>
               <input
@@ -1221,12 +1221,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                     diasAlertaVejezHuevo: Math.max(1, Math.min(60, Number(e.target.value) || 7)),
                   })
                 }
-                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums disabled:opacity-60`}
               />
             </div>
 
             <div>
-              <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+              <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                 Huevos por panal / bandeja
               </label>
               <input
@@ -1245,12 +1245,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                     },
                   });
                 }}
-                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums disabled:opacity-60`}
               />
             </div>
           </div>
           {!isAdmin && (
-            <p className={`mt-2 text-xs ${FARM_UI.mutedText}`}>
+            <p className={`mt-2 ${FARM_UI.helperText}`}>
               Solo el Administrador puede modificar estos parámetros de bodega y costeo.
             </p>
           )}
@@ -1275,14 +1275,14 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
               <h2 className={`text-base ${FARM_UI.headingText}`}>
                 Alertas por caída de postura y cierre de recogidas
               </h2>
-              <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+              <p className={`mt-1 ${FARM_UI.helperText}`}>
                 Configura la hora límite para evaluar la postura del día, los umbrales de caída, el
                 teléfono del veterinario y los avisos en el navegador.
               </p>
 
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Hora cierre de recogidas
                   </label>
                   <input
@@ -1292,12 +1292,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                     onChange={(e) =>
                       updateAl({ horaCierreRecogidas: e.target.value || '17:00' })
                     }
-                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums disabled:opacity-60`}
                   />
                 </div>
 
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Caída amarilla (pts)
                   </label>
                   <input
@@ -1310,12 +1310,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                     onChange={(e) =>
                       updateAl({ caidaAmarilloPts: Math.max(0.5, Number(e.target.value) || 2) })
                     }
-                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums disabled:opacity-60`}
                   />
                 </div>
 
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Caída roja (pts)
                   </label>
                   <input
@@ -1328,12 +1328,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                     onChange={(e) =>
                       updateAl({ caidaRojoPts: Math.max(1, Number(e.target.value) || 4) })
                     }
-                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums disabled:opacity-60`}
                   />
                 </div>
 
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Bajo guía amarilla (pts)
                   </label>
                   <input
@@ -1348,24 +1348,24 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                         bajoGuiaAmarilloPts: Math.max(1, Number(e.target.value) || 5),
                       })
                     }
-                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums disabled:opacity-60`}
                   />
                 </div>
               </div>
 
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/70 p-3 dark:border-[#5C402D] dark:bg-[#241710]">
-                  <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                <div className={`${FARM_UI.cardSoft} p-3`}>
+                  <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 text-[13px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                     <span>Alerta por caída en consumo de alimento</span>
                     <input
                       type="checkbox"
                       disabled={!isAdmin}
                       checked={alCfg.alertaConsumoActiva}
                       onChange={(e) => updateAl({ alertaConsumoActiva: e.target.checked })}
-                      className="h-4 w-4 accent-[#3F6B23]"
+                      className="h-4 w-4 accent-[#1F4A2A]"
                     />
                   </label>
-                  <div className="mt-2 flex items-center gap-2 text-xs">
+                  <div className="mt-2 flex items-center gap-2 text-[13px]">
                     <span className={FARM_UI.mutedText}>Umbral caída (%):</span>
                     <input
                       type="number"
@@ -1378,23 +1378,23 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                           alertaConsumoCaidaPct: Math.max(3, Number(e.target.value) || 10),
                         })
                       }
-                      className={`${FARM_UI.input} !min-h-[38px] !w-24 !py-1 !text-xs tabular-nums-mono`}
+                      className={`${FARM_UI.input} !min-h-[44px] !w-24 !py-1 !text-sm tabular-nums`}
                     />
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/70 p-3 dark:border-[#5C402D] dark:bg-[#241710]">
-                  <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                <div className={`${FARM_UI.cardSoft} p-3`}>
+                  <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 text-[13px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                     <span>Alerta por mortalidad diaria alta</span>
                     <input
                       type="checkbox"
                       disabled={!isAdmin}
                       checked={alCfg.alertaMortalidadActiva}
                       onChange={(e) => updateAl({ alertaMortalidadActiva: e.target.checked })}
-                      className="h-4 w-4 accent-[#3F6B23]"
+                      className="h-4 w-4 accent-[#1F4A2A]"
                     />
                   </label>
-                  <div className="mt-2 flex items-center gap-2 text-xs">
+                  <div className="mt-2 flex items-center gap-2 text-[13px]">
                     <span className={FARM_UI.mutedText}>Veces lo esperado (×):</span>
                     <input
                       type="number"
@@ -1408,7 +1408,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                           alertaMortalidadFactor: Math.max(1.5, Number(e.target.value) || 2),
                         })
                       }
-                      className={`${FARM_UI.input} !min-h-[38px] !w-24 !py-1 !text-xs tabular-nums-mono`}
+                      className={`${FARM_UI.input} !min-h-[44px] !w-24 !py-1 !text-sm tabular-nums`}
                     />
                   </div>
                 </div>
@@ -1416,7 +1416,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
 
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Teléfono del veterinario (para botón Llamar en alertas)
                   </label>
                   <input
@@ -1425,13 +1425,13 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                     value={alCfg.telefonoVeterinario}
                     onChange={(e) => updateAl({ telefonoVeterinario: e.target.value })}
                     placeholder="Ej. 310 555 1234"
-                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono disabled:opacity-60`}
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums disabled:opacity-60`}
                   />
                 </div>
 
                 <div className="flex flex-col justify-end">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] px-3.5 py-2.5 dark:border-[#5C402D] dark:bg-[#241710]">
-                    <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                  <div className={`${FARM_UI.cardSoft} flex flex-wrap items-center justify-between gap-2 px-3.5 py-2`}>
+                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[13px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                       <input
                         type="checkbox"
                         checked={alCfg.notificacionesNavegadorActivas}
@@ -1446,7 +1446,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                             }
                           }
                         }}
-                        className="h-4 w-4 accent-[#3F6B23]"
+                        className="h-4 w-4 accent-[#1F4A2A]"
                       />
                       Avisos del navegador cuando la app está abierta
                     </label>
@@ -1454,11 +1454,11 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 </div>
               </div>
 
-              <p className={`mt-3 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC]/80 px-3.5 py-2 text-[11px] leading-relaxed ${FARM_UI.mutedText} dark:border-[#5C402D] dark:bg-[#241710]`}>
+              <p className={`mt-3 rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] px-3.5 py-2.5 text-[13px] leading-relaxed ${FARM_UI.mutedText} dark:border-[#4A3625] dark:bg-[#1A120B]`}>
                 Nota sin conexión: Ecohuevos guarda los cambios en tu teléfono cuando no hay señal y los sincroniza automáticamente con Firebase al recuperar internet. Recomendamos sincronizar con frecuencia para recibir avisos al día.
               </p>
               {!isAdmin && (
-                <p className={`mt-2 text-xs ${FARM_UI.mutedText}`}>
+                <p className={`mt-2 text-[13px] ${FARM_UI.mutedText}`}>
                   Solo el Administrador puede cambiar los umbrales y la hora límite de cierre.
                 </p>
               )}
@@ -1492,22 +1492,22 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             <div className={`p-5 ${FARM_UI.card}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <FileText className="h-5 w-5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                  <FileText className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                   <h2 className={`text-base ${FARM_UI.headingText}`}>
                     Facturación consecutiva y comprobantes PNG
                   </h2>
                 </div>
-                <span className="rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-3 py-1 text-xs font-extrabold text-[#3B2314] tabular-nums-mono dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#F7BC46]">
+                <span className="rounded-full border border-[#E8D9B8] bg-[#FFFDF7] px-3 py-1 text-[13px] font-extrabold text-[#2B1D10] tabular-nums dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#F5B536]">
                   Ejemplo: {ejemploCodigo}
                 </span>
               </div>
-              <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+              <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
                 Personaliza el consecutivo, los datos de la granja y el pie de página de los comprobantes compartibles.
               </p>
 
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Prefijo opcional (ej. F-)
                   </label>
                   <input
@@ -1521,7 +1521,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 </div>
 
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Número inicial
                   </label>
                   <input
@@ -1545,17 +1545,17 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                         updateFact({ numeroInicial: num });
                       }
                     }}
-                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono`}
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums`}
                   />
                   {numInicialError && (
-                    <p className="mt-1 text-[11px] font-bold text-[#C8372D] dark:text-[#FF8A80]">
+                    <p className="mt-1 text-[13px] font-bold text-[#B3261E] dark:text-[#F27C74]">
                       {numInicialError}
                     </p>
                   )}
                 </div>
 
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Dígitos mínimos
                   </label>
                   <select
@@ -1563,7 +1563,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                     onChange={(e) =>
                       updateFact({ digitosMinimos: Math.max(1, Number(e.target.value) || 2) })
                     }
-                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono`}
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums`}
                   >
                     <option value={2}>2 dígitos (01, 02...)</option>
                     <option value={3}>3 dígitos (001, 002...)</option>
@@ -1572,7 +1572,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 </div>
 
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     NIT o Cédula de la granja (opcional)
                   </label>
                   <input
@@ -1585,7 +1585,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 </div>
 
                 <div>
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Teléfono en comprobante (opcional)
                   </label>
                   <input
@@ -1599,7 +1599,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 </div>
 
                 <div className="sm:col-span-3">
-                  <label className={`block text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Pie de página del comprobante
                   </label>
                   <input
@@ -1612,11 +1612,11 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 </div>
               </div>
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] px-3.5 py-2.5 text-xs dark:border-[#5C402D] dark:bg-[#241710]">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] px-3.5 py-2.5 text-[13px] dark:border-[#4A3625] dark:bg-[#1A120B]">
                 <div>
-                  <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                  <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                     Serie de este teléfono:{' '}
-                    <span className="tabular-nums-mono">
+                    <span className="tabular-nums">
                       {esSeriePrincipal ? 'Principal (sin letra)' : `Serie ${deviceSerieLetra}-`}
                     </span>
                   </p>
@@ -1628,22 +1628,22 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                   <button
                     type="button"
                     onClick={() => updateFact({ adminDispositivoId: settings.dispositivoId })}
-                    className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3.5 text-xs`}
+                    className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-[13px]`}
                   >
                     Usar este teléfono como serie principal
                   </button>
                 )}
               </div>
 
-              <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] p-3 text-xs dark:border-[#5C402D] dark:bg-[#2C1D14]">
+              <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#E8D9B8] bg-[#FFFFFF] p-3 text-[13px] dark:border-[#4A3625] dark:bg-[#261B12]">
                 <input
                   type="checkbox"
                   checked={Boolean(settings.facturarSinInternet)}
                   onChange={(e) => onUpdateSettings({ facturarSinInternet: e.target.checked })}
-                  className="mt-0.5 h-4 w-4 accent-[#C8372D]"
+                  className="mt-0.5 h-4 w-4 accent-[#1F4A2A]"
                 />
                 <div>
-                  <span className="font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                  <span className="font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                     Facturar sin internet (usar series por teléfono)
                   </span>
                   <p className={FARM_UI.mutedText}>
@@ -1662,12 +1662,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         {isAdmin && (
           <div className={`p-5 ${FARM_UI.card}`}>
             <div className="flex items-center gap-2">
-              <Tag className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />
+              <Tag className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
               <h2 className={`text-base ${FARM_UI.headingText}`}>
                 Categorías de Gastos generales
               </h2>
             </div>
-            <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+            <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
               Renombra categorías, oculta las que no uses, define cuáles puede registrar el Operario y a qué cuenta contable suman automáticamente.
             </p>
 
@@ -1707,7 +1707,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
 
               return (
                 <div className="mt-4 space-y-3">
-                  <div className="divide-y divide-[#E5D1B3] rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/60 dark:divide-[#5C402D] dark:border-[#5C402D] dark:bg-[#241710]">
+                  <div className="divide-y divide-[#E8D9B8] rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:divide-[#4A3625] dark:border-[#4A3625] dark:bg-[#1A120B]">
                     {categorias.map((cat) => (
                       <div
                         key={cat.id}
@@ -1726,7 +1726,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                             type="text"
                             value={cat.nombre}
                             onChange={(e) => updateCat(cat.id, { nombre: e.target.value })}
-                            className={`${FARM_UI.input} !min-h-[38px] !py-1 text-xs font-bold sm:max-w-[160px]`}
+                            className={`${FARM_UI.input} !min-h-[44px] !py-1 text-[13px] font-bold sm:max-w-[160px]`}
                           />
                         </div>
 
@@ -1738,7 +1738,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                                 rubroEquivalente: e.target.value as RubroProduccionKey,
                               })
                             }
-                            className={`${FARM_UI.input} !min-h-[38px] !w-auto !px-2.5 !py-1 text-xs`}
+                            className={`${FARM_UI.input} !min-h-[44px] !w-auto !px-2.5 !py-1 text-[13px]`}
                             title="Rubro en costos de producción"
                           >
                             {RUBROS_PRODUCCION_KEYS.map((rk) => (
@@ -1748,14 +1748,14 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                             ))}
                           </select>
 
-                          <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-[11px] font-bold dark:border-[#5C402D] dark:bg-[#33231A]">
+                          <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-[#E8D9B8] bg-[#FFFFFF] px-3 text-[13px] font-bold dark:border-[#4A3625] dark:bg-[#261B12]">
                             <input
                               type="checkbox"
                               checked={cat.operarioPermitido}
                               onChange={(e) =>
                                 updateCat(cat.id, { operarioPermitido: e.target.checked })
                               }
-                              className="h-4 w-4 accent-[#3F6B23]"
+                              className="h-4 w-4 accent-[#1F4A2A]"
                             />
                             Operario
                           </label>
@@ -1763,16 +1763,16 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                           <button
                             type="button"
                             onClick={() => updateCat(cat.id, { oculta: !cat.oculta })}
-                            className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-[11px] font-bold text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#DFC5A6]"
+                            className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#E8D9B8] bg-[#FFFFFF] px-3 text-[13px] font-bold text-[#5E4630] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#DFCEB4]"
                           >
                             {cat.oculta ? (
                               <>
-                                <EyeOff className="h-3.5 w-3.5" strokeWidth={2.25} />
+                                <EyeOff className="h-4 w-4" strokeWidth={2} />
                                 Oculta
                               </>
                             ) : (
                               <>
-                                <Eye className="h-3.5 w-3.5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                                <Eye className="h-4 w-4 text-[#2E7D32] dark:text-[#7CD481]" strokeWidth={2} />
                                 Visible
                               </>
                             )}
@@ -1784,9 +1784,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
 
                   <form
                     onSubmit={addCategoria}
-                    className="rounded-2xl border border-dashed border-[#C9A882] bg-[#FFF8EC]/50 p-3.5 dark:border-[#5C402D] dark:bg-[#241710]/60"
+                    className="rounded-2xl border border-dashed border-[#D4C098] bg-[#FFFDF7] p-3.5 dark:border-[#4A3625] dark:bg-[#1A120B]"
                   >
-                    <p className="text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <p className="text-[13px] font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                       Agregar nueva categoría
                     </p>
                     <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -1795,12 +1795,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                         value={newCatNombre}
                         onChange={(e) => setNewCatNombre(e.target.value)}
                         placeholder="Ej: Electricidad / Empaque"
-                        className={`${FARM_UI.input} !min-h-[42px] text-xs`}
+                        className={`${FARM_UI.input} !min-h-[44px] text-[13px]`}
                       />
                       <select
                         value={newCatRubro}
                         onChange={(e) => setNewCatRubro(e.target.value as RubroProduccionKey)}
-                        className={`${FARM_UI.input} !min-h-[42px] text-xs`}
+                        className={`${FARM_UI.input} !min-h-[44px] text-[13px]`}
                       >
                         {RUBROS_PRODUCCION_KEYS.map((rk) => (
                           <option key={rk} value={rk}>
@@ -1812,7 +1812,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                         <select
                           value={newCatIcono}
                           onChange={(e) => setNewCatIcono(e.target.value)}
-                          className={`${FARM_UI.input} !min-h-[42px] flex-1 text-xs`}
+                          className={`${FARM_UI.input} !min-h-[44px] flex-1 text-[13px]`}
                         >
                           <option value="tag">Etiqueta</option>
                           <option value="truck">Camión / Transporte</option>
@@ -1826,26 +1826,26 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                           type="color"
                           value={newCatColor}
                           onChange={(e) => setNewCatColor(e.target.value)}
-                          className="h-[42px] w-12 cursor-pointer rounded-xl border border-[#DCC3A1] bg-white p-1 dark:border-[#5C402D]"
+                          className="h-[44px] w-12 cursor-pointer rounded-xl border border-[#E8D9B8] bg-white p-1 dark:border-[#4A3625]"
                           title="Color de la categoría"
                         />
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-bold">
                           <input
                             type="checkbox"
                             checked={newCatOperario}
                             onChange={(e) => setNewCatOperario(e.target.checked)}
-                            className="h-4 w-4 accent-[#3F6B23]"
+                            className="h-4 w-4 accent-[#1F4A2A]"
                           />
                           Operario
                         </label>
                         <button
                           type="submit"
                           disabled={!newCatNombre.trim()}
-                          className={`${FARM_UI.btnPrimary} !min-h-[42px] !px-4 text-xs`}
+                          className={`${FARM_UI.btnPrimary} !min-h-[44px] !px-4 text-[13px]`}
                         >
-                          <Plus className="h-4 w-4" strokeWidth={2.25} />
+                          <Plus className="h-4 w-4" strokeWidth={2} />
                           Agregar
                         </button>
                       </div>
@@ -1864,8 +1864,8 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         {isAdmin && (
           <div className={`p-5 ${FARM_UI.card}`}>
             <h2 className={`text-base ${FARM_UI.headingText}`}>Herramientas avanzadas</h2>
-            <div className="mt-2 flex items-start gap-2.5 rounded-2xl border border-[#D99110]/60 bg-[#FEF4DA] p-3 text-xs text-[#6B4200] dark:border-[#F2A81D]/50 dark:bg-[#473317] dark:text-[#FCE09A]">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2.25} />
+            <div className={`${FARM_UI.alertWarning} mt-2 flex items-start gap-2.5 p-3 text-[13px]`}>
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
               <p className="font-bold">
                 Los datos de ejemplo se mezclan con los reales. Úsalo solo para probar
               </p>
@@ -1875,7 +1875,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onLoadExample()}
-                  className={FARM_UI.btnYolk}
+                  className={FARM_UI.btnSecondary}
                 >
                   Cargar datos de ejemplo
                 </button>
@@ -1887,7 +1887,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                   onClick={() => setConfirmDeleteExample(true)}
                   className={`${FARM_UI.btnDanger} disabled:cursor-not-allowed disabled:opacity-45`}
                 >
-                  <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                  <Trash2 className="h-4 w-4" strokeWidth={2} />
                   Borrar todos los datos de ejemplo ({formatInteger(exampleDataCount)})
                 </button>
               )}
@@ -1954,26 +1954,26 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       <div className={`p-4 sm:p-5 ${FARM_UI.card}`}>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] dark:border-[#5C402D] dark:bg-[#241710]">
-              <Mail className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
+              <Mail className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
             </div>
             <div className="min-w-0 flex-1">
-              <p className={`text-[11px] font-bold uppercase tracking-wide ${FARM_UI.mutedText}`}>
+              <p className={`text-[13px] font-bold uppercase tracking-wide ${FARM_UI.mutedText}`}>
                 Mi cuenta
               </p>
-              <p className="truncate font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+              <p className="truncate font-display text-base font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                 {activeUser.nombre}
               </p>
-              <p className={`break-all text-xs ${FARM_UI.mutedText}`}>
+              <p className={`break-all text-[13px] ${FARM_UI.mutedText}`}>
                 {authEmail || 'Sesión local en caché'}
               </p>
             </div>
           </div>
           <span
-            className={`self-start rounded-full px-3 py-1 text-xs font-extrabold sm:self-center ${
+            className={`self-start rounded-full px-3 py-1 text-[13px] font-extrabold sm:self-center ${
               isAdmin
-                ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
-                : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                ? 'bg-[#EAF5EB] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]'
+                : 'bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]'
             }`}
           >
             {activeUser.rol}
@@ -1987,7 +1987,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
               onClick={() => void onSwitchGoogleAccount()}
               className={`${FARM_UI.btnSecondary} !min-h-[48px] w-full text-sm`}
             >
-              <UserCheck className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+              <UserCheck className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
               Cambiar de cuenta
             </button>
           )}
@@ -1997,7 +1997,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
               onClick={() => void onSignOutGoogle()}
               className={`${FARM_UI.btnSecondary} !min-h-[48px] w-full text-sm`}
             >
-              <LogOut className="h-4 w-4 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />
+              <LogOut className="h-4 w-4 text-[#B3261E] dark:text-[#F27C74]" strokeWidth={2} />
               Cerrar sesión
             </button>
           )}
@@ -2009,144 +2009,144 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         <button
           type="button"
           onClick={() => onChangeSubVista('usuarios')}
-          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#3F2B20]/70 ${FARM_UI.card}`}
+          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317] ${FARM_UI.card}`}
         >
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] dark:border-[#5C402D] dark:bg-[#2C1D14]">
-              <Users className="h-5 w-5 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
+              <Users className="h-5 w-5 text-[#5E4630] dark:text-[#F2A81D]" strokeWidth={2} />
             </div>
             <div className="min-w-0">
-              <p className="font-display text-base font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+              <p className="font-display text-base font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Personas
               </p>
-              <p className={`truncate text-xs ${FARM_UI.mutedText}`}>
+              <p className={`truncate text-[13px] ${FARM_UI.mutedText}`}>
                 {isAdmin ? 'Agregar correos, roles y acceso' : 'Ver sesión y acceso'}
               </p>
             </div>
           </div>
-          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2.25} />
+          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2} />
         </button>
 
         <button
           type="button"
           onClick={() => onChangeSubVista('ajustes')}
-          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#3F2B20]/70 ${FARM_UI.card}`}
+          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317] ${FARM_UI.card}`}
         >
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] dark:border-[#5C402D] dark:bg-[#2C1D14]">
-              <Settings className="h-5 w-5 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
+              <Settings className="h-5 w-5 text-[#5E4630] dark:text-[#F2A81D]" strokeWidth={2} />
             </div>
             <div className="min-w-0">
-              <p className="font-display text-base font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+              <p className="font-display text-base font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Ajustes
               </p>
-              <p className={`truncate text-xs ${FARM_UI.mutedText}`}>
+              <p className={`truncate text-[13px] ${FARM_UI.mutedText}`}>
                 Tema, letra, alertas y facturación
               </p>
             </div>
           </div>
-          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2.25} />
+          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2} />
         </button>
 
         <button
           type="button"
           onClick={onOpenExcelModal}
-          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#3F2B20]/70 ${FARM_UI.card}`}
+          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317] ${FARM_UI.card}`}
         >
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] dark:border-[#5C402D] dark:bg-[#2C1D14]">
-              <FileSpreadsheet className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
+              <FileSpreadsheet className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
             </div>
             <div className="min-w-0">
-              <p className="font-display text-base font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+              <p className="font-display text-base font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Descargar Excel
               </p>
-              <p className={`truncate text-xs ${FARM_UI.mutedText}`}>
+              <p className={`truncate text-[13px] ${FARM_UI.mutedText}`}>
                 Libro .xlsx con fórmulas y hojas
               </p>
             </div>
           </div>
-          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2.25} />
+          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2} />
         </button>
 
         <button
           type="button"
           onClick={() => onChangeSubVista('respaldo')}
-          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#3F2B20]/70 ${FARM_UI.card}`}
+          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317] ${FARM_UI.card}`}
         >
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] dark:border-[#5C402D] dark:bg-[#2C1D14]">
-              <Download className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
+              <Download className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
             </div>
             <div className="min-w-0">
-              <p className="font-display text-base font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+              <p className="font-display text-base font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Respaldo
               </p>
-              <p className={`truncate text-xs ${FARM_UI.mutedText}`}>
+              <p className={`truncate text-[13px] ${FARM_UI.mutedText}`}>
                 {backupDue ? 'Recomendado guardar copia JSON' : 'Copia JSON e instalación'}
               </p>
             </div>
           </div>
-          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2.25} />
+          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2} />
         </button>
 
         <button
           type="button"
           onClick={() => onChangeSubVista('nube')}
-          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#3F2B20]/70 sm:col-span-2 ${FARM_UI.card}`}
+          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317] sm:col-span-2 ${FARM_UI.card}`}
         >
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] dark:border-[#5C402D] dark:bg-[#2C1D14]">
-              <Cloud className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
+              <Cloud className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
             </div>
             <div className="min-w-0">
-              <p className="font-display text-base font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+              <p className="font-display text-base font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Uso de la nube
               </p>
-              <p className={`truncate text-xs ${FARM_UI.mutedText}`}>
+              <p className={`truncate text-[13px] ${FARM_UI.mutedText}`}>
                 Plan gratis Spark · Lecturas {quotaPreview.readsPct}% · Escrituras {quotaPreview.writesPct}%
               </p>
             </div>
           </div>
-          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2.25} />
+          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2} />
         </button>
       </div>
 
       {/* Herramientas de operación de la granja */}
-      <div className={`divide-y divide-[#E5D1B3] overflow-hidden dark:divide-[#5C402D] ${FARM_UI.card}`}>
+      <div className={`divide-y divide-[#E8D9B8] overflow-hidden dark:divide-[#4A3625] ${FARM_UI.card}`}>
         {operationItems.map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => (item.action ? item.action() : onChangeSubVista(item.id))}
-            className="flex min-h-[68px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#3F2B20]/70"
+            className="flex min-h-[68px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317]"
           >
             <div className="flex min-w-0 items-center gap-3.5">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] dark:border-[#5C402D] dark:bg-[#2C1D14]">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
                 {item.icon}
               </div>
               <div className="min-w-0">
-                <p className="font-display text-base font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                <p className="font-display text-base font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                   {item.title}
                 </p>
-                <p className={`text-xs ${FARM_UI.mutedText}`}>{item.subtitle}</p>
+                <p className={`text-[13px] ${FARM_UI.mutedText}`}>{item.subtitle}</p>
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {item.badge && (
                 <span
-                  className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                  className={`rounded-full px-2.5 py-1 text-[13px] font-bold ${
                     item.badgeTone === 'red'
-                      ? 'bg-[#FCE8E6] text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]'
+                      ? 'bg-[#FDECEB] text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#FFDAD6]'
                       : item.badgeTone === 'green'
-                      ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
-                      : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                      ? 'bg-[#EAF5EB] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]'
+                      : 'bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]'
                   }`}
                 >
                   {item.badge}
                 </span>
               )}
-              <ChevronRight className={`h-5 w-5 ${FARM_UI.mutedText}`} strokeWidth={2.25} />
+              <ChevronRight className={`h-5 w-5 ${FARM_UI.mutedText}`} strokeWidth={2} />
             </div>
           </button>
         ))}
@@ -2154,7 +2154,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
 
       {/* Acerca de Ecohuevos */}
       <div className={`flex items-center gap-3.5 p-4 ${FARM_UI.cardSoft}`}>
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#DCC3A1] bg-white p-1 dark:border-[#5C402D]">
+        <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#E8D9B8] bg-white p-1 dark:border-[#4A3625]">
           <img
             src="/logo_ecohuevos_sin_fondo.png"
             alt="Ecohuevos"
@@ -2163,12 +2163,12 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <Info className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
-            <p className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            <Info className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+            <p className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
               Acerca de Ecohuevos
             </p>
           </div>
-          <p className={`mt-0.5 text-xs leading-relaxed ${FARM_UI.mutedText}`}>
+          <p className={`mt-0.5 text-[13px] leading-relaxed ${FARM_UI.mutedText}`}>
             Control productivo, bodega y finanzas avícolas sin conexión, con respaldo local y sincronización en tiempo real en la nube.
           </p>
         </div>

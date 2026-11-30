@@ -38,6 +38,7 @@ import {
 import { formatCOP, formatDateCO, formatInteger, formatPercent, todayISO } from '../../utils/formatters';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { HenNestIllustration, QualityEggChip } from '../ui/FarmIllustrations';
+import { HorizontalScrollTable } from '../ui/HorizontalScrollTable';
 import { HelpButton } from '../ui/TutorialModal';
 
 interface VentasResumenViewProps {
@@ -285,10 +286,10 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Resumen del dinero ingresado
           </h2>
-          <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Ventas por calidad, clientes, ingresos semanales y balance contra costos
           </p>
         </div>
@@ -313,10 +314,10 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
               key={id}
               type="button"
               onClick={() => setPeriodo(id)}
-              className={`min-h-[38px] rounded-full px-3.5 text-xs font-bold transition-colors ${
+              className={`min-h-[44px] rounded-[12px] px-3.5 text-[13px] font-bold transition-colors ${
                 periodo === id
-                  ? 'bg-[#C8372D] text-white'
-                  : 'bg-[#FFF8EC] text-[#6B4A2E] dark:bg-[#241710] dark:text-[#DFC5A6]'
+                  ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                  : 'bg-[#FFF8EC] text-[#5E4630] dark:bg-[#1A120B] dark:text-[#DFCEB4]'
               }`}
             >
               {label}
@@ -328,7 +329,7 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
               type="date"
               value={fechaDia}
               onChange={(e) => setFechaDia(e.target.value)}
-              className="min-h-[38px] rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-xs tabular-nums-mono dark:border-[#5C402D] dark:bg-[#241710]"
+              className="min-h-[44px] rounded-[12px] border border-[#E8D9B8] bg-[#FFFFFF] px-3 text-[13px] tabular-nums dark:border-[#4A3625] dark:bg-[#1A120B]"
             />
           )}
           {periodo === 'mes' && (
@@ -336,7 +337,7 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
               type="month"
               value={mesFiltro}
               onChange={(e) => setMesFiltro(e.target.value)}
-              className="min-h-[38px] rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-xs tabular-nums-mono dark:border-[#5C402D] dark:bg-[#241710]"
+              className="min-h-[44px] rounded-[12px] border border-[#E8D9B8] bg-[#FFFFFF] px-3 text-[13px] tabular-nums dark:border-[#4A3625] dark:bg-[#1A120B]"
             />
           )}
         </div>
@@ -346,23 +347,23 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
             <button
               type="button"
               onClick={() => setSoloPendienteValor((v) => !v)}
-              className={`min-h-[38px] rounded-full border px-3.5 text-xs font-bold transition-colors ${
+              className={`min-h-[44px] rounded-[12px] border px-3.5 text-[13px] font-bold transition-colors ${
                 soloPendienteValor
-                  ? 'border-[#D99110] bg-[#D99110] text-white'
-                  : 'border-[#D99110]/50 bg-[#FEF4DA] text-[#6B4200] dark:border-[#F2A81D]/45 dark:bg-[#473317] dark:text-[#FCE09A]'
+                  ? 'border-[#F2A81D] bg-[#F2A81D] text-[#2B1D10]'
+                  : 'border-[#E5B85C] bg-[#FFF1D6] text-[#8A5300] dark:border-[#F5B536]/60 dark:bg-[#3D290D] dark:text-[#FFD27D]'
               }`}
             >
               Pendiente valor ({pendientesValorCount})
             </button>
           )}
-          <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+          <div className="inline-flex rounded-[14px] border border-[#E8D9B8] bg-[#FFF8EC] p-1 dark:border-[#4A3625] dark:bg-[#1A120B]">
             <button
               type="button"
               onClick={() => setLoteScope('activo')}
-              className={`min-h-[36px] rounded-full px-3.5 text-xs font-bold ${
+              className={`min-h-[44px] rounded-[10px] px-3.5 text-[13px] font-bold ${
                 loteScope === 'activo'
-                  ? 'bg-[#3B2314] text-[#FFFDF7] dark:bg-[#F2A81D] dark:text-[#3B2314]'
-                  : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                  ? 'bg-[#2B1D10] text-[#FFFFFF] dark:bg-[#F2A81D] dark:text-[#2B1D10]'
+                  : 'text-[#5E4630] dark:text-[#DFCEB4]'
               }`}
             >
               {activeLote.numeroLote}
@@ -370,10 +371,10 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
             <button
               type="button"
               onClick={() => setLoteScope('todos')}
-              className={`min-h-[36px] rounded-full px-3.5 text-xs font-bold ${
+              className={`min-h-[44px] rounded-[10px] px-3.5 text-[13px] font-bold ${
                 loteScope === 'todos'
-                  ? 'bg-[#3B2314] text-[#FFFDF7] dark:bg-[#F2A81D] dark:text-[#3B2314]'
-                  : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                  ? 'bg-[#2B1D10] text-[#FFFFFF] dark:bg-[#F2A81D] dark:text-[#2B1D10]'
+                  : 'text-[#5E4630] dark:text-[#DFCEB4]'
               }`}
             >
               Toda la granja
@@ -385,57 +386,57 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
       {/* Tarjetas principales */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className={`${FARM_UI.card} p-4`}>
-          <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">Total vendido</p>
-          <p className="font-display mt-1 text-2xl font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+          <p className="text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">Total vendido</p>
+          <p className="font-display mt-1 text-2xl font-extrabold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
             {formatCOP(resumen.totalVendidoCOP)}
           </p>
-          <p className="mt-1 text-xs text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
+          <p className="mt-1 text-[13px] text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
             {formatInteger(resumen.totalHuevosVendidos)} huevos
           </p>
         </div>
 
         <div className={`${FARM_UI.card} p-4`}>
-          <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">Dinero recibido</p>
-          <p className="font-display mt-1 text-2xl font-extrabold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+          <p className="text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">Dinero recibido</p>
+          <p className="font-display mt-1 text-2xl font-extrabold text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
             {formatCOP(resumen.dineroRecibidoCOP)}
           </p>
-          <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-1 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Efectivo + transferencias + abonos
           </p>
         </div>
 
         <div className={`${FARM_UI.card} p-4`}>
-          <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">Dinero por cobrar</p>
+          <p className="text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">Dinero por cobrar</p>
           <p
-            className={`font-display mt-1 text-2xl font-extrabold tabular-nums-mono ${
+            className={`font-display mt-1 text-2xl font-extrabold tabular-nums ${
               resumen.dineroPorCobrarCOP > 0
-                ? 'text-[#B87B0C] dark:text-[#F7BC46]'
-                : 'text-[#3B2314] dark:text-[#FFF4E2]'
+                ? 'text-[#8A5300] dark:text-[#FFD27D]'
+                : 'text-[#2B1D10] dark:text-[#FFF8EC]'
             }`}
           >
             {formatCOP(resumen.dineroPorCobrarCOP)}
           </p>
-          <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-1 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Cartera pendiente del filtro
           </p>
         </div>
 
         <div className={`${FARM_UI.card} p-4`}>
-          <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
             {mostrarBalanceGranja
               ? 'Balance estimado (Toda la granja)'
               : `Balance acumulado (${activeLote.numeroLote})`}
           </p>
           <p
-            className={`font-display mt-1 text-2xl font-extrabold tabular-nums-mono ${
+            className={`font-display mt-1 text-2xl font-extrabold tabular-nums ${
               balanceMostrado >= 0
-                ? 'text-[#3F6B23] dark:text-[#82B95C]'
-                : 'text-[#C8372D] dark:text-[#E66358]'
+                ? 'text-[#2E7D32] dark:text-[#7CD481]'
+                : 'text-[#B3261E] dark:text-[#F27C74]'
             }`}
           >
             {formatCOP(balanceMostrado)}
           </p>
-          <p className="mt-1 text-xs text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
+          <p className="mt-1 text-[13px] text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
             Costo prom./huevo:{' '}
             {resumen.costoPromedioPorHuevoCOP !== null
               ? formatCOP(resumen.costoPromedioPorHuevoCOP)
@@ -447,11 +448,11 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
       {/* Gráficas: Barras por calidad + Línea ingresos por semana */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className={`${FARM_UI.card} p-4`}>
-          <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Ingresos por calidad de huevo (COP)
           </h3>
           {barDataCalidad.length === 0 ? (
-            <div className="mt-3 flex h-52 flex-col items-center justify-center rounded-2xl border border-[#E8D6BC] bg-[#FFF8EC] p-4 text-center text-xs text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+            <div className="mt-3 flex h-52 flex-col items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFF8EC] p-4 text-center text-[13px] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
               <HenNestIllustration className="h-20 w-28" />
               <span className="mt-2 font-semibold">Sin ventas registradas en este filtro.</span>
             </div>
@@ -460,19 +461,19 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={barDataCalidad} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={FARM_CHART_COLORS.gridLight} opacity={0.75} />
-                  <XAxis dataKey="calidad" tick={{ fontSize: 11, fill: '#6B4A2E' }} />
+                  <XAxis dataKey="calidad" tick={{ fontSize: 12, fill: '#5E4630' }} />
                   <YAxis
-                    tick={{ fontSize: 11, fill: '#6B4A2E' }}
+                    tick={{ fontSize: 12, fill: '#5E4630' }}
                     tickFormatter={(v: number) => `${Math.round(v / 1000)}k`}
                   />
                   <Tooltip
                     formatter={(val: unknown) => [formatCOP(Number(val)), 'Ingresos']}
                     contentStyle={{
                       borderRadius: '14px',
-                      border: '1px solid #DCC3A1',
-                      backgroundColor: '#FFFDF7',
-                      color: '#3B2314',
-                      fontSize: '12px',
+                      border: '1px solid #E8D9B8',
+                      backgroundColor: '#FFFFFF',
+                      color: '#2B1D10',
+                      fontSize: '13px',
                     }}
                   />
                   <Bar dataKey="dinero" fill={FARM_CHART_COLORS.yema} radius={[10, 10, 0, 0]} />
@@ -483,11 +484,11 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
         </div>
 
         <div className={`${FARM_UI.card} p-4`}>
-          <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Ingresos vs Costos por semana (COP)
           </h3>
           {ingresosSemanaChart.length === 0 ? (
-            <div className="mt-3 flex h-52 flex-col items-center justify-center rounded-2xl border border-[#E8D6BC] bg-[#FFF8EC] p-4 text-center text-xs text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+            <div className="mt-3 flex h-52 flex-col items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFF8EC] p-4 text-center text-[13px] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
               <HenNestIllustration className="h-20 w-28" />
               <span className="mt-2 font-semibold">Sin semanas de producción registradas.</span>
             </div>
@@ -496,9 +497,9 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={ingresosSemanaChart} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={FARM_CHART_COLORS.gridLight} opacity={0.75} />
-                  <XAxis dataKey="semana" tick={{ fontSize: 11, fill: '#6B4A2E' }} />
+                  <XAxis dataKey="semana" tick={{ fontSize: 12, fill: '#5E4630' }} />
                   <YAxis
-                    tick={{ fontSize: 11, fill: '#6B4A2E' }}
+                    tick={{ fontSize: 12, fill: '#5E4630' }}
                     tickFormatter={(v: number) => `${Math.round(v / 1000)}k`}
                   />
                   <Tooltip
@@ -508,15 +509,15 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                     ]}
                     contentStyle={{
                       borderRadius: '14px',
-                      border: '1px solid #DCC3A1',
-                      backgroundColor: '#FFFDF7',
-                      color: '#3B2314',
-                      fontSize: '12px',
+                      border: '1px solid #E8D9B8',
+                      backgroundColor: '#FFFFFF',
+                      color: '#2B1D10',
+                      fontSize: '13px',
                     }}
                   />
                   <Legend
                     formatter={(v) => (v === 'ingresos' ? 'Ingresos' : 'Costos')}
-                    wrapperStyle={{ fontSize: '12px' }}
+                    wrapperStyle={{ fontSize: '13px' }}
                   />
                   <Line
                     type="monotone"
@@ -544,26 +545,26 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
 
       {/* Tabla por calidad (con margen por huevo vs costo) */}
       <div className={FARM_UI.card}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
-          <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+          <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Detalle por calidad de huevo
           </h3>
-          <span className="rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-2.5 py-0.5 text-[11px] font-bold text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+          <span className="rounded-full border border-[#E8D9B8] bg-[#FFFDF7] px-3 py-1 text-[13px] font-bold text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
             Costeo: {useFarmAvgCost ? 'Promedio ponderado granja' : 'PEPS por lote'}
           </span>
         </div>
         {resumen.porCalidad.length === 0 ? (
-          <div className="flex flex-col items-center p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <div className="flex flex-col items-center p-6 text-center text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             <HenNestIllustration className="h-24 w-32" />
             <p className="mt-2 font-semibold">
-              Registra una venta con el botón "Nueva venta" para ver el desglose por calidad.
+              Registra una venta con el botón &ldquo;Vender huevos&rdquo; para ver el desglose por calidad.
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+          <HorizontalScrollTable className="pt-2">
+            <table className="w-full border-collapse text-left text-[13px]">
               <thead>
-                <tr className="border-b border-[#DCC3A1] bg-[#FFF8EC] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+                <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
                   <th className="px-3 py-3 font-semibold">Calidad</th>
                   <th className="px-3 py-3 text-right font-semibold">Huevos</th>
                   <th className="px-3 py-3 text-right font-semibold">Ingresado</th>
@@ -572,31 +573,31 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                   <th className="px-3 py-3 text-right font-semibold">Margen/huevo</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+              <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                 {resumen.porCalidad.map((c) => (
                   <tr key={c.calidad}>
                     <td className="px-3 py-2.5 font-semibold">
                       <QualityEggChip calidad={c.calidad} compact />
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {formatInteger(c.cantidadHuevos)}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
                       {formatCOP(c.dineroIngresadoCOP)}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {formatCOP(c.precioPromedioPonderadoCOP)}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {formatPercent(c.participacionPct, 1)}
                     </td>
                     <td
-                      className={`px-3 py-2.5 text-right font-bold tabular-nums-mono ${
+                      className={`px-3 py-2.5 text-right font-bold tabular-nums ${
                         c.margenPorHuevoCOP === null
                           ? ''
                           : c.margenPorHuevoCOP >= 0
-                          ? 'text-[#3F6B23] dark:text-[#82B95C]'
-                          : 'text-[#C8372D] dark:text-[#E66358]'
+                          ? 'text-[#2E7D32] dark:text-[#7CD481]'
+                          : 'text-[#B3261E] dark:text-[#F27C74]'
                       }`}
                     >
                       {c.margenPorHuevoCOP !== null ? formatCOP(c.margenPorHuevoCOP) : '-'}
@@ -605,26 +606,26 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                 ))}
               </tbody>
             </table>
-          </div>
+          </HorizontalScrollTable>
         )}
       </div>
 
       {/* Tabla por cliente */}
       <div className={FARM_UI.card}>
-        <div className="border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
-          <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+        <div className="border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+          <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Resumen por cliente
           </h3>
         </div>
         {resumen.porCliente.length === 0 ? (
-          <div className="p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <div className="p-6 text-center text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Sin clientes con ventas en este período.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+          <HorizontalScrollTable className="pt-2">
+            <table className="w-full border-collapse text-left text-[13px]">
               <thead>
-                <tr className="border-b border-[#DCC3A1] bg-[#FFF8EC] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+                <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
                   <th className="px-3 py-3 font-semibold">Cliente</th>
                   <th className="px-3 py-3 text-right font-semibold">Huevos</th>
                   <th className="px-3 py-3 text-right font-semibold">Total vendido</th>
@@ -632,22 +633,22 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                   <th className="px-3 py-3 text-right font-semibold">Saldo</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+              <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                 {resumen.porCliente.map((cli) => (
                   <tr key={cli.clienteId}>
                     <td className="px-3 py-2.5 font-semibold">{cli.clienteNombre}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {formatInteger(cli.cantidadHuevos)}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
                       {formatCOP(cli.totalCompradoCOP)}
                     </td>
-                    <td className="px-3 py-2.5 text-right text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+                    <td className="px-3 py-2.5 text-right text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
                       {formatCOP(cli.totalPagadoCOP)}
                     </td>
                     <td
-                      className={`px-3 py-2.5 text-right font-bold tabular-nums-mono ${
-                        cli.saldoPorCobrarCOP > 0 ? 'text-[#B87B0C] dark:text-[#F7BC46]' : ''
+                      className={`px-3 py-2.5 text-right font-bold tabular-nums ${
+                        cli.saldoPorCobrarCOP > 0 ? 'text-[#8A5300] dark:text-[#FFD27D]' : ''
                       }`}
                     >
                       {formatCOP(cli.saldoPorCobrarCOP)}
@@ -656,22 +657,22 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                 ))}
               </tbody>
             </table>
-          </div>
+          </HorizontalScrollTable>
         )}
       </div>
 
       {/* Balance semanal y acumulado */}
       {ventasYBalance.length > 0 && (
         <div className={FARM_UI.card}>
-          <div className="border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
-            <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <div className="border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+            <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
               Balance semanal vs costos de producción ({activeLote.numeroLote})
             </h3>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+          <HorizontalScrollTable className="pt-2">
+            <table className="w-full border-collapse text-left text-[13px]">
               <thead>
-                <tr className="border-b border-[#DCC3A1] bg-[#FFF8EC] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+                <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
                   <th className="px-3 py-3 font-semibold">Sem</th>
                   <th className="px-3 py-3 text-right font-semibold">Huevos</th>
                   <th className="px-3 py-3 text-right font-semibold">Ingresos</th>
@@ -680,59 +681,59 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                   <th className="px-3 py-3 text-right font-semibold">Acumulado</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+              <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                 {[...ventasYBalance].reverse().map((v) => (
                   <tr key={v.semana}>
-                    <td className="px-3 py-2.5 font-bold tabular-nums-mono">S{v.semana}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 font-bold tabular-nums">S{v.semana}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {formatInteger(v.cantidadHuevosVendidos)}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-medium tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right font-medium tabular-nums">
                       {formatCOP(v.ingresoTotalCOP)}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {formatCOP(v.costoProduccionCOP)}
                     </td>
                     <td
-                      className={`px-3 py-2.5 text-right font-semibold tabular-nums-mono ${
+                      className={`px-3 py-2.5 text-right font-semibold tabular-nums ${
                         v.balanceSemanalCOP >= 0
-                          ? 'text-[#3F6B23] dark:text-[#82B95C]'
-                          : 'text-[#C8372D] dark:text-[#E66358]'
+                          ? 'text-[#2E7D32] dark:text-[#7CD481]'
+                          : 'text-[#B3261E] dark:text-[#F27C74]'
                       }`}
                     >
                       {formatCOP(v.balanceSemanalCOP)}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-bold tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right font-bold tabular-nums">
                       {formatCOP(v.balanceAcumuladoCOP)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </HorizontalScrollTable>
         </div>
       )}
 
       {/* Ventas de aves de descarte */}
       <div className={FARM_UI.card}>
-        <div className="flex items-center justify-between border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
-          <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+        <div className="flex items-center justify-between border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+          <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Ventas de aves de descarte
           </h3>
-          <span className="text-xs font-bold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+          <span className="text-[13px] font-bold text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
             Total: {formatCOP(resumen.totalDescarteCOP)}
           </span>
         </div>
         {resumen.descartes.length === 0 ? (
-          <div className="p-5 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <div className="p-5 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Sin ventas de aves de descarte registradas en este período. Puedes anotarlas en
-            "Registrar" dentro de la tarjeta Aves.
+            "Registrar" dentro de la pestaña Aves.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+          <HorizontalScrollTable className="pt-2">
+            <table className="w-full border-collapse text-left text-[13px]">
               <thead>
-                <tr className="border-b border-[#DCC3A1] bg-[#FFF8EC] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+                <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
                   <th className="px-3 py-2.5 font-semibold">Fecha</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Cantidad aves</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Precio prom.</th>
@@ -740,47 +741,47 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                   <th className="px-3 py-2.5 text-right font-semibold">Total COP</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+              <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                 {resumen.descartes.map((d, i) => (
                   <tr key={`${d.fecha}-${i}`}>
-                    <td className="px-3 py-2.5 tabular-nums-mono">{formatDateCO(d.fecha)}</td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums-mono">
+                    <td className="px-3 py-2.5 tabular-nums">{formatDateCO(d.fecha)}</td>
+                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
                       {formatInteger(d.cantidad)}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {formatCOP(d.precioPromedio)}
                     </td>
                     <td className="px-3 py-2.5">{d.comprador}</td>
-                    <td className="px-3 py-2.5 text-right font-bold tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right font-bold tabular-nums">
                       {formatCOP(d.totalCOP)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </HorizontalScrollTable>
         )}
       </div>
 
       {/* Listado reciente de facturas y otras salidas */}
       <div className={FARM_UI.card}>
-        <div className="border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
-          <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+        <div className="border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+          <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Últimas ventas registradas ({ventasFiltradas.length})
           </h3>
         </div>
         {ventasFiltradas.length === 0 ? (
-          <div className="flex flex-col items-center p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <div className="flex flex-col items-center p-6 text-center text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             <HenNestIllustration className="h-24 w-32" />
             <p className="mt-2 font-semibold">No hay ventas registradas en este filtro.</p>
           </div>
         ) : (
-          <div className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+          <div className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
             {ventasFiltradas.slice(0, 40).map((vc) => (
               <div
                 key={vc.raw.id}
-                className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs ${
-                  vc.anulada ? 'bg-[#FCE8E6]/40 opacity-85 dark:bg-[#49201C]/25' : ''
+                className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px] ${
+                  vc.anulada ? 'bg-[#FDECEB]/50 opacity-85 dark:bg-[#4A1D19]/30' : ''
                 }`}
               >
                 <button
@@ -789,28 +790,28 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                   className="min-w-0 flex-1 text-left"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-2 py-0.5 text-[11px] font-extrabold text-[#3B2314] tabular-nums-mono dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#F7BC46]">
+                    <span className="rounded-full border border-[#E8D9B8] bg-[#FFF8EC] px-2.5 py-0.5 text-[13px] font-extrabold text-[#2B1D10] tabular-nums dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#F5B536]">
                       {vc.raw.numeroPendiente || isPendienteNumero(vc.raw.numeroFactura)
                         ? 'Pendiente de número'
                         : `N° ${vc.raw.numeroFactura || 'S/N'}`}
                     </span>
-                    <span className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <span className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                       {formatDateCO(vc.raw.fecha)} · {vc.raw.clienteNombre}
                     </span>
                     {vc.raw.valorPendiente && !vc.anulada && (
-                      <span className="rounded-full bg-[#FEF4DA] px-2 py-0.5 text-[10px] font-extrabold text-[#6B4200] dark:bg-[#473317] dark:text-[#FCE09A]">
+                      <span className="rounded-full bg-[#FFF1D6] px-2.5 py-0.5 text-[13px] font-extrabold text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
                         Pendiente de valor
                       </span>
                     )}
                     {vc.anulada && (
-                      <span className="rounded-full bg-[#FCE8E6] px-2 py-0.5 text-[10px] font-extrabold text-[#C8372D] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+                      <span className="rounded-full bg-[#FDECEB] px-2.5 py-0.5 text-[13px] font-extrabold text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#FFDAD6]">
                         ANULADA
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <p className="mt-0.5 text-[#5E4630] dark:text-[#DFCEB4]">
                     {vc.raw.items
-                      .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} h.`)
+                      .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} huevos`)
                       .join(' · ')}
                   </p>
                 </button>
@@ -818,8 +819,8 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="text-right">
                     <p
-                      className={`font-bold tabular-nums-mono ${
-                        vc.anulada ? 'line-through text-[#6B4A2E] dark:text-[#DFC5A6]' : ''
+                      className={`font-bold tabular-nums ${
+                        vc.anulada ? 'line-through text-[#5E4630] dark:text-[#DFCEB4]' : ''
                       }`}
                     >
                       {vc.raw.valorPendiente && !vc.anulada
@@ -827,14 +828,14 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                         : formatCOP(vc.anulada ? 0 : vc.raw.totalCobrarCOP)}
                     </p>
                     <p
-                      className={`text-[11px] font-bold ${
+                      className={`text-[13px] font-bold ${
                         vc.anulada
-                          ? 'text-[#C8372D] dark:text-[#FF8A80]'
+                          ? 'text-[#B3261E] dark:text-[#F27C74]'
                           : vc.raw.valorPendiente
-                          ? 'text-[#B87B0C] dark:text-[#F7BC46]'
+                          ? 'text-[#8A5300] dark:text-[#FFD27D]'
                           : vc.pagada
-                          ? 'text-[#3F6B23] dark:text-[#82B95C]'
-                          : 'text-[#B87B0C] dark:text-[#F7BC46]'
+                          ? 'text-[#2E7D32] dark:text-[#7CD481]'
+                          : 'text-[#8A5300] dark:text-[#FFD27D]'
                       }`}
                     >
                       {vc.anulada
@@ -851,9 +852,9 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onCompletarValorVenta(vc.raw)}
-                      className={`${FARM_UI.btnYolk} !min-h-[40px] !px-3 text-[11px]`}
+                      className={`${FARM_UI.btnMoney} !min-h-[44px] !px-3.5 text-[14px]`}
                     >
-                      <Pencil className="h-3.5 w-3.5" strokeWidth={2.25} />
+                      <Pencil className="h-4 w-4" strokeWidth={2} />
                       Completar valor
                     </button>
                   )}
@@ -861,10 +862,10 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenFactura(vc.raw.id)}
-                    className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3 text-[11px]`}
+                    className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-[13px]`}
                     aria-label="Ver factura"
                   >
-                    <FileText className="h-3.5 w-3.5" strokeWidth={2.25} />
+                    <FileText className="h-4 w-4" strokeWidth={2} />
                     Ver
                   </button>
                   <button
@@ -882,10 +883,10 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                         : 'Compartir comprobante PNG'
                     }
                     onClick={() => onShareFacturaPng(vc)}
-                    className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3 text-[11px] disabled:cursor-not-allowed disabled:opacity-45`}
+                    className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-[13px] disabled:cursor-not-allowed disabled:opacity-45`}
                     aria-label="Compartir comprobante PNG"
                   >
-                    <Share2 className="h-3.5 w-3.5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                    <Share2 className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                     PNG
                   </button>
                 </div>
@@ -897,21 +898,21 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
 
       {otrasSalidasActivas.length > 0 && (
         <div className={FARM_UI.card}>
-          <div className="border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
-            <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <div className="border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+            <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
               Otras salidas sin venta ({otrasSalidasActivas.length})
             </h3>
           </div>
-          <div className="divide-y divide-[#E8D6BC] px-4 dark:divide-[#5C402D]">
+          <div className="divide-y divide-[#E8D9B8] px-4 dark:divide-[#4A3625]">
             {otrasSalidasActivas.slice(0, 15).map((o) => (
-              <div key={o.id} className="flex items-center justify-between gap-2 py-2.5 text-xs">
-                <span className="flex items-center gap-2">
+              <div key={o.id} className="flex items-center justify-between gap-2 py-2.5 text-[13px]">
+                <span className="flex flex-wrap items-center gap-2">
                   <span>{formatDateCO(o.fecha)}</span>
                   <QualityEggChip calidad={o.calidad} compact />
                   <strong>{formatInteger(o.cantidadHuevos)} huevos</strong>
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <span className="text-[#5E4630] dark:text-[#DFCEB4]">
                     {o.motivo === 'consumo_propio'
                       ? 'Consumo propio'
                       : o.motivo === 'regalo'
@@ -925,10 +926,10 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setDeleteOtraTarget(o)}
-                      className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FDECEA] dark:text-[#E66358] dark:hover:bg-[#49201C]"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#B3261E] hover:bg-[#FDECEB] dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
                       aria-label="Eliminar salida"
                     >
-                      <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                      <Trash2 className="h-4 w-4" strokeWidth={2} />
                     </button>
                   )}
                 </div>

@@ -41,21 +41,21 @@ import { compressReceiptImage } from '../../utils/imageCompress';
 export function renderCategoriaGastoIcon(icono: string, className = 'h-5 w-5') {
   switch (icono) {
     case 'truck':
-      return <Truck className={className} strokeWidth={2.25} />;
+      return <Truck className={className} strokeWidth={2} />;
     case 'wheat':
-      return <Wheat className={className} strokeWidth={2.25} />;
+      return <Wheat className={className} strokeWidth={2} />;
     case 'droplets':
-      return <Droplets className={className} strokeWidth={2.25} />;
+      return <Droplets className={className} strokeWidth={2} />;
     case 'pill':
-      return <Pill className={className} strokeWidth={2.25} />;
+      return <Pill className={className} strokeWidth={2} />;
     case 'users':
-      return <Users className={className} strokeWidth={2.25} />;
+      return <Users className={className} strokeWidth={2} />;
     case 'stethoscope':
-      return <Stethoscope className={className} strokeWidth={2.25} />;
+      return <Stethoscope className={className} strokeWidth={2} />;
     case 'tag':
-      return <Tag className={className} strokeWidth={2.25} />;
+      return <Tag className={className} strokeWidth={2} />;
     default:
-      return <Receipt className={className} strokeWidth={2.25} />;
+      return <Receipt className={className} strokeWidth={2} />;
   }
 }
 
@@ -357,24 +357,24 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#241710]/65 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1A120B]/70 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
     >
       <form
         onSubmit={handleSubmit}
-        className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-[28px] border border-[#DCC3A1] bg-[#FFFDF7] p-5 shadow-2xl dark:border-[#5C402D] dark:bg-[#33231A] sm:rounded-[24px]"
+        className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-[20px] border border-[#E8D9B8] bg-[#FFFFFF] p-5 shadow-2xl dark:border-[#4A3625] dark:bg-[#261B12] sm:rounded-[20px]"
       >
-        <div className="flex items-center justify-between border-b border-[#DCC3A1] pb-3 dark:border-[#5C402D]">
+        <div className="flex items-center justify-between border-b border-[#E8D9B8] pb-3 dark:border-[#4A3625]">
           <div>
             <h2 className={`text-lg ${FARM_UI.headingText}`}>
               {editingGasto
                 ? 'Editar gasto'
                 : prefillFromRecurrente
                 ? 'Confirmar gasto recurrente'
-                : 'Nuevo gasto de granja'}
+                : 'Registrar gasto de granja'}
             </h2>
-            <p className={`text-xs ${FARM_UI.mutedText}`}>
+            <p className={FARM_UI.helperText}>
               {isAdmin
                 ? 'Se asigna automáticamente al costo de producción y levante.'
                 : 'Registra el gasto rápidamente. Quedará pendiente de revisión del Administrador.'}
@@ -383,17 +383,17 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-[#F7EBD5] dark:hover:bg-[#3F2B20] ${FARM_UI.mutedText}`}
+            className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-[#FFF8EC] dark:hover:bg-[#312317] ${FARM_UI.mutedText}`}
             aria-label="Cerrar"
           >
-            <X className="h-5 w-5" strokeWidth={2.25} />
+            <X className="h-5 w-5" strokeWidth={2} />
           </button>
         </div>
 
         <div className="mt-4 space-y-4">
           {/* Categorías con botones grandes de icono y color */}
           <div>
-            <label className="block text-xs font-extrabold uppercase tracking-wide text-[#6B4A2E] dark:text-[#DFC5A6]">
+            <label className="block text-[13px] font-extrabold uppercase tracking-wide text-[#5E4630] dark:text-[#DFCEB4]">
               1. Categoría del gasto
             </label>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -404,10 +404,10 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                     key={cat.id}
                     type="button"
                     onClick={() => setCategoriaId(cat.id)}
-                    className={`flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-2xl border-2 px-2 py-2 text-center text-xs font-bold transition-all ${
+                    className={`flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-[16px] border-2 px-2 py-2 text-center text-[13px] font-bold transition-all ${
                       selected
-                        ? 'border-[#3B2314] bg-[#FFF8EC] shadow-sm dark:border-[#F7BC46] dark:bg-[#241710]'
-                        : 'border-[#E8D6BC] bg-[#FFFDF7] hover:bg-[#FFF8EC]/70 dark:border-[#5C402D] dark:bg-[#2C1D14]'
+                        ? 'border-[#1F4A2A] bg-[#EAF5EB] shadow-sm dark:border-[#7CD481] dark:bg-[#1B341E]'
+                        : 'border-[#E8D9B8] bg-[#FFFFFF] hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:bg-[#312317]'
                     }`}
                   >
                     <span
@@ -416,7 +416,7 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                     >
                       {renderCategoriaGastoIcon(cat.icono, 'h-4 w-4')}
                     </span>
-                    <span className="line-clamp-1 text-[#3B2314] dark:text-[#FFF4E2]">
+                    <span className="line-clamp-1 text-[#2B1D10] dark:text-[#FFF8EC]">
                       {cat.nombre}
                     </span>
                   </button>
@@ -424,7 +424,7 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
               })}
             </div>
             {isAdmin && selectedCat && (
-              <p className="mt-1.5 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <p className={`mt-1.5 ${FARM_UI.helperText}`}>
                 Equivalencia en estructura de costos:{' '}
                 <strong>{RUBROS_PRODUCCION_LABELS[selectedCat.rubroEquivalente]}</strong>
               </p>
@@ -433,11 +433,11 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
 
           {/* Aclaración categoría Alimento + alerta anti-duplicación con Bodega de concentrado */}
           {(categoriaId === 'alimento' || alertaPalabraConcentrado) && (
-            <div className="rounded-2xl border-2 border-[#D99110]/70 bg-[#FEF4DA] p-3.5 text-xs text-[#3B2314] dark:border-[#F7BC46]/60 dark:bg-[#473317] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.alertWarning} p-3.5 text-[13px]`}>
               <div className="flex items-start gap-2">
                 <AlertTriangle
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]"
-                  strokeWidth={2.25}
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#8A5300] dark:text-[#F5B536]"
+                  strokeWidth={2}
                 />
                 <div className="space-y-2">
                   <p className="font-bold">
@@ -445,7 +445,7 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                       ? '¿Es compra de concentrado en bultos?'
                       : 'Solo alimentos no concentrados'}
                   </p>
-                  <p>
+                  <p className="text-[#2B1D10] dark:text-[#FFF8EC]">
                     Las compras de <strong>bultos de concentrado</strong> se registran en{' '}
                     <strong>Bodega de concentrado</strong> para sumar stock y evitar duplicar el
                     costo. Usa esta categoría solo para maíz, sal, calcio, vitaminas o melaza.
@@ -457,9 +457,9 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                         onClose();
                         onOpenEntradaConcentrado();
                       }}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#3F6B23] px-3.5 text-xs font-bold text-white hover:bg-[#32571B]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#1F4A2A] px-4 text-[13px] font-bold text-white hover:bg-[#173A21] dark:bg-[#2B6A3B] dark:hover:bg-[#21542E]"
                     >
-                      Ir a Nueva entrada de concentrado
+                      Ir a Recibir concentrado
                     </button>
                   )}
                 </div>
@@ -469,8 +469,8 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
 
           {/* Nombre personalizado si eligió "Otro" + sugerencias rápidas */}
           {categoriaId === 'otro' && (
-            <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
-              <label className="block text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.cardSoft} p-3`}>
+              <label className="block text-[13px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Nombre del gasto ("Otro")
               </label>
               <input
@@ -487,10 +487,10 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                       key={sug}
                       type="button"
                       onClick={() => setNombrePersonalizado(sug)}
-                      className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${
+                      className={`min-h-[44px] rounded-full border px-3.5 py-1.5 text-[13px] font-bold transition-colors ${
                         nombrePersonalizado === sug
-                          ? 'border-[#C8372D] bg-[#C8372D] text-white'
-                          : 'border-[#DCC3A1] bg-[#FFFDF7] text-[#6B4A2E] hover:bg-[#F7EBD5] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#DFC5A6]'
+                          ? 'border-[#1F4A2A] bg-[#1F4A2A] text-white dark:border-[#2B6A3B] dark:bg-[#2B6A3B]'
+                          : 'border-[#E8D9B8] bg-[#FFFFFF] text-[#5E4630] hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#DFCEB4]'
                       }`}
                     >
                       {sug}
@@ -504,19 +504,19 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
           {/* Fecha y Valor COP */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                 Fecha
               </label>
               <input
                 type="date"
                 value={fecha}
                 onChange={(e) => setFecha(e.target.value)}
-                className={`${FARM_UI.input} mt-1 tabular-nums-mono`}
+                className={`${FARM_UI.input} mt-1 tabular-nums`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                 Valor pagado (COP) *
               </label>
               <input
@@ -527,14 +527,14 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                 value={valorStr}
                 onChange={(e) => setValorStr(e.target.value)}
                 placeholder="Ej. 85000"
-                className={`${FARM_UI.input} mt-1 text-lg font-extrabold tabular-nums-mono`}
+                className={`${FARM_UI.input} mt-1 text-lg font-extrabold tabular-nums`}
               />
             </div>
           </div>
 
           {/* Descripción */}
           <div>
-            <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+            <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
               Descripción corta *
             </label>
             <input
@@ -549,7 +549,7 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
           {/* Proveedor y Forma de pago */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                 Proveedor / persona (opcional)
               </label>
               <input
@@ -562,7 +562,7 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                 Forma de pago
               </label>
               <select
@@ -578,8 +578,8 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
           </div>
 
           {/* Lote o Toda la granja */}
-          <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3.5 dark:border-[#5C402D] dark:bg-[#241710]">
-            <label className="block text-xs font-extrabold uppercase tracking-wide text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <div className={`${FARM_UI.cardSoft} p-3.5`}>
+            <label className="block text-[13px] font-extrabold uppercase tracking-wide text-[#5E4630] dark:text-[#DFCEB4]">
               ¿A qué lote corresponde?
             </label>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -589,13 +589,13 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                   setTodaLaGranja(true);
                   setSelectedLoteIds([]);
                 }}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border-2 px-3.5 text-xs font-bold transition-colors ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 px-3.5 text-[13px] font-bold transition-colors ${
                   todaLaGranja
-                    ? 'border-[#C8372D] bg-[#C8372D] text-white'
-                    : 'border-[#DCC3A1] bg-[#FFFDF7] text-[#3B2314] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#FFF4E2]'
+                    ? 'border-[#1F4A2A] bg-[#1F4A2A] text-white dark:border-[#2B6A3B] dark:bg-[#2B6A3B]'
+                    : 'border-[#E8D9B8] bg-[#FFFFFF] text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]'
                 }`}
               >
-                {todaLaGranja && <Check className="h-3.5 w-3.5" strokeWidth={2.5} />}
+                {todaLaGranja && <Check className="h-3.5 w-3.5" strokeWidth={2} />}
                 Toda la granja (reparte por aves)
               </button>
 
@@ -606,13 +606,13 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                     key={l.id}
                     type="button"
                     onClick={() => toggleLote(l.id)}
-                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border-2 px-3.5 text-xs font-bold transition-colors ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 px-3.5 text-[13px] font-bold transition-colors ${
                       active
-                        ? 'border-[#3F6B23] bg-[#3F6B23] text-white'
-                        : 'border-[#DCC3A1] bg-[#FFFDF7] text-[#3B2314] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#FFF4E2]'
+                        ? 'border-[#1F4A2A] bg-[#1F4A2A] text-white dark:border-[#2B6A3B] dark:bg-[#2B6A3B]'
+                        : 'border-[#E8D9B8] bg-[#FFFFFF] text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]'
                     }`}
                   >
-                    {active && <Check className="h-3.5 w-3.5" strokeWidth={2.5} />}
+                    {active && <Check className="h-3.5 w-3.5" strokeWidth={2} />}
                     {l.numeroLote}
                   </button>
                 );
@@ -620,11 +620,11 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
             </div>
 
             {repartoPreview.length > 1 && (
-              <div className="mt-2.5 space-y-1 border-t border-[#E8D6BC] pt-2 text-[11px] text-[#6B4A2E] dark:border-[#5C402D] dark:text-[#DFC5A6]">
+              <div className={`mt-2.5 space-y-1 border-t border-[#E8D9B8] pt-2 dark:border-[#4A3625] ${FARM_UI.helperText}`}>
                 <p className="font-bold">Reparto proporcional según aves vivas a la fecha:</p>
                 <div className="flex flex-wrap gap-x-3 gap-y-1">
                   {repartoPreview.map((r) => (
-                    <span key={r.loteId} className="tabular-nums-mono">
+                    <span key={r.loteId} className="tabular-nums">
                       <strong>{r.numeroLote}:</strong> {formatNumber(r.porcentaje, 0)}%
                       {isAdmin && valorNum > 0 ? ` (${formatCOP(Math.round(r.valorAsignadoCOP))})` : ''}
                     </span>
@@ -635,13 +635,13 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
           </div>
 
           {/* Foto del recibo / comprobante (comprimida offline) */}
-          <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3.5 dark:border-[#5C402D] dark:bg-[#241710]">
-            <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <div className={`${FARM_UI.cardSoft} p-3.5`}>
+            <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
               Foto del recibo / factura (opcional · Solo en este teléfono, no se sube a la nube)
             </label>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <label className={`${FARM_UI.btnSecondary} !min-h-[42px] cursor-pointer !px-3.5 text-xs`}>
-                <Camera className="h-4 w-4" strokeWidth={2.25} />
+              <label className={`${FARM_UI.btnSecondary} !min-h-[44px] cursor-pointer !px-3.5 text-[13px]`}>
+                <Camera className="h-4 w-4" strokeWidth={2} />
                 Tomar foto
                 <input
                   type="file"
@@ -651,8 +651,8 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                   className="sr-only"
                 />
               </label>
-              <label className={`${FARM_UI.btnSecondary} !min-h-[42px] cursor-pointer !px-3.5 text-xs`}>
-                <ImageIcon className="h-4 w-4" strokeWidth={2.25} />
+              <label className={`${FARM_UI.btnSecondary} !min-h-[44px] cursor-pointer !px-3.5 text-[13px]`}>
+                <ImageIcon className="h-4 w-4" strokeWidth={2} />
                 Elegir imagen
                 <input
                   type="file"
@@ -662,7 +662,7 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                 />
               </label>
               {busyImage && (
-                <span className="text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                <span className={`font-semibold ${FARM_UI.helperText}`}>
                   Comprimiendo imagen...
                 </span>
               )}
@@ -673,14 +673,14 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                 <img
                   src={fotoDataUrl}
                   alt="Comprobante adjunto"
-                  className="h-20 w-20 rounded-xl border border-[#DCC3A1] object-cover dark:border-[#5C402D]"
+                  className="h-20 w-20 rounded-xl border border-[#E8D9B8] object-cover dark:border-[#4A3625]"
                 />
                 <button
                   type="button"
                   onClick={() => setFotoDataUrl(null)}
-                  className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#C8372D]/40 px-3 text-xs font-bold text-[#C8372D] hover:bg-[#FDECEA] dark:text-[#E66358]"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#B3261E]/40 px-3.5 text-[13px] font-bold text-[#B3261E] hover:bg-[#FDECEB] dark:border-[#F27C74]/40 dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
                 >
-                  <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                  <Trash2 className="h-4 w-4" strokeWidth={2} />
                   Quitar foto
                 </button>
               </div>
@@ -689,17 +689,17 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
 
           {/* Gasto recurrente (solo Admin al crear nuevo) */}
           {isAdmin && !editingGasto && !prefillFromRecurrente && (
-            <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3.5 dark:border-[#5C402D] dark:bg-[#241710]">
-              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.cardSoft} p-3.5`}>
+              <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 text-[13px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                 <span className="flex items-center gap-2">
-                  <Repeat className="h-4 w-4 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />
+                  <Repeat className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                   Programar recordatorio recurrente (opcional)
                 </span>
                 <input
                   type="checkbox"
                   checked={esRecurrente}
                   onChange={(e) => setEsRecurrente(e.target.checked)}
-                  className="h-5 w-5 accent-[#C8372D]"
+                  className="h-5 w-5 accent-[#1F4A2A]"
                 />
               </label>
               {esRecurrente && (
@@ -715,10 +715,10 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
                       key={id}
                       type="button"
                       onClick={() => setFrecuencia(id)}
-                      className={`min-h-[38px] rounded-full border px-3.5 text-xs font-bold ${
+                      className={`min-h-[44px] rounded-full border px-4 text-[13px] font-bold transition-colors ${
                         frecuencia === id
-                          ? 'border-[#C8372D] bg-[#C8372D] text-white'
-                          : 'border-[#DCC3A1] bg-[#FFFDF7] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#DFC5A6]'
+                          ? 'border-[#1F4A2A] bg-[#1F4A2A] text-white dark:border-[#2B6A3B] dark:bg-[#2B6A3B]'
+                          : 'border-[#E8D9B8] bg-[#FFFFFF] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#DFCEB4]'
                       }`}
                     >
                       {label}
@@ -730,13 +730,13 @@ export const NuevoGastoModal: React.FC<NuevoGastoModalProps> = ({
           )}
 
           {errorMsg && (
-            <div className="rounded-2xl border border-[#C8372D] bg-[#FDECEA] p-3 text-xs font-bold text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+            <div className={`${FARM_UI.alertDanger} p-3 text-[13px] font-bold`}>
               {errorMsg}
             </div>
           )}
         </div>
 
-        <div className="mt-5 flex flex-wrap gap-2.5 border-t border-[#DCC3A1] pt-4 dark:border-[#5C402D]">
+        <div className="mt-5 flex flex-wrap gap-2.5 border-t border-[#E8D9B8] pt-4 dark:border-[#4A3625]">
           <button
             type="button"
             onClick={onClose}

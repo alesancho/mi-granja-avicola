@@ -32,9 +32,9 @@ interface OtraSalidaModalProps {
 }
 
 const MOTIVOS: { id: MotivoOtraSalida; label: string }[] = [
+  { id: 'regalo', label: 'Regalo' },
   { id: 'consumo_propio', label: 'Consumo propio' },
-  { id: 'regalo', label: 'Regalo / Cortesía' },
-  { id: 'dano', label: 'Daño / Pérdida' },
+  { id: 'dano', label: 'Daño o pérdida' },
   { id: 'otro', label: 'Otro motivo' },
 ];
 
@@ -126,43 +126,43 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1A120B]/70 p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg rounded-t-[24px] border border-[#DCC3A1] bg-[#FFFDF7] shadow-2xl dark:border-[#5C402D] dark:bg-[#33231A] sm:rounded-[20px]"
+        className="w-full max-w-lg rounded-t-[20px] border border-[#E8D9B8] bg-[#FFFFFF] shadow-2xl dark:border-[#4A3625] dark:bg-[#261B12] sm:rounded-[20px]"
       >
-        <div className="flex items-center justify-between border-b border-[#DCC3A1] px-5 py-4 dark:border-[#5C402D]">
+        <div className="flex items-center justify-between border-b border-[#E8D9B8] px-5 py-4 dark:border-[#4A3625]">
           <div>
-            <h2 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-              Otra salida de huevo (sin venta)
+            <h2 className={`text-lg ${FARM_UI.headingText}`}>
+              Salida sin venta
             </h2>
-            <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-              Bodega única de granja · Regalo, consumo propio o daño
+            <p className={FARM_UI.helperText}>
+              Bodega única de granja · Regalo, consumo propio, daño o pérdida
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#6B4A2E] hover:bg-[#F7EBD5] dark:text-[#DFC5A6]"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4] dark:hover:bg-[#312317]"
             aria-label="Cerrar"
           >
-            <X className="h-5 w-5" strokeWidth={2.25} />
+            <X className="h-5 w-5" strokeWidth={2} />
           </button>
         </div>
 
         <div className="space-y-3.5 p-5">
           {errorMsg && (
-            <div className="rounded-2xl border border-[#C8372D] bg-[#FDECEA] p-3 text-sm font-bold text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+            <div className={`${FARM_UI.alertDanger} p-3 text-sm font-bold`}>
               {errorMsg}
             </div>
           )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Fecha
               </label>
               <input
@@ -171,12 +171,12 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
                 value={fecha}
                 onChange={(e) => setFecha(e.target.value)}
                 required
-                className={`${FARM_UI.input} mt-1 tabular-nums-mono`}
+                className={`${FARM_UI.input} mt-1 tabular-nums`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Motivo
               </label>
               <select
@@ -195,7 +195,7 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
 
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Calidad de huevo (saldo disponible)
               </label>
               <QualityEggChip calidad={calidad} compact />
@@ -218,7 +218,7 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Cantidad
               </label>
               <input
@@ -233,12 +233,12 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
                 }}
                 placeholder="0"
                 required
-                className={`${FARM_UI.input} mt-1 font-extrabold tabular-nums-mono`}
+                className={`${FARM_UI.input} mt-1 font-extrabold tabular-nums`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Unidad ({formatInteger(huevosConv)} huevos)
               </label>
               <select
@@ -254,19 +254,19 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
           </div>
 
           {superaSaldo && (
-            <div className="rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] p-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.alertWarning} p-3 text-[13px]`}>
               <p className="flex items-center gap-1.5 font-bold">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
                 {getCalidadLabel(calidad)}: salen {formatPanalesYHuevos(huevosConv, huevosPorPanal)}, en bodega hay{' '}
                 {formatPanalesYHuevos(saldoDisp, huevosPorPanal)}.
               </p>
               {isAdmin && (
-                <label className="mt-2 flex cursor-pointer items-center gap-2 font-semibold">
+                <label className="mt-2 flex min-h-[44px] cursor-pointer items-center gap-2 font-semibold text-[#2B1D10] dark:text-[#FFF8EC]">
                   <input
                     type="checkbox"
                     checked={confirmOverride}
                     onChange={(e) => setConfirmOverride(e.target.checked)}
-                    className="h-4 w-4 accent-[#C8372D]"
+                    className="h-4 w-4 accent-[#1F4A2A]"
                   />
                   Confirmo descontar aunque el saldo quede negativo
                 </label>
@@ -275,7 +275,7 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+            <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
               Detalle / Observación
             </label>
             <input
@@ -288,7 +288,7 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2.5 border-t border-[#DCC3A1] px-5 py-3 dark:border-[#5C402D]">
+        <div className="flex justify-end gap-2.5 border-t border-[#E8D9B8] px-5 py-3 dark:border-[#4A3625]">
           <button type="button" onClick={onClose} className={FARM_UI.btnSecondary}>
             Cancelar
           </button>
@@ -297,7 +297,7 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
             disabled={superaSaldo && !isAdmin}
             className={FARM_UI.btnPrimary}
           >
-            <CheckCircle2 className="h-4 w-4" strokeWidth={2.25} />
+            <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
             Guardar salida
           </button>
         </div>

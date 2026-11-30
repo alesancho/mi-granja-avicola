@@ -179,33 +179,33 @@ export class FirebaseErrorBoundary extends React.Component<
         'div',
         {
           className:
-            'flex min-h-[60vh] items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]',
+            'flex min-h-[60vh] items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]',
         },
         React.createElement(
           'div',
           {
             className:
-              'w-full max-w-md rounded-3xl border-2 border-[#C8372D] bg-[#FFFDF7] p-6 text-center shadow-xl dark:border-[#E66358] dark:bg-[#33231A]',
+              'w-full max-w-md rounded-[16px] border-2 border-[#B3261E] bg-[#FFFFFF] p-6 text-center shadow-xl dark:border-[#F27C74] dark:bg-[#261B12]',
           },
           React.createElement(
             'h1',
             {
               className:
-                'font-display text-xl font-extrabold text-[#C8372D] dark:text-[#FF8A80]',
+                'font-display text-xl font-extrabold text-[#B3261E] dark:text-[#FFDAD6]',
             },
             this.props.title ?? 'Algo salió mal en esta pantalla'
           ),
           React.createElement(
             'p',
             {
-              className: 'mt-3 text-sm leading-relaxed text-[#6B4A2E] dark:text-[#DFC5A6]',
+              className: 'mt-3 text-sm leading-relaxed text-[#5E4630] dark:text-[#DFCEB4]',
             },
             this.state.message
           ),
           React.createElement(
             'p',
             {
-              className: 'mt-2 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]',
+              className: 'mt-2 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]',
             },
             'Tus registros guardados en este teléfono permanecen intactos.'
           ),
@@ -222,7 +222,7 @@ export class FirebaseErrorBoundary extends React.Component<
                   this.setState({ hasError: false, message: '' });
                 },
                 className:
-                  'inline-flex min-h-[48px] items-center justify-center rounded-full bg-[#C8372D] px-6 text-sm font-extrabold text-white shadow-[0_3px_0_#8E211A]',
+                  'inline-flex min-h-[52px] items-center justify-center rounded-[16px] bg-[#1F4A2A] px-6 text-sm font-extrabold text-white hover:bg-[#173A21]',
               },
               'Reintentar'
             ),
@@ -239,7 +239,7 @@ export class FirebaseErrorBoundary extends React.Component<
                   }
                 },
                 className:
-                  'inline-flex min-h-[48px] items-center justify-center rounded-full border-2 border-[#C9A682] bg-[#FFF8EC] px-6 text-sm font-extrabold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]',
+                  'inline-flex min-h-[48px] items-center justify-center rounded-[16px] border border-[#C9B38C] bg-[#FFFFFF] px-6 text-sm font-extrabold text-[#2B1D10] dark:border-[#5C4531] dark:bg-[#261B12] dark:text-[#FFF8EC]',
               },
               'Volver al inicio'
             )

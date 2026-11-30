@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Banknote,
   Camera,
   CheckCircle2,
   Edit3,
-  Plus,
   Repeat,
   Search,
   Trash2,
@@ -158,7 +158,7 @@ export const GastosView: React.FC<GastosViewProps> = ({
     [gastosRecurrentes]
   );
 
-  // Vista Operario: botón grande Nuevo gasto + historial sin valores ni totales en COP
+  // Vista Operario: botón grande Registrar gasto + historial sin valores ni totales en COP
   if (!isAdmin) {
     const recientes = [...gastos]
       .filter((g) => !g.eliminadoEn)
@@ -168,49 +168,49 @@ export const GastosView: React.FC<GastosViewProps> = ({
     return (
       <div className="space-y-4">
         <div className={`${FARM_UI.card} p-5`}>
-          <h1 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h1 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Gastos generales de la granja
           </h1>
-          <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-1 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Registra gastos simples permitidos (transporte, agua u otros). El Administrador revisará los montos y totales.
           </p>
           <button
             type="button"
             onClick={() => onOpenNuevoGasto(null, null)}
-            className={`${FARM_UI.btnPrimary} mt-4 min-h-[54px] w-full text-base`}
+            className={`${FARM_UI.btnMoney} mt-4 min-h-[54px] w-full`}
           >
-            <Plus className="h-5 w-5" strokeWidth={2.5} />
-            Nuevo gasto
+            <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
+            <span>Registrar gasto</span>
           </button>
         </div>
 
         <div className={FARM_UI.card}>
-          <div className="border-b border-[#DCC3A1] px-4 py-3 text-sm font-bold text-[#3B2314] dark:border-[#5C402D] dark:text-[#FFF4E2]">
+          <div className="border-b border-[#E8D9B8] px-4 py-3 text-sm font-bold text-[#2B1D10] dark:border-[#4A3625] dark:text-[#FFF8EC]">
             Últimos gastos registrados ({recientes.length})
           </div>
           {recientes.length === 0 ? (
-            <p className="p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+            <p className="p-6 text-center text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
               Aún no hay gastos registrados.
             </p>
           ) : (
-            <div className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+            <div className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
               {recientes.map((g) => {
                 const cat = catMap.get(g.categoriaId);
                 return (
-                  <div key={g.id} className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                  <div key={g.id} className="flex items-center justify-between gap-3 px-4 py-3 text-[13px]">
                     <div className="flex min-w-0 items-center gap-3">
                       <span
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white"
-                        style={{ backgroundColor: cat?.colorHex ?? '#6B4A2E' }}
+                        style={{ backgroundColor: cat?.colorHex ?? '#5E4630' }}
                       >
                         {renderCategoriaGastoIcon(cat?.icono ?? 'tag', 'h-4 w-4')}
                       </span>
                       <div className="min-w-0">
-                        <p className="truncate font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                        <p className="truncate font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                           {cat?.nombre ?? g.categoriaId}
                           {g.nombrePersonalizado ? ` (${g.nombrePersonalizado})` : ''} · {g.descripcion}
                         </p>
-                        <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">
+                        <p className="text-[#5E4630] dark:text-[#DFCEB4]">
                           {formatDateCO(g.fecha)}
                           {g.loteIds.includes('GRANJA') || g.loteIds.length === 0
                             ? ' · Toda la granja'
@@ -223,17 +223,17 @@ export const GastosView: React.FC<GastosViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setLightboxFoto(g.fotoComprobanteDataUrl!)}
-                          className="rounded-full border border-[#DCC3A1] p-2 text-[#6B4A2E] dark:border-[#5C402D] dark:text-[#DFC5A6]"
+                          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#E8D9B8] text-[#5E4630] dark:border-[#4A3625] dark:text-[#DFCEB4]"
                           aria-label="Ver comprobante"
                         >
-                          <Camera className="h-3.5 w-3.5" strokeWidth={2.25} />
+                          <Camera className="h-4 w-4" strokeWidth={2} />
                         </button>
                       )}
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        className={`rounded-full px-2.5 py-0.5 text-[13px] font-bold ${
                           g.revisadoPorAdmin
-                            ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
-                            : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                            ? 'bg-[#EAF5EB] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]'
+                            : 'bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]'
                         }`}
                       >
                         {g.revisadoPorAdmin ? 'Revisado' : 'Pendiente de revisión'}
@@ -255,9 +255,10 @@ export const GastosView: React.FC<GastosViewProps> = ({
               <button
                 type="button"
                 onClick={() => setLightboxFoto(null)}
-                className="absolute -right-2 -top-2 flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#3B2314] shadow-lg"
+                className="absolute -right-2 -top-2 flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#2B1D10] shadow-lg"
+                aria-label="Cerrar foto"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" strokeWidth={2} />
               </button>
               <img
                 src={lightboxFoto}
@@ -276,37 +277,37 @@ export const GastosView: React.FC<GastosViewProps> = ({
       {/* CTA principal grande */}
       <div className={`${FARM_UI.card} flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5`}>
         <div>
-          <h2 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Gastos generales de granja
           </h2>
-          <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Registra fletes, agua, nómina, medicinas y otros gastos (se reparten en el costo por lote).
           </p>
         </div>
         <button
           type="button"
           onClick={() => onOpenNuevoGasto(null, null)}
-          className={`${FARM_UI.btnPrimary} min-h-[52px] px-5 text-base`}
+          className={FARM_UI.btnMoney}
         >
-          <Plus className="h-5 w-5" strokeWidth={2.5} />
-          Nuevo gasto
+          <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
+          <span>Registrar gasto</span>
         </button>
       </div>
 
       {/* Alertas: Gastos pendientes de revisión + Recurrentes vencidos */}
       {estado.pendientesRevisionCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
+        <div className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
           <div className="flex items-center gap-2 font-bold">
-            <AlertCircle className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" />
+            <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={2} />
             Hay {estado.pendientesRevisionCount} gasto(s) registrados por Operario pendientes de revisión.
           </div>
         </div>
       )}
 
       {estado.recurrentesVencidos.length > 0 && (
-        <div className="space-y-2 rounded-2xl border border-[#C8372D]/45 bg-[#FDECEA]/70 p-3.5 text-xs text-[#6A1B16] dark:border-[#E66358]/50 dark:bg-[#49201C] dark:text-[#FFDAD6]">
+        <div className={`${FARM_UI.alertDanger} space-y-2 p-3.5 text-[13px]`}>
           <p className="flex items-center gap-1.5 font-extrabold">
-            <Repeat className="h-4 w-4 shrink-0" />
+            <Repeat className="h-4 w-4 shrink-0" strokeWidth={2} />
             Gastos recurrentes por registrar ({estado.recurrentesVencidos.length}):
           </p>
           <div className="space-y-1.5">
@@ -315,17 +316,17 @@ export const GastosView: React.FC<GastosViewProps> = ({
               return (
                 <div
                   key={rec.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/75 px-3 py-2 dark:bg-[#33231A]"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/85 px-3 py-2 text-[#2B1D10] dark:bg-[#261B12] dark:text-[#FFF8EC]"
                 >
                   <span>
                     <strong>{cat?.nombre ?? rec.categoriaId}</strong>: {rec.descripcion} ·{' '}
-                    <span className="tabular-nums-mono font-bold">{formatCOP(rec.valorCOP)}</span> (vence{' '}
+                    <span className="tabular-nums font-bold">{formatCOP(rec.valorCOP)}</span> (vence{' '}
                     {formatDateCO(rec.proximoVencimiento)})
                   </span>
                   <button
                     type="button"
                     onClick={() => onOpenNuevoGasto(null, rec)}
-                    className="min-h-[36px] rounded-full bg-[#C8372D] px-3.5 text-xs font-bold text-white hover:bg-[#AD2D24]"
+                    className="min-h-[44px] rounded-[12px] bg-[#1F4A2A] px-3.5 text-[13px] font-bold text-white hover:bg-[#173A21]"
                   >
                     Registrar ahora
                   </button>
@@ -339,43 +340,43 @@ export const GastosView: React.FC<GastosViewProps> = ({
       {/* Comparación Gastos vs Ingresos por ventas */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className={`${FARM_UI.card} p-4`}>
-          <p className="text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
             Gastos del período
           </p>
-          <p className="font-display mt-1 text-2xl font-extrabold text-[#C8372D] tabular-nums-mono dark:text-[#E66358]">
+          <p className="font-display mt-1 text-2xl font-extrabold text-[#B3261E] tabular-nums dark:text-[#F27C74]">
             {formatCOP(estado.totalGastosCOP)}
           </p>
-          <p className="mt-1 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-1 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             {gastosBuscados.length} movimiento(s)
           </p>
         </div>
 
         <div className={`${FARM_UI.card} p-4`}>
-          <p className="text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
             Ingresos por ventas (mismo período)
           </p>
-          <p className="font-display mt-1 text-2xl font-extrabold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+          <p className="font-display mt-1 text-2xl font-extrabold text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
             {formatCOP(estado.totalIngresosVentasCOP)}
           </p>
-          <p className="mt-1 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-1 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Bodega de huevo
           </p>
         </div>
 
         <div className={`${FARM_UI.card} p-4`}>
-          <p className="text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
             Ventas menos Gastos generales
           </p>
           <p
-            className={`font-display mt-1 text-2xl font-extrabold tabular-nums-mono ${
+            className={`font-display mt-1 text-2xl font-extrabold tabular-nums ${
               estado.diferenciaNetaCOP >= 0
-                ? 'text-[#3F6B23] dark:text-[#82B95C]'
-                : 'text-[#C8372D] dark:text-[#E66358]'
+                ? 'text-[#2E7D32] dark:text-[#7CD481]'
+                : 'text-[#B3261E] dark:text-[#F27C74]'
             }`}
           >
             {formatCOP(estado.diferenciaNetaCOP)}
           </p>
-          <p className="mt-1 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="mt-1 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Referencia de flujo (sin compras concentrado)
           </p>
         </div>
@@ -384,7 +385,7 @@ export const GastosView: React.FC<GastosViewProps> = ({
       {/* Filtros */}
       <div className={`${FARM_UI.card} space-y-3 p-4`}>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+          <div className="inline-flex flex-wrap gap-1 rounded-[14px] border border-[#E8D9B8] bg-[#FFFDF7] p-1 dark:border-[#4A3625] dark:bg-[#1A120B]">
             {(
               [
                 ['dia', 'Hoy'],
@@ -401,10 +402,10 @@ export const GastosView: React.FC<GastosViewProps> = ({
                   setDesdeCustom('');
                   setHastaCustom('');
                 }}
-                className={`min-h-[38px] rounded-full px-3 text-xs font-bold transition-colors ${
+                className={`min-h-[44px] rounded-[10px] px-3 text-[13px] font-bold transition-colors ${
                   periodo === id && !desdeCustom && !hastaCustom
-                    ? 'bg-[#C8372D] text-white'
-                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                    ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                    : 'text-[#5E4630] dark:text-[#DFCEB4]'
                 }`}
               >
                 {label}
@@ -415,7 +416,7 @@ export const GastosView: React.FC<GastosViewProps> = ({
           <select
             value={filterCategoriaId}
             onChange={(e) => setFilterCategoriaId(e.target.value)}
-            className={`${FARM_UI.input} !min-h-[42px] w-auto !text-xs`}
+            className={`${FARM_UI.input} !min-h-[44px] w-auto !text-[13px]`}
           >
             <option value="TODAS">Todas las categorías</option>
             {categoriasConfig
@@ -430,7 +431,7 @@ export const GastosView: React.FC<GastosViewProps> = ({
           <select
             value={filterLoteId}
             onChange={(e) => setFilterLoteId(e.target.value)}
-            className={`${FARM_UI.input} !min-h-[42px] w-auto !text-xs`}
+            className={`${FARM_UI.input} !min-h-[44px] w-auto !text-[13px]`}
           >
             <option value="TODOS">Toda la granja y lotes</option>
             <option value="GRANJA">Solo Toda la granja</option>
@@ -446,13 +447,13 @@ export const GastosView: React.FC<GastosViewProps> = ({
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[#6B4A2E]" />
+            <Search className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[#5E4630]" strokeWidth={2} />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar descripción o proveedor..."
-              className={`${FARM_UI.input} !min-h-[42px] !pl-9 !text-xs`}
+              className={`${FARM_UI.input} !min-h-[44px] !pl-9 !text-[13px]`}
             />
           </div>
           <input
@@ -460,14 +461,14 @@ export const GastosView: React.FC<GastosViewProps> = ({
             value={desdeCustom}
             onChange={(e) => setDesdeCustom(e.target.value)}
             aria-label="Desde fecha"
-            className={`${FARM_UI.input} !min-h-[42px] !text-xs tabular-nums-mono`}
+            className={`${FARM_UI.input} !min-h-[44px] !text-[13px] tabular-nums`}
           />
           <input
             type="date"
             value={hastaCustom}
             onChange={(e) => setHastaCustom(e.target.value)}
             aria-label="Hasta fecha"
-            className={`${FARM_UI.input} !min-h-[42px] !text-xs tabular-nums-mono`}
+            className={`${FARM_UI.input} !min-h-[44px] !text-[13px] tabular-nums`}
           />
         </div>
       </div>
@@ -476,7 +477,7 @@ export const GastosView: React.FC<GastosViewProps> = ({
       {estado.porCategoria.length > 0 && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <div className={`${FARM_UI.card} p-4`}>
-            <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
               Gastos por categoría (COP)
             </h3>
             <div className="mt-3 h-56 w-full">
@@ -491,14 +492,14 @@ export const GastosView: React.FC<GastosViewProps> = ({
                     type="category"
                     dataKey="nombre"
                     width={92}
-                    tick={{ fontSize: 11, fill: '#6B4A2E', fontWeight: 700 }}
+                    tick={{ fontSize: 12, fill: '#5E4630', fontWeight: 700 }}
                   />
                   <Tooltip
                     formatter={(val: unknown) => formatCOP(Number(val ?? 0))}
                     contentStyle={{
                       borderRadius: '14px',
-                      borderColor: '#DCC3A1',
-                      fontSize: '12px',
+                      borderColor: '#E8D9B8',
+                      fontSize: '13px',
                     }}
                   />
                   <Bar dataKey="totalCOP" radius={[0, 8, 8, 0]}>
@@ -512,31 +513,31 @@ export const GastosView: React.FC<GastosViewProps> = ({
           </div>
 
           <div className={`${FARM_UI.card} p-4`}>
-            <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
               Desglose y rubro contable
             </h3>
-            <div className="mt-2 divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+            <div className="mt-2 divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
               {estado.porCategoria.map((c) => (
-                <div key={c.categoriaId} className="flex items-center justify-between gap-2 py-2 text-xs">
+                <div key={c.categoriaId} className="flex items-center justify-between gap-2 py-2 text-[13px]">
                   <div className="flex min-w-0 items-center gap-2">
                     <span
                       className="h-3 w-3 shrink-0 rounded-full"
                       style={{ backgroundColor: c.colorHex }}
                     />
                     <div className="min-w-0">
-                      <p className="truncate font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                      <p className="truncate font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                         {c.nombre} ({c.cantidad})
                       </p>
-                      <p className="truncate text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                      <p className="truncate text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                         Rubro: {RUBROS_PRODUCCION_LABELS[c.rubroEquivalente]}
                       </p>
                     </div>
                   </div>
-                  <div className="shrink-0 text-right tabular-nums-mono">
-                    <p className="font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                  <div className="shrink-0 text-right tabular-nums">
+                    <p className="font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                       {formatCOP(c.totalCOP)}
                     </p>
-                    <p className="text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                       {formatNumber(c.porcentaje, 1)}%
                     </p>
                   </div>
@@ -549,25 +550,25 @@ export const GastosView: React.FC<GastosViewProps> = ({
 
       {/* Lista de gastos */}
       <div className={FARM_UI.card}>
-        <div className="flex items-center justify-between border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
-          <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+        <div className="flex items-center justify-between border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+          <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Movimientos de gastos ({gastosBuscados.length})
           </h3>
           {activeRecurrentes.length > 0 && (
             <button
               type="button"
               onClick={() => setShowRecurrentes((v) => !v)}
-              className="inline-flex min-h-[34px] items-center gap-1 text-xs font-bold text-[#6B4A2E] hover:underline dark:text-[#F2A81D]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-bold text-[#1F4A2A] hover:underline dark:text-[#7CD481]"
             >
-              <Repeat className="h-3.5 w-3.5" />
+              <Repeat className="h-4 w-4" strokeWidth={2} />
               Recurrentes ({activeRecurrentes.length})
             </button>
           )}
         </div>
 
         {showRecurrentes && activeRecurrentes.length > 0 && (
-          <div className="border-b border-[#DCC3A1] bg-[#FFF8EC] p-3.5 dark:border-[#5C402D] dark:bg-[#241710]">
-            <p className="text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <div className="border-b border-[#E8D9B8] bg-[#FFFDF7] p-3.5 dark:border-[#4A3625] dark:bg-[#1A120B]">
+            <p className="text-[13px] font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
               Plantillas de gastos recurrentes
             </p>
             <div className="mt-2 space-y-2">
@@ -576,14 +577,14 @@ export const GastosView: React.FC<GastosViewProps> = ({
                 return (
                   <div
                     key={rec.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCC3A1] bg-[#FFFDF7] px-3 py-2 text-xs dark:border-[#5C402D] dark:bg-[#33231A]"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8D9B8] bg-[#FFFFFF] px-3 py-2 text-[13px] dark:border-[#4A3625] dark:bg-[#261B12]"
                   >
                     <div>
                       <p className="font-bold">
                         {cat?.nombre ?? rec.categoriaId} · {rec.descripcion} ·{' '}
-                        <span className="tabular-nums-mono">{formatCOP(rec.valorCOP)}</span>
+                        <span className="tabular-nums">{formatCOP(rec.valorCOP)}</span>
                       </p>
-                      <p className="text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                      <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                         Frecuencia: {rec.frecuencia} · Próximo:{' '}
                         {formatDateCO(rec.proximoVencimiento)} ·{' '}
                         {rec.activo ? 'Activo' : 'Pausado'}
@@ -593,17 +594,17 @@ export const GastosView: React.FC<GastosViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onToggleRecurrente(rec)}
-                        className="rounded-full border border-[#DCC3A1] px-2.5 py-1 text-[11px] font-bold dark:border-[#5C402D]"
+                        className="min-h-[44px] rounded-full border border-[#E8D9B8] px-3 text-[13px] font-bold dark:border-[#4A3625]"
                       >
                         {rec.activo ? 'Pausar' : 'Activar'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeleteRecId(rec.id)}
-                        className="rounded-full p-1.5 text-[#C8372D] hover:bg-[#FDECEA]"
+                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#B3261E] hover:bg-[#FDECEB] dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
                         aria-label="Eliminar recurrente"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" strokeWidth={2} />
                       </button>
                     </div>
                   </div>
@@ -614,11 +615,11 @@ export const GastosView: React.FC<GastosViewProps> = ({
         )}
 
         {gastosBuscados.length === 0 ? (
-          <p className="p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="p-6 text-center text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             No hay gastos que coincidan con el filtro seleccionado.
           </p>
         ) : (
-          <div className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+          <div className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
             {gastosBuscados.map((g) => {
               const cat = catMap.get(g.categoriaId);
               const reparto = computeRepartoGastoPorLote(
@@ -630,31 +631,31 @@ export const GastosView: React.FC<GastosViewProps> = ({
               return (
                 <div
                   key={g.id}
-                  className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-xs"
+                  className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-[13px]"
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3">
                     <span
                       className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white"
-                      style={{ backgroundColor: cat?.colorHex ?? '#6B4A2E' }}
+                      style={{ backgroundColor: cat?.colorHex ?? '#5E4630' }}
                     >
                       {renderCategoriaGastoIcon(cat?.icono ?? 'tag', 'h-4 w-4')}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                        <span className="font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                           {cat?.nombre ?? g.categoriaId}
                           {g.nombrePersonalizado ? ` (${g.nombrePersonalizado})` : ''}
                         </span>
-                        <span className="text-[#6B4A2E] dark:text-[#DFC5A6]">
+                        <span className="text-[#5E4630] dark:text-[#DFCEB4]">
                           · {g.descripcion}
                         </span>
                         {!g.revisadoPorAdmin && (
-                          <span className="rounded-full bg-[#FFF3D6] px-2 py-0.5 text-[10px] font-bold text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]">
+                          <span className="rounded-full bg-[#FFF1D6] px-2.5 py-0.5 text-[13px] font-bold text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
                             Pendiente revisión
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                      <p className="mt-0.5 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                         {formatDateCO(g.fecha)}
                         {g.proveedor ? ` · Prov: ${g.proveedor}` : ''}
                         {` · ${g.formaPago}`}
@@ -663,7 +664,7 @@ export const GastosView: React.FC<GastosViewProps> = ({
                           : ` · ${g.loteIds.map((id) => loteMap.get(id) ?? id).join(', ')}`}
                       </p>
                       {reparto.length > 1 && (
-                        <p className="mt-0.5 text-[10px] text-[#6B4A2E]/85 tabular-nums-mono dark:text-[#DFC5A6]/80">
+                        <p className="mt-0.5 text-[13px] text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
                           Reparto: {reparto.map((r) => `${r.numeroLote} ${formatNumber(r.porcentaje, 0)}%`).join(' · ')}
                         </p>
                       )}
@@ -671,7 +672,7 @@ export const GastosView: React.FC<GastosViewProps> = ({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <span className="mr-1 font-display text-sm font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                    <span className="mr-1 font-display text-sm font-extrabold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                       {formatCOP(g.valorCOP)}
                     </span>
 
@@ -679,10 +680,10 @@ export const GastosView: React.FC<GastosViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onAprobarGasto(g)}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[#3F6B23] px-2.5 text-[11px] font-bold text-white hover:bg-[#32571B]"
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[#1F4A2A] px-3 text-[13px] font-bold text-white hover:bg-[#173A21]"
                         title="Aprobar gasto"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
                         Aprobar
                       </button>
                     )}
@@ -691,29 +692,29 @@ export const GastosView: React.FC<GastosViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setLightboxFoto(g.fotoComprobanteDataUrl!)}
-                        className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full border border-[#DCC3A1] text-[#6B4A2E] hover:bg-[#FFF8EC] dark:border-[#5C402D] dark:text-[#DFC5A6]"
+                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#E8D9B8] text-[#5E4630] hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:text-[#DFCEB4]"
                         aria-label="Ver foto del recibo"
                       >
-                        <Camera className="h-4 w-4" />
+                        <Camera className="h-4 w-4" strokeWidth={2} />
                       </button>
                     )}
 
                     <button
                       type="button"
                       onClick={() => onOpenNuevoGasto(g, null)}
-                      className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full border border-[#DCC3A1] text-[#6B4A2E] hover:bg-[#FFF8EC] dark:border-[#5C402D] dark:text-[#DFC5A6]"
+                      className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#E8D9B8] text-[#5E4630] hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:text-[#DFCEB4]"
                       aria-label="Editar gasto"
                     >
-                      <Edit3 className="h-4 w-4" />
+                      <Edit3 className="h-4 w-4" strokeWidth={2} />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setDeleteGastoId(g.id)}
-                      className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FDECEA] dark:text-[#E66358]"
+                      className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#B3261E] hover:bg-[#FDECEB] dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
                       aria-label="Eliminar gasto"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-4 w-4" strokeWidth={2} />
                     </button>
                   </div>
                 </div>
@@ -732,9 +733,10 @@ export const GastosView: React.FC<GastosViewProps> = ({
             <button
               type="button"
               onClick={() => setLightboxFoto(null)}
-              className="absolute -right-2 -top-2 flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#3B2314] shadow-lg"
+              className="absolute -right-2 -top-2 flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#2B1D10] shadow-lg"
+              aria-label="Cerrar foto"
             >
-              <X className="h-5 w-5" />
+              <X className="h-5 w-5" strokeWidth={2} />
             </button>
             <img
               src={lightboxFoto}

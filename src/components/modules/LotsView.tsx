@@ -176,8 +176,8 @@ export const LotsView: React.FC<LotsViewProps> = ({
               onClick={startCreate}
               className={FARM_UI.btnPrimary}
             >
-              <Plus className="h-4 w-4" strokeWidth={2.25} />
-              Nuevo lote
+              <Plus className="h-5 w-5" strokeWidth={2} />
+              Agregar lote
             </button>
           )}
         </div>
@@ -188,13 +188,13 @@ export const LotsView: React.FC<LotsViewProps> = ({
           onSubmit={handleSubmit}
           className={`p-5 ${FARM_UI.card}`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCC3A1] pb-3 dark:border-[#5C402D]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8D9B8] pb-3 dark:border-[#4A3625]">
             <h2 className={`text-base ${FARM_UI.headingText}`}>
               {editingId ? 'Editar ficha del lote' : 'Registrar nuevo lote'}
             </h2>
-            <span className={`text-xs font-semibold ${FARM_UI.mutedText}`}>
+            <span className={FARM_UI.helperText}>
               Semana 19:{' '}
-              <strong className="text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+              <strong className="text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                 {form.fechaNacimiento
                   ? formatDateCO(getFechaInicioSemana19(form.fechaNacimiento))
                   : '-'}
@@ -203,14 +203,14 @@ export const LotsView: React.FC<LotsViewProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="mt-3 rounded-2xl border border-[#C8372D]/40 bg-[#FCE8E6] px-3.5 py-2.5 text-sm font-medium text-[#731812] dark:border-[#E66358]/50 dark:bg-[#4A221F] dark:text-[#FFDAD6]">
+            <div className={`${FARM_UI.alertDanger} mt-3 px-3.5 py-2.5 text-sm font-medium`}>
               {errorMsg}
             </div>
           )}
 
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Razón social / Granja *
               </label>
               <input
@@ -224,7 +224,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Número de lote *
               </label>
               <input
@@ -238,7 +238,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Línea genética *
               </label>
               <select
@@ -257,7 +257,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Fecha nacimiento (Día 1) *
               </label>
               <input
@@ -265,13 +265,13 @@ export const LotsView: React.FC<LotsViewProps> = ({
                 max={todayISO()}
                 value={form.fechaNacimiento}
                 onChange={(e) => setForm({ ...form, fechaNacimiento: e.target.value })}
-                className={`mt-1 ${FARM_UI.input} tabular-nums-mono`}
+                className={`mt-1 ${FARM_UI.input} tabular-nums`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Pollitas recibidas *
               </label>
               <input
@@ -282,13 +282,13 @@ export const LotsView: React.FC<LotsViewProps> = ({
                 onChange={(e) =>
                   setForm({ ...form, pollitasRecibidas: Math.max(0, Number(e.target.value)) })
                 }
-                className={`mt-1 ${FARM_UI.input} tabular-nums-mono`}
+                className={`mt-1 ${FARM_UI.input} tabular-nums`}
                 required
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Aves encasetadas manual (opcional)
               </label>
               <input
@@ -304,12 +304,12 @@ export const LotsView: React.FC<LotsViewProps> = ({
                   })
                 }
                 placeholder="Automático al cerrar levante"
-                className={`mt-1 ${FARM_UI.input} tabular-nums-mono`}
+                className={`mt-1 ${FARM_UI.input} tabular-nums`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Galpón
               </label>
               <input
@@ -321,7 +321,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Localización
               </label>
               <input
@@ -334,7 +334,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Altitud · Clima: {getClimaFromAltitud(form.altitud)}
               </label>
               <select
@@ -349,7 +349,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Presentación alimento
               </label>
               <select
@@ -369,7 +369,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Alojamiento
               </label>
               <input
@@ -381,7 +381,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Comederos y bebederos
               </label>
               <input
@@ -395,7 +395,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Marca de alimento
               </label>
               <input
@@ -407,7 +407,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Director de producción
               </label>
               <input
@@ -419,7 +419,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                 Servicio técnico
               </label>
               <input
@@ -470,7 +470,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
                 onClick={startCreate}
                 className={FARM_UI.btnPrimary}
               >
-                <Plus className="h-4 w-4" strokeWidth={2.25} />
+                <Plus className="h-5 w-5" strokeWidth={2} />
                 Crear primer lote
               </button>
             </div>
@@ -490,13 +490,13 @@ export const LotsView: React.FC<LotsViewProps> = ({
                 key={lote.id}
                 className={`p-5 transition-colors ${FARM_UI.card} ${
                   isActive
-                    ? '!border-2 !border-[#C8372D] dark:!border-[#E66358]'
+                    ? '!border-2 !border-[#1F4A2A] dark:!border-[#7CD481]'
                     : ''
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className={`text-xs font-semibold ${FARM_UI.mutedText}`}>
+                    <p className={`text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                       {lote.razonSocial} · {lote.lineaGenetica} · Galpón {lote.numeroGalpon || '-'}
                     </p>
                     <h3 className={`mt-1 text-lg ${FARM_UI.headingText}`}>
@@ -509,11 +509,11 @@ export const LotsView: React.FC<LotsViewProps> = ({
                       onClick={() => onSelectLote(lote.id)}
                       className={
                         isActive
-                          ? `${FARM_UI.btnSuccess} !px-4 text-xs`
-                          : `${FARM_UI.btnSecondary} !px-4 text-xs`
+                          ? `${FARM_UI.btnSuccess} !px-4 text-[13px]`
+                          : `${FARM_UI.btnSecondary} !px-4 text-[13px]`
                       }
                     >
-                      {isActive && <Check className="h-4 w-4" strokeWidth={2.5} />}
+                      {isActive && <Check className="h-4 w-4" strokeWidth={2} />}
                       {isActive ? 'Lote activo' : 'Usar este lote'}
                     </button>
                     {isAdmin && (
@@ -521,64 +521,64 @@ export const LotsView: React.FC<LotsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => startEdit(lote)}
-                          className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border-2 border-[#DCC3A1] text-[#3B2314] hover:bg-[#F7EBD5] dark:border-[#5C402D] dark:text-[#FFF4E2] dark:hover:bg-[#3F2B20]"
+                          className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border-2 border-[#E8D9B8] text-[#2B1D10] hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:text-[#FFF8EC] dark:hover:bg-[#312317]"
                           aria-label="Editar lote"
                         >
-                          <Edit3 className="h-4 w-4" strokeWidth={2.25} />
+                          <Edit3 className="h-4 w-4" strokeWidth={2} />
                         </button>
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(lote)}
-                          className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border-2 border-[#C8372D]/40 text-[#C8372D] hover:bg-[#FCE8E6] dark:border-[#E66358]/50 dark:text-[#E66358] dark:hover:bg-[#4A221F]"
+                          className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border-2 border-[#B3261E]/40 text-[#B3261E] hover:bg-[#FDECEB] dark:border-[#F27C74]/50 dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
                           aria-label="Eliminar lote"
                         >
-                          <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                          <Trash2 className="h-4 w-4" strokeWidth={2} />
                         </button>
                       </>
                     )}
                   </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[#E5D1B3] pt-4 text-xs sm:grid-cols-3 lg:grid-cols-6 dark:border-[#5C402D]">
+                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[#E8D9B8] pt-4 text-[13px] sm:grid-cols-3 lg:grid-cols-6 dark:border-[#4A3625]">
                   <div>
                     <span className={FARM_UI.mutedText}>Nacimiento</span>
-                    <p className="mt-0.5 font-semibold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                    <p className="mt-0.5 font-semibold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                       {formatDateCO(lote.fechaNacimiento)}
                     </p>
                   </div>
                   <div>
                     <span className={FARM_UI.mutedText}>Inicio S19</span>
-                    <p className="mt-0.5 font-semibold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                    <p className="mt-0.5 font-semibold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                       {formatDateCO(fechaSem19)}
                     </p>
                   </div>
                   <div>
                     <span className={FARM_UI.mutedText}>Edad hoy</span>
-                    <p className="mt-0.5 font-semibold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                    <p className="mt-0.5 font-semibold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                       Sem. {semHoy} ({formatInteger(diaHoy)} d)
                     </p>
                   </div>
                   <div>
                     <span className={FARM_UI.mutedText}>Recibidas</span>
-                    <p className="mt-0.5 font-semibold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                    <p className="mt-0.5 font-semibold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                       {formatInteger(lote.pollitasRecibidas)}
                     </p>
                   </div>
                   <div>
                     <span className={FARM_UI.mutedText}>Encasetadas</span>
-                    <p className="mt-0.5 font-semibold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                    <p className="mt-0.5 font-semibold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                       {formatInteger(encasetadas)}
                     </p>
                   </div>
                   <div>
                     <span className={FARM_UI.mutedText}>Alimento</span>
-                    <p className="mt-0.5 font-semibold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <p className="mt-0.5 font-semibold text-[#2B1D10] dark:text-[#FFF8EC]">
                       {getPresentacionLabel(lote.presentacionAlimento)}
                     </p>
                   </div>
                 </div>
 
-                <p className={`mt-3 text-[11px] ${FARM_UI.mutedText}`}>
+                <p className={`mt-3 ${FARM_UI.helperText}`}>
                   Último cambio por {lote.autor} · {formatDateTimeCO(lote.creadoEn)}
                 </p>
               </div>

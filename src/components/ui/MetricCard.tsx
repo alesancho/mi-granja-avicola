@@ -8,6 +8,7 @@ interface MetricCardProps {
   value: string;
   subtitle?: string;
   guideLine?: string;
+  hasGuide?: boolean;
   semaforo?: {
     estado: SemaforoEstado;
     cumplimientoPct?: number | null;
@@ -24,28 +25,37 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   value,
   subtitle,
   guideLine,
+  hasGuide,
   semaforo,
   trayPercent,
 }) => {
   const surfaceAccent =
     semaforo?.estado === 'rojo'
-      ? 'border-[#C8372D]/60 bg-[#FDECEA]/60 dark:border-[#E66358]/60 dark:bg-[#49201C]'
+      ? 'border-[#B3261E] bg-[#FFFFFF] dark:border-[#F27C74] dark:bg-[#261B12]'
       : semaforo?.estado === 'amarillo'
-      ? 'border-[#F2A81D] bg-[#FEF4DA]/70 dark:border-[#F7BC46]/70 dark:bg-[#473317]'
-      : 'border-[#DCC3A1] bg-[#FFFDF7] dark:border-[#5C402D] dark:bg-[#33231A]';
+      ? 'border-[#E5B85C] bg-[#FFFFFF] dark:border-[#F5B536] dark:bg-[#261B12]'
+      : 'border-[#E8D9B8] bg-[#FFFFFF] dark:border-[#4A3625] dark:bg-[#261B12]';
+
+  const isEmptyPlaceholder = value === 'Sin datos aún' || value === 'Esperando datos';
 
   return (
     <div
-      className={`flex flex-col justify-between rounded-[20px] border p-4 shadow-[0_2px_8px_rgba(59,35,20,0.04)] dark:shadow-none ${surfaceAccent}`}
+      className={`flex h-full flex-col justify-between rounded-[16px] border p-3.5 shadow-[0_2px_10px_rgba(43,29,16,0.05)] dark:shadow-none sm:p-4 ${surfaceAccent}`}
     >
-      <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">{title}</p>
+      <p className="text-[14px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">{title}</p>
 
       <div className="mt-2">
-        <p className="font-display tabular-nums-mono text-2xl font-extrabold tracking-tight text-[#3B2314] dark:text-[#FFF4E2]">
+        <p
+          className={`font-display font-extrabold leading-tight tracking-tight tabular-nums ${
+            isEmptyPlaceholder
+              ? 'whitespace-nowrap text-[15px] text-[#5E4630] dark:text-[#DFCEB4] sm:text-[18px]'
+              : 'text-[26px] text-[#2B1D10] dark:text-[#FFF8EC] sm:text-[28px]'
+          }`}
+        >
           {value}
         </p>
         {subtitle && (
-          <p className="mt-1 text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6] tabular-nums">
+          <p className="mt-1 text-[13px] font-medium text-[#5E4630] [text-wrap:balance] tabular-nums dark:text-[#DFCEB4]">
             {subtitle}
           </p>
         )}
@@ -62,9 +72,9 @@ export const MetricCard: React.FC<MetricCardProps> = ({
       )}
 
       {(guideLine || semaforo) && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E8D6BC] pt-2.5 dark:border-[#5C402D]">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E8D9B8] pt-2.5 dark:border-[#4A3625]">
           {guideLine ? (
-            <span className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6] tabular-nums">
+            <span className="text-[13px] font-medium text-[#5E4630] [text-wrap:balance] tabular-nums dark:text-[#DFCEB4]">
               {guideLine}
             </span>
           ) : (
@@ -74,6 +84,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
             <TrafficBadge
               estado={semaforo.estado}
               cumplimientoPct={semaforo.cumplimientoPct}
+              hasGuide={hasGuide}
               compact
             />
           )}

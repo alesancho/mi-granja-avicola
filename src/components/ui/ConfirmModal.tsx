@@ -36,18 +36,18 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             {tone === 'danger' && (
-              <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FDECEA] text-[#C8372D] dark:bg-[#49201C] dark:text-[#E66358]">
-                <AlertTriangle className="h-5 w-5" strokeWidth={2.25} />
+              <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FDECEB] text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#F27C74]">
+                <AlertTriangle className="h-5 w-5" strokeWidth={2} />
               </div>
             )}
             <div>
               <h3
                 id="confirm-modal-title"
-                className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]"
+                className="font-display text-base font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]"
               >
                 {title}
               </h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <p className="mt-1.5 text-sm leading-relaxed text-[#5E4630] dark:text-[#DFCEB4]">
                 {description}
               </p>
             </div>
@@ -55,10 +55,10 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#6B4A2E] hover:bg-[#F7EBD5] dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]"
+            className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4] dark:hover:bg-[#312317]"
             aria-label="Cerrar"
           >
-            <X className="h-5 w-5" strokeWidth={2.25} />
+            <X className="h-5 w-5" strokeWidth={2} />
           </button>
         </div>
 
@@ -71,7 +71,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             onClick={onConfirm}
             className={tone === 'danger' ? FARM_UI.btnDanger : FARM_UI.btnPrimary}
           >
-            {tone === 'danger' && <Trash2 className="h-4 w-4" strokeWidth={2.25} />}
+            {tone === 'danger' && <Trash2 className="h-4 w-4" strokeWidth={2} />}
             <span>{confirmLabel}</span>
           </button>
         </div>

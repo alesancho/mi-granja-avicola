@@ -186,7 +186,7 @@ export const QualityEggChip: React.FC<{
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-[50%_50%_46%_46%_/_56%_56%_44%_44%] border px-2.5 py-1 text-xs font-extrabold whitespace-nowrap ${theme.bg} ${theme.border} ${theme.text}`}
+      className={`inline-flex items-center gap-1.5 rounded-[50%_50%_46%_46%_/_56%_56%_44%_44%] border px-2.5 py-1 text-[13px] font-extrabold whitespace-nowrap ${theme.bg} ${theme.border} ${theme.text}`}
     >
       <svg
         width="11"
@@ -222,21 +222,21 @@ export const EggTrayProgressBar: React.FC<{
 
   const fillClass =
     tone === 'rojo'
-      ? 'bg-[#C8372D] border-[#9E2820]'
+      ? 'bg-[#B3261E] border-[#8E1C16]'
       : tone === 'amarillo' || tone === 'yema'
       ? 'bg-[#F2A81D] border-[#C9850B]'
-      : 'bg-[#5B8C3A] border-[#3F6526]';
+      : 'bg-[#2E7D32] border-[#1F4A2A]';
 
   return (
     <div className="space-y-1">
       {label && (
-        <div className="flex items-center justify-between text-[11px] font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+        <div className="flex items-center justify-between text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
           <span>{label}</span>
-          <span className="tabular-nums-mono">{Math.round(clamped)} %</span>
+          <span className="tabular-nums">{Math.round(clamped)} %</span>
         </div>
       )}
       <div
-        className="flex items-center gap-1 rounded-full border border-[#DEC7A7] bg-[#F7EBD5] p-1 dark:border-[#5C402D] dark:bg-[#241710]"
+        className="flex items-center gap-1 rounded-full border border-[#E8D9B8] bg-[#FFF8EC] p-1 dark:border-[#4A3625] dark:bg-[#1A120B]"
         role="progressbar"
         aria-valuenow={Math.round(clamped)}
         aria-valuemin={0}
@@ -250,7 +250,7 @@ export const EggTrayProgressBar: React.FC<{
               className={`h-3 flex-1 rounded-[50%_50%_46%_46%_/_60%_60%_40%_40%] border transition-colors ${
                 active
                   ? fillClass
-                  : 'border-[#D9BE96] bg-[#FFFDF7]/80 dark:border-[#5C402D] dark:bg-[#33231A]'
+                  : 'border-[#E8D9B8] bg-[#FFFFFF] dark:border-[#4A3625] dark:bg-[#261B12]'
               }`}
             />
           );
@@ -273,7 +273,7 @@ export const EggDropCelebration: React.FC<{
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed left-1/2 top-16 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border-2 border-[#5B8C3A] bg-[#FFFDF7] px-4 py-2 text-sm font-bold text-[#3B2314] shadow-lg dark:border-[#82B95C] dark:bg-[#33231A] dark:text-[#FFF4E2]"
+      className="pointer-events-none fixed left-1/2 top-4 z-50 flex -translate-x-1/2 items-center gap-3 rounded-[16px] border-2 border-[#1F4A2A] bg-[#FFFFFF] px-4 py-2.5 text-sm font-bold text-[#2B1D10] shadow-lg dark:border-[#7CD481] dark:bg-[#261B12] dark:text-[#FFF8EC]"
     >
       <span className="relative flex h-8 w-8 items-center justify-center">
         <svg

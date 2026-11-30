@@ -427,12 +427,14 @@ export const SyncView: React.FC<SyncViewProps> = ({
       </div>
 
       {/* Pestañas Sincronizar / Conflictos */}
-      <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFFDF7] p-1 dark:border-[#5C402D] dark:bg-[#33231A]">
+      <div className="inline-flex rounded-full border border-[#E8D9B8] bg-[#FFFFFF] p-1 dark:border-[#4A3625] dark:bg-[#261B12]">
         <button
           type="button"
           onClick={() => setTab('sincronizar')}
           className={`min-h-[44px] rounded-full px-4 text-sm font-bold transition-colors ${
-            tab === 'sincronizar' ? 'bg-[#C8372D] text-white' : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+            tab === 'sincronizar'
+              ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+              : 'text-[#5E4630] dark:text-[#DFCEB4]'
           }`}
         >
           Sincronizar
@@ -441,12 +443,14 @@ export const SyncView: React.FC<SyncViewProps> = ({
           type="button"
           onClick={() => setTab('conflictos')}
           className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-colors ${
-            tab === 'conflictos' ? 'bg-[#C8372D] text-white' : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+            tab === 'conflictos'
+              ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+              : 'text-[#5E4630] dark:text-[#DFCEB4]'
           }`}
         >
           Conflictos
           {activeConflicts.length > 0 && (
-            <span className="rounded-full bg-[#F2A81D] px-2 py-0.5 text-xs font-extrabold text-[#3B2314]">
+            <span className="rounded-full bg-[#F2A81D] px-2 py-0.5 text-[13px] font-extrabold text-[#2B1D10]">
               {activeConflicts.length}
             </span>
           )}
@@ -454,22 +458,22 @@ export const SyncView: React.FC<SyncViewProps> = ({
       </div>
 
       {errorMsg && (
-        <div className="rounded-2xl border border-[#C8372D]/40 bg-[#FCE8E6] px-4 py-3 text-sm font-semibold text-[#731812] dark:border-[#E66358]/50 dark:bg-[#4A221F] dark:text-[#FFDAD6]">
+        <div className={`px-4 py-3 text-sm font-semibold ${FARM_UI.alertDanger}`}>
           {errorMsg}
         </div>
       )}
       {statusMsg && (
-        <div className="rounded-2xl border border-[#5B8C3A]/40 bg-[#EDF5E6] px-4 py-3 text-sm font-semibold text-[#2A4B16] dark:border-[#82B95C]/40 dark:bg-[#233818] dark:text-[#B9E29A]">
+        <div className={`px-4 py-3 text-sm font-semibold ${FARM_UI.alertSuccess}`}>
           {statusMsg}
         </div>
       )}
       {lastSummary && (
-        <div className="rounded-2xl border border-[#5B8C3A]/40 bg-[#EDF5E6] p-4 dark:border-[#82B95C]/40 dark:bg-[#233818]">
-          <div className="flex items-center gap-2 font-bold text-[#2A4B16] dark:text-[#B9E29A]">
-            <CheckCircle2 className="h-5 w-5" strokeWidth={2.25} />
+        <div className={`p-4 ${FARM_UI.alertSuccess}`}>
+          <div className="flex items-center gap-2 font-bold">
+            <CheckCircle2 className="h-5 w-5" strokeWidth={2} />
             Datos recibidos de {lastSummary.emisorNombre}
           </div>
-          <p className="mt-1 text-sm text-[#2A4B16] dark:text-[#B9E29A]">
+          <p className="mt-1 text-sm">
             Nuevos: <strong>{lastSummary.nuevos}</strong> · Actualizados:{' '}
             <strong>{lastSummary.actualizados}</strong> · Conflictos:{' '}
             <strong>{lastSummary.conflictos}</strong>
@@ -485,21 +489,21 @@ export const SyncView: React.FC<SyncViewProps> = ({
               <div className="flex items-center gap-2">
                 {cloudSyncState?.status === 'offline_pending' ||
                 cloudSyncState?.status === 'quota_exceeded' ? (
-                  <CloudOff className="h-5 w-5 text-[#D99110]" strokeWidth={2.25} />
+                  <CloudOff className="h-5 w-5 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
                 ) : (
-                  <Cloud className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                  <Cloud className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                 )}
                 <h2 className={`text-base ${FARM_UI.headingText}`}>
                   Sincronización en tiempo real con la nube (Firebase)
                 </h2>
               </div>
               <span
-                className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+                className={`rounded-full px-3 py-1 text-[13px] font-extrabold ${
                   cloudSyncState?.status === 'connected'
-                    ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
+                    ? 'bg-[#EAF5EB] text-[#2E7D32] dark:bg-[#1B341E] dark:text-[#A8E6AC]'
                     : cloudSyncState?.status === 'quota_exceeded'
-                    ? 'bg-[#FCE8E6] text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]'
-                    : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                    ? 'bg-[#FDECEB] text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#FFDAD6]'
+                    : 'bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]'
                 }`}
               >
                 {cloudSyncState?.status === 'connected'
@@ -538,9 +542,9 @@ export const SyncView: React.FC<SyncViewProps> = ({
                       setBusy(false);
                     }
                   }}
-                  className={`${FARM_UI.btnPrimary} !min-h-[46px] text-xs`}
+                  className={`${FARM_UI.btnPrimary} !min-h-[46px] text-sm`}
                 >
-                  <RefreshCw className="h-4 w-4" strokeWidth={2.25} />
+                  <RefreshCw className="h-4 w-4" strokeWidth={2} />
                   Sincronizar ahora
                 </button>
               )}
@@ -565,9 +569,9 @@ export const SyncView: React.FC<SyncViewProps> = ({
                       setLoadingHistory(false);
                     }
                   }}
-                  className={`${FARM_UI.btnSecondary} !min-h-[46px] text-xs`}
+                  className={`${FARM_UI.btnSecondary} !min-h-[46px] text-sm`}
                 >
-                  <History className="h-4 w-4" strokeWidth={2.25} />
+                  <History className="h-4 w-4" strokeWidth={2} />
                   {loadingHistory ? 'Descargando...' : 'Ver historial completo (>14 días)'}
                 </button>
               )}
@@ -579,40 +583,40 @@ export const SyncView: React.FC<SyncViewProps> = ({
             <div className={`p-5 ${FARM_UI.card}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <UploadCloud className="h-5 w-5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                  <UploadCloud className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                   <h2 className={`text-base ${FARM_UI.headingText}`}>
                     Subir mis datos locales a la nube
                   </h2>
                 </div>
                 {migrationState?.completedAt && (
-                  <span className="rounded-full bg-[#EDF5E6] px-3 py-1 text-xs font-extrabold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
+                  <span className="rounded-full bg-[#EAF5EB] px-3 py-1 text-[13px] font-extrabold text-[#2E7D32] dark:bg-[#1B341E] dark:text-[#A8E6AC]">
                     Migración completa
                   </span>
                 )}
               </div>
 
-              <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+              <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
                 Sube todo el historial de este teléfono en lotes seguros (400 docs/lote, máx. 15.000 escrituras/día en plan gratuito). Si se pausa por límite diario, puedes reanudarla al día siguiente desde donde quedó.
               </p>
 
               {migrationState && migrationState.totalDocs > 0 && (
-                <div className="mt-3 space-y-2 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3.5 text-xs dark:border-[#5C402D] dark:bg-[#241710]">
-                  <div className="flex items-center justify-between font-bold">
+                <div className={`mt-3 space-y-2 p-3.5 text-[13px] ${FARM_UI.cardSoft}`}>
+                  <div className="flex items-center justify-between font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                     <span>
                       Progreso: {formatInteger(migrationState.uploadedDocs)} /{' '}
                       {formatInteger(migrationState.totalDocs)} documentos (lotes{' '}
                       {migrationState.batchesDone}/{migrationState.totalBatches})
                     </span>
-                    <span className="tabular-nums-mono">
+                    <span className="tabular-nums">
                       {Math.round(
                         (migrationState.uploadedDocs / Math.max(1, migrationState.totalDocs)) * 100
                       )}
                       %
                     </span>
                   </div>
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#E5D1B3] dark:bg-[#3F2B20]">
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#E8D9B8] dark:bg-[#4A3625]">
                     <div
-                      className="h-full bg-[#3F6B23] transition-all"
+                      className="h-full bg-[#1F4A2A] transition-all dark:bg-[#7CD481]"
                       style={{
                         width: `${Math.min(
                           100,
@@ -626,14 +630,14 @@ export const SyncView: React.FC<SyncViewProps> = ({
                   </div>
 
                   {migrationState.pausedForQuotaUntilDate && (
-                    <p className="rounded-xl bg-[#FFF3D6] px-3 py-2 font-bold text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]">
+                    <p className="rounded-xl bg-[#FFF1D6] px-3 py-2 font-bold text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
                       Pausada por límite diario del plan gratuito. Reanuda a partir de{' '}
                       {migrationState.pausedForQuotaUntilDate}.
                     </p>
                   )}
 
                   {migrationState.parity && (
-                    <div className="mt-2 rounded-xl border border-[#5B8C3A]/40 bg-[#EDF5E6] p-3 text-[#2A4B16] dark:border-[#82B95C]/40 dark:bg-[#233818] dark:text-[#B9E29A]">
+                    <div className={`mt-2 p-3 ${FARM_UI.alertSuccess}`}>
                       <p className="font-extrabold">
                         Reporte de verificación (paridad antes/después):{' '}
                         {migrationState.parity.ok ? 'Coincide 100%' : 'Revisar diferencias'}
@@ -687,9 +691,9 @@ export const SyncView: React.FC<SyncViewProps> = ({
                       setMigratingCloud(false);
                     }
                   }}
-                  className={`${FARM_UI.btnYolk} !min-h-[46px] text-xs`}
+                  className={`${FARM_UI.btnPrimary} !min-h-[46px] text-sm`}
                 >
-                  <UploadCloud className="h-4 w-4" strokeWidth={2.25} />
+                  <UploadCloud className="h-4 w-4" strokeWidth={2} />
                   {migratingCloud
                     ? 'Subiendo a la nube...'
                     : migrationState?.pausedForQuotaUntilDate
@@ -708,7 +712,7 @@ export const SyncView: React.FC<SyncViewProps> = ({
               <h2 className={`text-base ${FARM_UI.headingText}`}>
                 1. Copia de respaldo / compartir sin nube (.granja)
               </h2>
-              <span className="rounded-full border border-[#DCC3A1] bg-[#F7EBD5] px-3 py-1 text-xs font-bold text-[#6B4A2E] tabular-nums-mono dark:border-[#5C402D] dark:bg-[#2C1D14] dark:text-[#DFC5A6]">
+              <span className="rounded-full border border-[#E8D9B8] bg-[#FFF8EC] px-3 py-1 text-[13px] font-bold text-[#5E4630] tabular-nums dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#DFCEB4]">
                 {unsyncedCount} sin compartir
               </span>
             </div>
@@ -724,12 +728,12 @@ export const SyncView: React.FC<SyncViewProps> = ({
                 onClick={() => handleShareChanges(false)}
                 className={`${FARM_UI.btnPrimary} !min-h-[52px]`}
               >
-                <Share2 className="h-5 w-5" strokeWidth={2.25} />
+                <Share2 className="h-5 w-5" strokeWidth={2} />
                 Compartir cambios ({unsyncedCount})
               </button>
 
               <label className={`cursor-pointer ${FARM_UI.btnSecondary} !min-h-[52px]`}>
-                <Upload className="h-5 w-5" strokeWidth={2.25} />
+                <Upload className="h-5 w-5" strokeWidth={2} />
                 Recibir cambios (.granja)
                 <input
                   type="file"
@@ -748,9 +752,9 @@ export const SyncView: React.FC<SyncViewProps> = ({
               type="button"
               disabled={busy}
               onClick={() => handleShareChanges(true)}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-[#3F6B23] hover:underline dark:text-[#82B95C]"
+              className="mt-3 inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-bold text-[#1F4A2A] hover:underline dark:text-[#7CD481]"
             >
-              <Download className="h-4 w-4" strokeWidth={2.25} />
+              <Download className="h-4 w-4" strokeWidth={2} />
               Enviar copia completa de la granja (teléfono nuevo)
             </button>
           </div>
@@ -758,39 +762,39 @@ export const SyncView: React.FC<SyncViewProps> = ({
           {/* Emparejamiento QR y código de granja */}
           <div className={`p-5 ${FARM_UI.card}`}>
             <div className="flex items-center gap-2">
-              <QrCode className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />
+              <QrCode className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
               <h2 className={`text-base ${FARM_UI.headingText}`}>
                 2. Código de granja (emparejar teléfonos)
               </h2>
             </div>
 
             <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row sm:items-start">
-              <div className="rounded-2xl border border-[#DCC3A1] bg-white p-3">
+              <div className="rounded-2xl border border-[#E8D9B8] bg-white p-3">
                 <QRCodeSVG value={qrPayload} size={140} />
               </div>
 
               <div className="w-full flex-1 space-y-3">
                 <div>
-                  <p className={`text-xs font-semibold ${FARM_UI.mutedText}`}>
+                  <p className={`text-[13px] font-semibold ${FARM_UI.mutedText}`}>
                     Código actual de esta granja:
                   </p>
                   <div className="mt-1 flex items-center gap-2">
-                    <span className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] px-4 py-2 text-xl font-extrabold tracking-widest text-[#3B2314] tabular-nums-mono dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]">
+                    <span className="rounded-2xl border border-[#E8D9B8] bg-[#FFF8EC] px-4 py-2 text-xl font-extrabold tracking-widest text-[#2B1D10] tabular-nums dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
                       {settings.granjaId}
                     </span>
                     <button
                       type="button"
                       onClick={() => navigator.clipboard?.writeText(settings.granjaId)}
-                      className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border-2 border-[#DCC3A1] text-[#6B4A2E] hover:bg-[#F7EBD5] dark:border-[#5C402D] dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]"
+                      className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border-2 border-[#E8D9B8] text-[#5E4630] hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:text-[#DFCEB4] dark:hover:bg-[#312317]"
                       aria-label="Copiar código"
                     >
-                      <Copy className="h-4 w-4" strokeWidth={2.25} />
+                      <Copy className="h-4 w-4" strokeWidth={2} />
                     </button>
                   </div>
                 </div>
 
                 {!isAdmin && (
-                  <p className={`text-xs ${FARM_UI.mutedText}`}>
+                  <p className={`text-[13px] ${FARM_UI.mutedText}`}>
                     Escanea el QR del administrador o escribe su código de 8 caracteres para unirte:
                   </p>
                 )}
@@ -801,7 +805,7 @@ export const SyncView: React.FC<SyncViewProps> = ({
                     onClick={() => setShowQrScanner('join')}
                     className={FARM_UI.btnSecondary}
                   >
-                    <QrCode className="h-4 w-4" strokeWidth={2.25} />
+                    <QrCode className="h-4 w-4" strokeWidth={2} />
                     Escanear QR
                   </button>
                   <input
@@ -829,12 +833,12 @@ export const SyncView: React.FC<SyncViewProps> = ({
           {webRtcAvailable && (
             <div className={`p-5 ${FARM_UI.card}`}>
               <div className="flex items-center gap-2">
-                <Radio className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                <Radio className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                 <h2 className={`text-base ${FARM_UI.headingText}`}>
                   3. Sincronizar cerca (mismo Wi-Fi, sin internet)
                 </h2>
               </div>
-              <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+              <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
                 Conecta dos teléfonos que estén en la misma red Wi-Fi intercambiando un código QR.
               </p>
 
@@ -856,7 +860,7 @@ export const SyncView: React.FC<SyncViewProps> = ({
               </div>
 
               {rtcStatus && (
-                <p className="mt-3 text-xs font-bold text-[#3F6B23] dark:text-[#82B95C]">
+                <p className="mt-3 text-[13px] font-bold text-[#2E7D32] dark:text-[#7CD481]">
                   {rtcStatus}
                 </p>
               )}
@@ -867,7 +871,7 @@ export const SyncView: React.FC<SyncViewProps> = ({
                   <button
                     type="button"
                     onClick={() => navigator.clipboard?.writeText(rtcLocalSignal)}
-                    className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-xs`}
+                    className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-[13px]`}
                   >
                     Copiar código de enlace ({rtcState})
                   </button>
@@ -880,13 +884,13 @@ export const SyncView: React.FC<SyncViewProps> = ({
                   value={rtcRemoteInput}
                   onChange={(e) => setRtcRemoteInput(e.target.value)}
                   placeholder="O pega aquí el código del otro teléfono"
-                  className={`${FARM_UI.input} !min-h-[44px] flex-1 !text-xs`}
+                  className={`${FARM_UI.input} !min-h-[44px] flex-1 !text-[13px]`}
                 />
                 <button
                   type="button"
                   onClick={() => handleRtcIncomingSignal(rtcRemoteInput)}
                   disabled={!rtcRemoteInput.trim()}
-                  className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-xs`}
+                  className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-[13px]`}
                 >
                   Conectar
                 </button>
@@ -897,7 +901,7 @@ export const SyncView: React.FC<SyncViewProps> = ({
           {/* Dispositivos vinculados */}
           <div className={`p-5 ${FARM_UI.card}`}>
             <div className="flex items-center gap-2">
-              <Smartphone className="h-5 w-5 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />
+              <Smartphone className="h-5 w-5 text-[#5E4630] dark:text-[#F2A81D]" strokeWidth={2} />
               <h2 className={`text-base ${FARM_UI.headingText}`}>
                 Teléfonos sincronizados
               </h2>
@@ -907,16 +911,16 @@ export const SyncView: React.FC<SyncViewProps> = ({
                 Aún no has recibido datos de otros teléfonos.
               </p>
             ) : (
-              <div className="mt-3 divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
+              <div className="mt-3 divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                 {linkedDevices.map((d) => (
                   <div key={d.id} className="flex items-center justify-between py-2.5 text-sm">
                     <div>
-                      <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">{d.nombre}</p>
-                      <p className={`text-xs ${FARM_UI.mutedText}`}>
+                      <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">{d.nombre}</p>
+                      <p className={`text-[13px] ${FARM_UI.mutedText}`}>
                         Última vez: {formatDateTimeCO(d.ultimaSincronizacionFecha)}
                       </p>
                     </div>
-                    <span className={`text-xs font-bold tabular-nums-mono ${FARM_UI.mutedText}`}>
+                    <span className={`text-[13px] font-bold tabular-nums ${FARM_UI.mutedText}`}>
                       {d.totalRegistrosRecibidos} reg.
                     </span>
                   </div>
@@ -931,7 +935,7 @@ export const SyncView: React.FC<SyncViewProps> = ({
           {activeConflicts.length === 0 ? (
             <div className={`p-8 text-center ${FARM_UI.card}`}>
               <HenNestIllustration className="mx-auto mb-2 h-28 w-36" />
-              <CheckCircle2 className="mx-auto h-7 w-7 text-[#5B8C3A] dark:text-[#82B95C]" strokeWidth={2.25} />
+              <CheckCircle2 className="mx-auto h-7 w-7 text-[#2E7D32] dark:text-[#7CD481]" strokeWidth={2} />
               <h2 className={`mt-2 text-base ${FARM_UI.headingText}`}>
                 Sin conflictos pendientes
               </h2>
@@ -949,14 +953,14 @@ export const SyncView: React.FC<SyncViewProps> = ({
                 return (
                   <div
                     key={c.id}
-                    className="rounded-[20px] border-2 border-[#C8372D] bg-[#FDECEA] p-5 text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]"
+                    className={`border-2 p-5 ${FARM_UI.alertDanger}`}
                   >
                     <div className="flex items-center gap-2">
-                      <AlertTriangle className="h-5 w-5 shrink-0" strokeWidth={2.25} />
+                      <AlertTriangle className="h-5 w-5 shrink-0" strokeWidth={2} />
                       <h3 className="font-display text-base font-extrabold">{c.etiqueta}</h3>
                     </div>
                     <p className="mt-2 text-sm font-semibold">{detalle}</p>
-                    <p className="mt-1 text-xs opacity-90">
+                    <p className="mt-1 text-[13px] opacity-95">
                       Al sumar las ventas de varios teléfonos, la bodega quedó con saldo negativo. Revisa el conteo físico en Bodega de huevo o corrige las ventas duplicadas.
                     </p>
                     <div className="mt-4 flex flex-wrap gap-2">
@@ -995,19 +999,19 @@ export const SyncView: React.FC<SyncViewProps> = ({
                 return (
                   <div
                     key={c.id}
-                    className="rounded-[20px] border-2 border-[#C8372D] bg-[#FDECEA] p-5 text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]"
+                    className={`border-2 p-5 ${FARM_UI.alertDanger}`}
                   >
                     <div className="flex items-center gap-2">
-                      <AlertTriangle className="h-5 w-5 shrink-0" strokeWidth={2.25} />
+                      <AlertTriangle className="h-5 w-5 shrink-0" strokeWidth={2} />
                       <h3 className="font-display text-base font-extrabold">{c.etiqueta}</h3>
                     </div>
                     <p className="mt-2 text-sm font-semibold">{detalle}</p>
                     {saldoStr && (
-                      <p className="mt-1 text-xs font-bold tabular-nums-mono">
+                      <p className="mt-1 text-[13px] font-bold tabular-nums">
                         Saldo actual calculado: {saldoStr}
                       </p>
                     )}
-                    <p className="mt-1 text-xs opacity-90">
+                    <p className="mt-1 text-[13px] opacity-95">
                       Revisa los consumos diarios, compras faltantes o realiza un ajuste físico de inventario en Bodega de concentrado para corregir el saldo.
                     </p>
                     <div className="mt-4 flex flex-wrap gap-2">
@@ -1046,14 +1050,14 @@ export const SyncView: React.FC<SyncViewProps> = ({
                 return (
                   <div
                     key={c.id}
-                    className="rounded-[20px] border-2 border-[#D99110] bg-[#FEF4DA] p-5 text-[#6B4200] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FCE09A]"
+                    className={`border-2 p-5 ${FARM_UI.alertWarning}`}
                   >
                     <div className="flex items-center gap-2">
-                      <AlertTriangle className="h-5 w-5 shrink-0 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                      <AlertTriangle className="h-5 w-5 shrink-0 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
                       <h3 className="font-display text-base font-extrabold">{c.etiqueta}</h3>
                     </div>
                     <p className="mt-2 text-sm font-semibold">{detalle}</p>
-                    <p className="mt-1 text-xs opacity-90">
+                    <p className="mt-1 text-[13px] opacity-95">
                       Por seguridad contable no se cambió ningún número en silencio. Revisa las facturas o abonos en Dinero para anular o ajustar el que corresponda.
                     </p>
                     <div className="mt-4 flex flex-wrap gap-2">
@@ -1088,29 +1092,29 @@ export const SyncView: React.FC<SyncViewProps> = ({
               return (
                 <div
                   key={c.id}
-                  className="rounded-[20px] border-2 border-[#D99110]/60 bg-[#FFFDF7] p-5 dark:border-[#F2A81D]/50 dark:bg-[#33231A]"
+                  className={`border-2 p-5 ${FARM_UI.card} !border-[#E5B85C] dark:!border-[#F5B536]/60`}
                 >
-                  <div className="flex items-center gap-2 text-[#6B4200] dark:text-[#FCE09A]">
-                    <AlertTriangle className="h-5 w-5" strokeWidth={2.25} />
+                  <div className="flex items-center gap-2 text-[#8A5300] dark:text-[#FFD27D]">
+                    <AlertTriangle className="h-5 w-5" strokeWidth={2} />
                     <h3 className="font-display text-base font-extrabold">{c.etiqueta}</h3>
                   </div>
-                  <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+                  <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
                     Dos teléfonos modificaron este registro. Elige la versión correcta:
                   </p>
 
                   <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className={`p-4 ${FARM_UI.cardSoft}`}>
-                      <p className={`text-xs font-extrabold uppercase ${FARM_UI.mutedText}`}>
+                      <p className={`text-[13px] font-extrabold uppercase ${FARM_UI.mutedText}`}>
                         Versión de este teléfono
                       </p>
-                      <p className={`mt-0.5 text-xs ${FARM_UI.mutedText}`}>
+                      <p className={`mt-0.5 text-[13px] ${FARM_UI.mutedText}`}>
                         Por: {c.localRecord.autor}
                       </p>
-                      <div className="mt-3 space-y-1 text-xs">
+                      <div className="mt-3 space-y-1 text-[13px]">
                         {localFields.map((f) => (
                           <div key={f.label} className="flex justify-between gap-2">
                             <span className={FARM_UI.mutedText}>{f.label}:</span>
-                            <span className="font-semibold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                            <span className="font-semibold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                               {f.value}
                             </span>
                           </div>
@@ -1126,17 +1130,17 @@ export const SyncView: React.FC<SyncViewProps> = ({
                     </div>
 
                     <div className={`p-4 ${FARM_UI.cardSoft}`}>
-                      <p className={`text-xs font-extrabold uppercase ${FARM_UI.mutedText}`}>
+                      <p className={`text-[13px] font-extrabold uppercase ${FARM_UI.mutedText}`}>
                         Versión recibida
                       </p>
-                      <p className={`mt-0.5 text-xs ${FARM_UI.mutedText}`}>
+                      <p className={`mt-0.5 text-[13px] ${FARM_UI.mutedText}`}>
                         Por: {c.remoteRecord.autor}
                       </p>
-                      <div className="mt-3 space-y-1 text-xs">
+                      <div className="mt-3 space-y-1 text-[13px]">
                         {remoteFields.map((f) => (
                           <div key={f.label} className="flex justify-between gap-2">
                             <span className={FARM_UI.mutedText}>{f.label}:</span>
-                            <span className="font-semibold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                            <span className="font-semibold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                               {f.value}
                             </span>
                           </div>

@@ -27,6 +27,7 @@ import { computeConcentradoEstado } from '../../utils/calculations';
 import { formatCOP, formatDateCO, formatNumber } from '../../utils/formatters';
 import { nextHlc } from '../../utils/hlc';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { HorizontalScrollTable } from '../ui/HorizontalScrollTable';
 import { HelpButton } from '../ui/TutorialModal';
 import { ConcentradoModalMode } from './ConcentradoMovModal';
 
@@ -171,12 +172,12 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <Wheat className="h-5 w-5 text-[#D97706] dark:text-[#F7BC46]" strokeWidth={2.25} />
+              <Wheat className="h-5 w-5 text-[#8A5300] dark:text-[#FFD27D]" strokeWidth={2} />
               <h2 className={`text-lg ${FARM_UI.headingText}`}>
                 Bodega única de concentrado
               </h2>
             </div>
-            <p className={`mt-0.5 text-xs ${FARM_UI.mutedText}`}>
+            <p className={`mt-0.5 ${FARM_UI.helperText}`}>
               Inventario único de alimento para toda la granja · Separado de la bodega de huevo
             </p>
           </div>
@@ -189,43 +190,43 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
         {/* KPIs principales */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className={`${FARM_UI.cardSoft} p-3.5`}>
-            <p className={`text-xs font-semibold ${FARM_UI.mutedText}`}>Total en bodega</p>
-            <p className="font-display mt-1 text-2xl font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+            <p className={`text-[13px] font-semibold ${FARM_UI.mutedText}`}>Total en bodega</p>
+            <p className="font-display mt-1 text-2xl font-extrabold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
               {formatNumber(estado.totalSaldoBultos, 1)} bultos
             </p>
-            <p className={`text-xs tabular-nums-mono ${FARM_UI.mutedText}`}>
+            <p className={`text-[13px] tabular-nums ${FARM_UI.mutedText}`}>
               {formatNumber(estado.totalSaldoKg, 0)} kg disponibles
             </p>
           </div>
 
           <div
-            className={`rounded-2xl border p-3.5 ${
+            className={`rounded-[16px] border p-3.5 ${
               estado.alertaFarmPocosDias
-                ? 'border-[#C8372D] bg-[#FDECEA] text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]'
-                : 'border-[#DCC3A1] bg-[#FFF8EC] dark:border-[#5C402D] dark:bg-[#241710]'
+                ? 'border-[#B3261E] bg-[#FDECEB] text-[#8E1C16] dark:border-[#F27C74] dark:bg-[#4A1D19] dark:text-[#FFDAD6]'
+                : 'border-[#E8D9B8] bg-[#FFF8EC] text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#FFF8EC]'
             }`}
           >
-            <p className="text-xs font-semibold opacity-85">Autonomía estimada (últ. 7 d)</p>
-            <p className="font-display mt-1 text-2xl font-extrabold tabular-nums-mono">
+            <p className="text-[13px] font-semibold opacity-90">Autonomía estimada (últ. 7 d)</p>
+            <p className="font-display mt-1 text-2xl font-extrabold tabular-nums">
               {estado.diasAutonomiaFarm !== null
                 ? `${formatNumber(estado.diasAutonomiaFarm, 1)} días`
                 : 'Sin consumo'}
             </p>
-            <p className="text-xs tabular-nums-mono opacity-85">
+            <p className="text-[13px] tabular-nums opacity-90">
               Prom: {formatNumber(estado.consumoDiarioPromedio7dFarmKg, 1)} kg/día (todos los lotes)
             </p>
           </div>
 
           <div className={`${FARM_UI.cardSoft} p-3.5`}>
-            <p className={`text-xs font-semibold ${FARM_UI.mutedText}`}>Estado y alertas</p>
-            <p className="font-display mt-1 text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            <p className={`text-[13px] font-semibold ${FARM_UI.mutedText}`}>Estado y alertas</p>
+            <p className="font-display mt-1 text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
               {estado.alertaPocosDiasCount > 0
                 ? `${estado.alertaPocosDiasCount} prod. < 3 días`
                 : estado.alertaStockMinimoCount > 0
                 ? `${estado.alertaStockMinimoCount} prod. bajo mínimo`
                 : 'Stock saludable'}
             </p>
-            <p className={`text-xs ${FARM_UI.mutedText}`}>
+            <p className={FARM_UI.helperText}>
               {isAdmin && estado.comprasPrecioPendienteTotal > 0
                 ? `${estado.comprasPrecioPendienteTotal} entrada(s) con precio pendiente`
                 : `${estado.productos.length} producto(s) configurado(s)`}
@@ -234,14 +235,14 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
         </div>
 
         {/* Botonera principal */}
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-3">
           <button
             type="button"
             onClick={() => onOpenMovModal('entrada')}
-            className={FARM_UI.btnPrimary}
+            className={FARM_UI.btnGreenOutline}
           >
-            <PackagePlus className="h-4 w-4" strokeWidth={2.25} />
-            Nueva entrada de concentrado
+            <PackagePlus className="h-6 w-6 shrink-0" strokeWidth={2} />
+            <span>Recibir concentrado</span>
           </button>
           {isAdmin && (
             <>
@@ -250,15 +251,15 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                 onClick={() => onOpenMovModal('otra_salida')}
                 className={FARM_UI.btnSecondary}
               >
-                <Truck className="h-4 w-4" strokeWidth={2.25} />
-                Otra salida
+                <Truck className="h-5 w-5" strokeWidth={2} />
+                Salida sin venta
               </button>
               <button
                 type="button"
                 onClick={() => onOpenMovModal('ajuste')}
-                className={FARM_UI.btnYolk}
+                className={FARM_UI.btnSecondary}
               >
-                <Scale className="h-4 w-4" strokeWidth={2.25} />
+                <Scale className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                 Ajuste físico
               </button>
               <button
@@ -266,8 +267,8 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                 onClick={() => openProductEditor()}
                 className={FARM_UI.btnSecondary}
               >
-                <Plus className="h-4 w-4" strokeWidth={2.25} />
-                Nuevo producto
+                <Plus className="h-5 w-5" strokeWidth={2} />
+                Agregar producto
               </button>
             </>
           )}
@@ -282,10 +283,10 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
             .map((p) => (
               <div
                 key={`red-${p.producto.id}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C8372D] bg-[#FDECEA] px-4 py-3 text-xs font-bold text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]"
+                className={`${FARM_UI.alertDanger} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px] font-bold`}
               >
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+                  <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                   <span>
                     Alerta crítica: {p.producto.nombre} alcanza solo para{' '}
                     {formatNumber(p.diasAutonomia ?? 0, 1)} días ({formatNumber(p.saldoBultos, 1)} bultos).
@@ -294,9 +295,9 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenMovModal('entrada', p.producto.id)}
-                  className="underline"
+                  className="min-h-[44px] underline"
                 >
-                  Registrar compra
+                  Recibir concentrado
                 </button>
               </div>
             ))}
@@ -306,10 +307,10 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
             .map((p) => (
               <div
                 key={`yel-${p.producto.id}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs font-bold text-[#6B4200] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FCE09A]"
+                className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px] font-bold`}
               >
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+                  <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                   <span>
                     Stock bajo mínimo: {p.producto.nombre} tiene{' '}
                     {formatNumber(p.saldoBultos, 1)} bultos (mínimo {p.producto.stockMinimoBultos}).
@@ -318,9 +319,9 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenMovModal('entrada', p.producto.id)}
-                  className="underline"
+                  className="min-h-[44px] underline"
                 >
-                  Registrar compra
+                  Recibir concentrado
                 </button>
               </div>
             ))}
@@ -329,11 +330,11 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
 
       {/* Entradas con precio pendiente (solo Admin) */}
       {isAdmin && comprasPendientes.length > 0 && (
-        <div className="rounded-[20px] border-2 border-[#F2A81D] bg-[#FEF4DA] p-4 dark:border-[#F7BC46] dark:bg-[#473317]">
-          <p className="font-display text-sm font-extrabold text-[#6B4200] dark:text-[#FCE09A]">
+        <div className={`${FARM_UI.alertWarning} border-2 p-4`}>
+          <p className="font-display text-sm font-extrabold">
             Entradas con precio pendiente ({comprasPendientes.length})
           </p>
-          <p className="mt-0.5 text-xs text-[#6B4200]/90 dark:text-[#FCE09A]/90">
+          <p className="mt-0.5 text-[13px]">
             Completa el precio por bulto para que el costo promedio del alimento se actualice.
           </p>
           <div className="mt-3 space-y-2">
@@ -342,22 +343,22 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
               return (
                 <div
                   key={m.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] px-3.5 py-2.5 text-xs dark:border-[#5C402D] dark:bg-[#33231A]"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-[#E8D9B8] bg-[#FFFFFF] px-3.5 py-2.5 text-[13px] text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]"
                 >
                   <div>
-                    <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <p className="font-bold">
                       {formatDateCO(m.fecha)} · {prod?.nombre ?? 'Concentrado'} ·{' '}
                       {formatNumber(m.cantidadBultos, 1)} bultos ({formatNumber(m.cantidadKg, 0)} kg)
                     </p>
-                    <p className={FARM_UI.mutedText}>
+                    <p className={FARM_UI.helperText}>
                       {m.proveedor || 'Sin proveedor'} {m.numeroFactura ? `· Doc ${m.numeroFactura}` : ''} ·{' '}
-                      <span className="font-bold text-[#B87B0C] dark:text-[#F7BC46]">Precio pendiente</span>
+                      <span className="font-bold text-[#8A5300] dark:text-[#FFD27D]">Precio pendiente</span>
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => onOpenMovModal('completar_precio', m.productoId, m)}
-                    className={`${FARM_UI.btnYolk} !min-h-[38px] px-3 text-xs`}
+                    className={`${FARM_UI.btnMoney} !min-h-[44px] px-4 text-[14px]`}
                   >
                     Completar precio
                   </button>
@@ -372,26 +373,26 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
       {isAdmin && showProdForm && (
         <form onSubmit={handleSaveProdForm} className={`${FARM_UI.card} space-y-3 p-4`}>
           <h3 className={`text-sm ${FARM_UI.headingText}`}>
-            {editingProduct ? `Editar producto: ${editingProduct.nombre}` : 'Nuevo producto de concentrado'}
+            {editingProduct ? `Editar producto: ${editingProduct.nombre}` : 'Agregar producto de concentrado'}
           </h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>Nombre</label>
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>Nombre</label>
               <input
                 type="text"
                 value={prodNombre}
                 onChange={(e) => setProdNombre(e.target.value)}
                 placeholder="Ej. Solla Ponedora Fase 1"
-                className={`mt-1 ${FARM_UI.input} !text-sm`}
+                className={`mt-1 ${FARM_UI.input}`}
                 required
               />
             </div>
             <div>
-              <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>Fase</label>
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>Fase</label>
               <select
                 value={prodFase}
                 onChange={(e) => setProdFase(e.target.value as FaseConcentrado)}
-                className={`mt-1 ${FARM_UI.input} !text-sm`}
+                className={`mt-1 ${FARM_UI.input}`}
               >
                 {FASES_CONCENTRADO.map((f) => (
                   <option key={f} value={f}>
@@ -401,43 +402,43 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
               </select>
             </div>
             <div>
-              <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>Marca</label>
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>Marca</label>
               <input
                 type="text"
                 value={prodMarca}
                 onChange={(e) => setProdMarca(e.target.value)}
                 placeholder="Ej. Italcol / Solla"
-                className={`mt-1 ${FARM_UI.input} !text-sm`}
+                className={`mt-1 ${FARM_UI.input}`}
               />
             </div>
             <div>
-              <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>Kilos por bulto</label>
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>Kilos por bulto</label>
               <input
                 type="number"
                 min={1}
                 value={prodKg}
                 onChange={(e) => setProdKg(e.target.value)}
-                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono`}
+                className={`mt-1 ${FARM_UI.input} tabular-nums`}
                 required
               />
             </div>
             <div>
-              <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>Stock mínimo (bultos)</label>
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>Stock mínimo (bultos)</label>
               <input
                 type="number"
                 min={0}
                 value={prodMin}
                 onChange={(e) => setProdMin(e.target.value)}
-                className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono`}
+                className={`mt-1 ${FARM_UI.input} tabular-nums`}
               />
             </div>
             <div className="flex items-end">
-              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-bold">
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[13px] font-bold">
                 <input
                   type="checkbox"
                   checked={prodActivo}
                   onChange={(e) => setProdActivo(e.target.checked)}
-                  className="h-4 w-4 accent-[#C8372D]"
+                  className="h-5 w-5 accent-[#1F4A2A]"
                 />
                 Producto activo
               </label>
@@ -463,31 +464,31 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
         {estado.productos.map((st) => {
           const p = st.producto;
           const borderClass = st.alertaPocosDias || st.saldoNegativo
-            ? 'border-2 border-[#C8372D] dark:border-[#E66358]'
+            ? 'border-2 border-[#B3261E] dark:border-[#F27C74]'
             : st.alertaStockMinimo
-            ? 'border-2 border-[#F2A81D] dark:border-[#F7BC46]'
-            : 'border border-[#DCC3A1] dark:border-[#5C402D]';
+            ? 'border-2 border-[#F2A81D] dark:border-[#F5B536]'
+            : 'border border-[#E8D9B8] dark:border-[#4A3625]';
           return (
             <div
               key={p.id}
-              className={`rounded-[20px] bg-[#FFFDF7] p-4 shadow-sm dark:bg-[#33231A] ${borderClass}`}
+              className={`rounded-[16px] bg-[#FFFFFF] p-4 shadow-[0_2px_10px_rgba(43,29,16,0.05)] dark:bg-[#261B12] dark:shadow-none ${borderClass}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-full bg-[#F7EBD5] px-2.5 py-0.5 text-[11px] font-bold text-[#6B4A2E] dark:bg-[#241710] dark:text-[#DFC5A6]">
+                    <span className="rounded-full border border-[#E8D9B8] bg-[#FFFDF7] px-2.5 py-0.5 text-[13px] font-bold text-[#5E4630] dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#DFCEB4]">
                       {FASE_CONCENTRADO_LABELS[p.fase]}
                     </span>
                     {!p.activo && (
-                      <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[10px] font-bold text-neutral-700">
+                      <span className="rounded-full border border-[#E8D9B8] bg-[#FFF1D6] px-2.5 py-0.5 text-[13px] font-bold text-[#8A5300] dark:border-[#4A3625] dark:bg-[#3D290D] dark:text-[#FFD27D]">
                         Inactivo
                       </span>
                     )}
                   </div>
-                  <h3 className="font-display mt-1 truncate text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                  <h3 className="font-display mt-1 truncate text-base font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                     {p.nombre}
                   </h3>
-                  <p className={`text-xs ${FARM_UI.mutedText}`}>
+                  <p className={FARM_UI.helperText}>
                     {p.marca} · {p.kgPorBulto} kg/bulto · Mín: {p.stockMinimoBultos}
                   </p>
                 </div>
@@ -495,29 +496,29 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                   <button
                     type="button"
                     onClick={() => openProductEditor(p)}
-                    className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full border border-[#DCC3A1] text-[#6B4A2E] hover:bg-[#F7EBD5] dark:border-[#5C402D] dark:text-[#DFC5A6]"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#E8D9B8] text-[#5E4630] hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:text-[#DFCEB4]"
                     aria-label={`Editar ${p.nombre}`}
                   >
-                    <Edit3 className="h-4 w-4" strokeWidth={2.25} />
+                    <Edit3 className="h-4 w-4" strokeWidth={2} />
                   </button>
                 )}
               </div>
 
-              <div className="mt-3 flex items-baseline justify-between border-t border-[#E5D1B3] pt-3 dark:border-[#5C402D]">
+              <div className="mt-3 flex items-baseline justify-between border-t border-[#E8D9B8] pt-3 dark:border-[#4A3625]">
                 <div>
-                  <p className="font-display text-2xl font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                  <p className="font-display text-2xl font-extrabold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                     {formatNumber(st.saldoBultos, 1)} bultos
                   </p>
-                  <p className={`text-xs tabular-nums-mono ${FARM_UI.mutedText}`}>
+                  <p className={`${FARM_UI.helperText} tabular-nums`}>
                     {formatNumber(st.saldoKg, 1)} kg
                   </p>
                 </div>
-                <div className="text-right text-xs">
+                <div className="text-right text-[13px]">
                   <p
                     className={`font-bold ${
                       st.alertaPocosDias
-                        ? 'text-[#C8372D] dark:text-[#E66358]'
-                        : 'text-[#3F6B23] dark:text-[#82B95C]'
+                        ? 'text-[#B3261E] dark:text-[#F27C74]'
+                        : 'text-[#2E7D32] dark:text-[#7CD481]'
                     }`}
                   >
                     {st.diasAutonomia !== null
@@ -525,7 +526,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                       : 'Sin consumo rec.'}
                   </p>
                   {isAdmin && st.costoPromedioPonderadoBultoCOP !== null && (
-                    <p className={`${FARM_UI.mutedText} tabular-nums-mono`}>
+                    <p className={`${FARM_UI.helperText} tabular-nums`}>
                       Prom: {formatCOP(st.costoPromedioPonderadoBultoCOP)}/b
                     </p>
                   )}
@@ -538,11 +539,11 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
         {estado.productos.length === 0 && (
           <div className={`${FARM_UI.card} col-span-full p-6 text-center`}>
             <Package className={`mx-auto h-8 w-8 ${FARM_UI.mutedText}`} strokeWidth={2} />
-            <p className="mt-2 text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+            <p className="mt-2 text-sm font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
               Aún no hay productos en la bodega de concentrado
             </p>
-            <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
-              Toca &ldquo;Nueva entrada de concentrado&rdquo; para crear el primer producto y registrar tu compra.
+            <p className={`mt-1 ${FARM_UI.helperText}`}>
+              Toca &ldquo;Recibir concentrado&rdquo; para crear el primer producto y registrar tu compra.
             </p>
           </div>
         )}
@@ -550,7 +551,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
 
       {/* Movimientos y filtros */}
       <div className={FARM_UI.card}>
-        <div className="border-b border-[#DCC3A1] p-4 dark:border-[#5C402D]">
+        <div className="border-b border-[#E8D9B8] p-4 dark:border-[#4A3625]">
           <h3 className={`text-sm ${FARM_UI.headingText}`}>
             Movimientos de concentrado ({ledgerFiltrado.length})
           </h3>
@@ -558,7 +559,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
             <select
               value={filterProductoId}
               onChange={(e) => setFilterProductoId(e.target.value)}
-              className={`${FARM_UI.input} !min-h-[42px] !text-xs`}
+              className={`${FARM_UI.input} !min-h-[44px] !text-[13px]`}
             >
               <option value="TODOS">Todos los productos</option>
               {estado.productos.map((p) => (
@@ -570,7 +571,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
             <select
               value={filterLoteId}
               onChange={(e) => setFilterLoteId(e.target.value)}
-              className={`${FARM_UI.input} !min-h-[42px] !text-xs`}
+              className={`${FARM_UI.input} !min-h-[44px] !text-[13px]`}
             >
               <option value="TODOS">Todos los lotes</option>
               {activeLotes.map((l) => (
@@ -582,12 +583,12 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
             <select
               value={filterTipo}
               onChange={(e) => setFilterTipo(e.target.value)}
-              className={`${FARM_UI.input} !min-h-[42px] !text-xs`}
+              className={`${FARM_UI.input} !min-h-[44px] !text-[13px]`}
             >
               <option value="TODOS">Todos los movimientos</option>
               <option value="entrada">Entradas (compras)</option>
               <option value="consumo">Consumo diario</option>
-              <option value="otra_salida">Otras salidas</option>
+              <option value="otra_salida">Salidas sin venta</option>
               <option value="ajuste">Ajustes físicos</option>
             </select>
             <input
@@ -595,27 +596,27 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
               value={desdeFecha}
               onChange={(e) => setDesdeFecha(e.target.value)}
               aria-label="Desde fecha"
-              className={`${FARM_UI.input} !min-h-[42px] !text-xs`}
+              className={`${FARM_UI.input} !min-h-[44px] !text-[13px]`}
             />
             <input
               type="date"
               value={hastaFecha}
               onChange={(e) => setHastaFecha(e.target.value)}
               aria-label="Hasta fecha"
-              className={`${FARM_UI.input} !min-h-[42px] !text-xs`}
+              className={`${FARM_UI.input} !min-h-[44px] !text-[13px]`}
             />
           </div>
         </div>
 
         {ledgerFiltrado.length === 0 ? (
-          <p className={`p-6 text-center text-xs ${FARM_UI.mutedText}`}>
+          <p className={`p-6 text-center ${FARM_UI.helperText}`}>
             No hay movimientos con los filtros seleccionados.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+          <HorizontalScrollTable className="pt-2">
+            <table className="w-full border-collapse text-left text-[13px]">
               <thead>
-                <tr className="border-b border-[#DCC3A1] bg-[#FFF8EC] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+                <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#DFCEB4]">
                   <th className="px-3 py-2.5 font-semibold">Fecha</th>
                   <th className="px-3 py-2.5 font-semibold">Producto</th>
                   <th className="px-3 py-2.5 font-semibold">Tipo / Detalle</th>
@@ -626,7 +627,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                   {isAdmin && <th className="px-3 py-2.5 text-right font-semibold">Acción</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+              <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                 {ledgerFiltrado.slice(0, 120).map((e) => {
                   const rawMov = e.tipo !== 'consumo' ? movById.get(e.sourceRecordId) : undefined;
                   const tipoLabel =
@@ -635,18 +636,18 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                       : e.tipo === 'consumo'
                       ? `Consumo · ${e.loteNombre ?? ''}`
                       : e.tipo === 'otra_salida'
-                      ? `Otra salida (${e.motivo || 'salida'})`
+                      ? `Salida sin venta (${e.motivo || 'salida'})`
                       : `Ajuste (${e.motivo || 'conteo'})`;
                   return (
                     <tr key={e.id}>
-                      <td className="px-3 py-2 whitespace-nowrap tabular-nums-mono">
+                      <td className="px-3 py-2 whitespace-nowrap tabular-nums">
                         {formatDateCO(e.fecha)}
                       </td>
                       <td className="px-3 py-2 font-semibold">{e.productoNombre}</td>
                       <td className="px-3 py-2">
                         <span className="font-bold">{tipoLabel}</span>
                         {(e.proveedor || e.numeroFactura) && (
-                          <span className={`block text-[11px] ${FARM_UI.mutedText}`}>
+                          <span className={`block ${FARM_UI.helperText}`}>
                             {[e.proveedor, e.numeroFactura ? `Doc ${e.numeroFactura}` : '']
                               .filter(Boolean)
                               .join(' · ')}
@@ -654,28 +655,28 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                         )}
                       </td>
                       <td
-                        className={`px-3 py-2 text-right font-bold tabular-nums-mono ${
+                        className={`px-3 py-2 text-right font-bold tabular-nums ${
                           e.deltaBultos >= 0
-                            ? 'text-[#3F6B23] dark:text-[#82B95C]'
-                            : 'text-[#C8372D] dark:text-[#E66358]'
+                            ? 'text-[#2E7D32] dark:text-[#7CD481]'
+                            : 'text-[#B3261E] dark:text-[#F27C74]'
                         }`}
                       >
                         {e.deltaBultos >= 0 ? '+' : ''}
                         {formatNumber(e.deltaBultos, 2)}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums-mono">
+                      <td className="px-3 py-2 text-right tabular-nums">
                         {e.deltaKg >= 0 ? '+' : ''}
                         {formatNumber(e.deltaKg, 1)}
                       </td>
                       <td
-                        className={`px-3 py-2 text-right font-bold tabular-nums-mono ${
-                          e.saldoDespuesKg < -0.001 ? 'text-[#C8372D] dark:text-[#E66358]' : ''
+                        className={`px-3 py-2 text-right font-bold tabular-nums ${
+                          e.saldoDespuesKg < -0.001 ? 'text-[#B3261E] dark:text-[#F27C74]' : ''
                         }`}
                       >
                         {formatNumber(e.saldoDespuesBultos, 1)} b. ({formatNumber(e.saldoDespuesKg, 0)} kg)
                       </td>
                       {isAdmin && (
-                        <td className="px-3 py-2 text-right tabular-nums-mono">
+                        <td className="px-3 py-2 text-right tabular-nums">
                           {e.tipo === 'entrada' ? (
                             e.precioPendiente ? (
                               <button
@@ -683,7 +684,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                                 onClick={() =>
                                   rawMov && onOpenMovModal('completar_precio', rawMov.productoId, rawMov)
                                 }
-                                className="rounded-full bg-[#FEF4DA] px-2 py-0.5 text-[11px] font-bold text-[#B87B0C] underline dark:bg-[#473317] dark:text-[#F7BC46]"
+                                className="rounded-full bg-[#FFF1D6] px-2.5 py-1 text-[13px] font-bold text-[#8A5300] underline dark:bg-[#3D290D] dark:text-[#FFD27D]"
                               >
                                 Precio pendiente
                               </button>
@@ -701,13 +702,13 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setDeleteMovTarget(rawMov)}
-                              className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FDECEA] dark:text-[#E66358] dark:hover:bg-[#49201C]"
+                              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#B3261E] hover:bg-[#FDECEB] dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
                               aria-label="Eliminar movimiento"
                             >
-                              <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                              <Trash2 className="h-4 w-4" strokeWidth={2} />
                             </button>
                           ) : (
-                            <span className={`text-[10px] ${FARM_UI.mutedText}`}>Registro día</span>
+                            <span className={FARM_UI.helperText}>Registro día</span>
                           )}
                         </td>
                       )}
@@ -716,7 +717,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                 })}
               </tbody>
             </table>
-          </div>
+          </HorizontalScrollTable>
         )}
       </div>
 

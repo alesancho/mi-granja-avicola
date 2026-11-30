@@ -52,6 +52,7 @@ import {
 import { generateUUID, nextHlc } from '../../utils/hlc';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { QualityEggChip } from '../ui/FarmIllustrations';
+import { HorizontalScrollTable } from '../ui/HorizontalScrollTable';
 import { HelpButton } from '../ui/TutorialModal';
 
 interface CierreDiaViewProps {
@@ -327,10 +328,10 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
       {/* Cabecera */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h1 className={`text-xl ${FARM_UI.headingText}`}>
             Cierre del día · Bodega única
           </h1>
-          <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className={FARM_UI.helperText}>
             Saldo inicial + entra hoy − vendido − otras salidas = saldo final que pasa a mañana
           </p>
         </div>
@@ -346,37 +347,37 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
           <button
             type="button"
             onClick={() => setFecha(addDaysISO(fecha, -1))}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#DCC3A1] bg-[#FFF8EC] text-[#3B2314] hover:bg-[#F7EBD5] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#E8D9B8] bg-[#FFF8EC] text-[#2B1D10] hover:bg-[#F5EBD6] dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#FFF8EC]"
             aria-label="Día anterior"
           >
-            <ChevronLeft className="h-5 w-5" strokeWidth={2.25} />
+            <ChevronLeft className="h-5 w-5" strokeWidth={2} />
           </button>
           <input
             type="date"
             max={hoy}
             value={fecha}
             onChange={(e) => e.target.value && setFecha(e.target.value)}
-            className={`${FARM_UI.input} w-auto min-h-[44px] px-3 text-sm font-bold tabular-nums-mono`}
+            className={`${FARM_UI.input} w-auto !min-h-[44px] px-3 text-sm font-bold tabular-nums`}
           />
           <button
             type="button"
             disabled={fecha >= hoy}
             onClick={() => setFecha(addDaysISO(fecha, 1))}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#DCC3A1] bg-[#FFF8EC] text-[#3B2314] hover:bg-[#F7EBD5] disabled:opacity-40 dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#E8D9B8] bg-[#FFF8EC] text-[#2B1D10] hover:bg-[#F5EBD6] disabled:opacity-40 dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#FFF8EC]"
             aria-label="Día siguiente"
           >
-            <ChevronRight className="h-5 w-5" strokeWidth={2.25} />
+            <ChevronRight className="h-5 w-5" strokeWidth={2} />
           </button>
         </div>
 
         <div className="flex items-center gap-2">
           {cierreEstado.cierreGuardado?.confirmado ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EDF5E6] px-3.5 py-1.5 text-xs font-extrabold text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]">
-              <CheckCircle2 className="h-4 w-4" strokeWidth={2.25} />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EAF5EB] px-3.5 py-1.5 text-[13px] font-extrabold text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]">
+              <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
               Cierre confirmado ({cierreEstado.cierreGuardado.confirmadoPor})
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF4DA] px-3.5 py-1.5 text-xs font-extrabold text-[#6B4200] dark:bg-[#473317] dark:text-[#FCE09A]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF1D6] px-3.5 py-1.5 text-[13px] font-extrabold text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
               Pendiente de confirmar
             </span>
           )}
@@ -385,27 +386,27 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
 
       {/* Días anteriores sin cierre confirmado (Auto-cierre) */}
       {cierreEstado.diasSinCierreConfirmado.length > 0 && (
-        <div className="rounded-[20px] border border-[#F2A81D] bg-[#FEF4DA] p-4 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
+        <div className={`${FARM_UI.alertWarning} p-4 text-[13px]`}>
           <p className="flex items-center gap-2 font-extrabold">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
             Día(s) sin cierre confirmado (el saldo ya pasó automáticamente)
           </p>
           <div className="mt-2 space-y-2">
             {cierreEstado.diasSinCierreConfirmado.slice(0, 5).map((d) => (
               <div
                 key={d.fecha}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCC3A1] bg-[#FFFDF7] px-3 py-2 dark:border-[#5C402D] dark:bg-[#33231A]"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#E8D9B8] bg-[#FFFFFF] px-3 py-2 text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]"
               >
                 <div>
-                  <strong className="tabular-nums-mono">{formatDateCO(d.fecha)}</strong> · Entra:{' '}
-                  {formatInteger(d.entraHuevos)} h. · Vendido: {formatInteger(d.vendidoHuevos)} h. ·
+                  <strong className="tabular-nums">{formatDateCO(d.fecha)}</strong> · Entra:{' '}
+                  {formatInteger(d.entraHuevos)} huevos · Vendido: {formatInteger(d.vendidoHuevos)} huevos ·
                   Queda: {formatPanalesYHuevos(d.saldoFinalHuevos, huevosPorPanal)}
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setFecha(d.fecha)}
-                    className="font-bold text-[#6B4A2E] underline dark:text-[#DFC5A6]"
+                    className="min-h-[44px] px-2 font-bold text-[#1F4A2A] underline dark:text-[#7CD481]"
                   >
                     Ver
                   </button>
@@ -413,7 +414,7 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleConfirmarCierre(d.fecha)}
-                      className={`${FARM_UI.btnSuccess} min-h-[36px] px-3 text-xs`}
+                      className={`${FARM_UI.btnSuccess} !min-h-[44px] px-3.5 text-[13px]`}
                     >
                       Confirmar
                     </button>
@@ -427,11 +428,11 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
 
       {/* Aviso si algún lote tiene huevos producidos sin clasificar ese día */}
       {cierreEstado.lotesSinClasificar.length > 0 && (
-        <div className="rounded-[20px] border-2 border-[#C8372D] bg-[#FDECEA] p-4 text-xs text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+        <div className={`${FARM_UI.alertWarning} border-2 p-4 text-[13px]`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="flex items-center gap-2 font-extrabold">
-                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 Hay huevo recogido sin clasificar en {formatDateCO(fecha)}
               </p>
               <ul className="mt-1 list-disc pl-5">
@@ -447,7 +448,7 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
             <button
               type="button"
               onClick={onGoToRegister}
-              className="rounded-full bg-[#C8372D] px-4 py-2 text-xs font-extrabold text-white"
+              className={`${FARM_UI.btnPrimary} !min-h-[44px] px-4 text-[14px]`}
             >
               Ir a clasificar
             </button>
@@ -458,47 +459,47 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
       {/* Resumen de fórmula del día */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <div className={`${FARM_UI.card} p-3.5`}>
-          <p className="text-[11px] font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">Saldo inicial</p>
-          <p className="font-display mt-1 text-base font-extrabold tabular-nums-mono">
+          <p className={FARM_UI.helperText}>Saldo inicial</p>
+          <p className="font-display mt-1 text-base font-extrabold tabular-nums">
             {formatPanalesYHuevos(r.totalSaldoInicial, huevosPorPanal, 'panales', false)}
           </p>
-          <p className="text-[11px] text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
-            {formatInteger(r.totalSaldoInicial)} h.
+          <p className={`${FARM_UI.helperText} tabular-nums`}>
+            {formatInteger(r.totalSaldoInicial)} huevos
           </p>
         </div>
         <div className={`${FARM_UI.card} p-3.5`}>
-          <p className="text-[11px] font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">(+) Entra hoy</p>
-          <p className="font-display mt-1 text-base font-extrabold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+          <p className={FARM_UI.helperText}>(+) Entra hoy</p>
+          <p className="font-display mt-1 text-base font-extrabold text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
             +{formatPanalesYHuevos(r.totalEntra, huevosPorPanal, 'panales', false)}
           </p>
-          <p className="text-[11px] text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
-            {formatInteger(r.totalEntra)} h.
+          <p className={`${FARM_UI.helperText} tabular-nums`}>
+            {formatInteger(r.totalEntra)} huevos
           </p>
         </div>
         <div className={`${FARM_UI.card} p-3.5`}>
-          <p className="text-[11px] font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">(−) Vendido hoy</p>
-          <p className="font-display mt-1 text-base font-extrabold text-[#C8372D] tabular-nums-mono dark:text-[#E66358]">
+          <p className={FARM_UI.helperText}>(−) Vendido hoy</p>
+          <p className="font-display mt-1 text-base font-extrabold text-[#B3261E] tabular-nums dark:text-[#F27C74]">
             −{formatPanalesYHuevos(r.totalVendido, huevosPorPanal, 'panales', false)}
           </p>
-          <p className="text-[11px] text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
-            {formatInteger(r.totalVendido)} h.
+          <p className={`${FARM_UI.helperText} tabular-nums`}>
+            {formatInteger(r.totalVendido)} huevos
           </p>
         </div>
         <div className={`${FARM_UI.card} p-3.5`}>
-          <p className="text-[11px] font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">(−) Otras / Ajustes</p>
-          <p className="font-display mt-1 text-base font-extrabold tabular-nums-mono">
-            {formatInteger(r.totalOtrasSalidas)} h. / {r.totalAjustes >= 0 ? '+' : ''}
-            {formatInteger(r.totalAjustes)} h.
+          <p className={FARM_UI.helperText}>(−) Otras / Ajustes</p>
+          <p className="font-display mt-1 text-base font-extrabold tabular-nums">
+            {formatInteger(r.totalOtrasSalidas)} huevos / {r.totalAjustes >= 0 ? '+' : ''}
+            {formatInteger(r.totalAjustes)} huevos
           </p>
         </div>
-        <div className="col-span-2 rounded-[20px] border-2 border-[#3F6B23] bg-[#EDF5E6] p-3.5 sm:col-span-1 dark:border-[#82B95C] dark:bg-[#233818]">
-          <p className="text-[11px] font-bold text-[#3F6B23] dark:text-[#B9E29A]">
+        <div className="col-span-2 rounded-[16px] border-2 border-[#1F4A2A] bg-[#EAF5EB] p-3.5 sm:col-span-1 dark:border-[#7CD481] dark:bg-[#1B341E]">
+          <p className="text-[13px] font-bold text-[#1F4A2A] dark:text-[#A8E6AC]">
             (=) Saldo final para mañana
           </p>
-          <p className="font-display mt-1 text-lg font-extrabold text-[#2A4B16] tabular-nums-mono dark:text-[#FFF4E2]">
+          <p className="font-display mt-1 text-lg font-extrabold text-[#1F4A2A] tabular-nums dark:text-[#FFF8EC]">
             {formatPanalesYHuevos(r.totalSaldoFinal, huevosPorPanal, 'panales', false)}
           </p>
-          <p className="text-[11px] font-bold text-[#3F6B23] tabular-nums-mono dark:text-[#B9E29A]">
+          <p className="text-[13px] font-bold text-[#1F4A2A] tabular-nums dark:text-[#A8E6AC]">
             {formatInteger(r.totalSaldoFinal)} huevos totales
           </p>
         </div>
@@ -506,34 +507,34 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
 
       {/* Mensaje cuando no hubo ventas */}
       {r.sinVentas && (
-        <div className={`${FARM_UI.cardSoft} px-4 py-3 text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]`}>
+        <div className={`${FARM_UI.cardSoft} px-4 py-3 text-[13px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]`}>
           Hoy no hubo ventas; todo el saldo final queda en bodega para el día siguiente.
         </div>
       )}
 
       {/* Tabla por calidad del cierre */}
       <div className={FARM_UI.card}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
-          <h2 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+          <h2 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Movimiento por calidad · {formatDateCO(fecha)}
           </h2>
           <button
             type="button"
             onClick={onGoToBodega}
-            className="text-xs font-extrabold text-[#C8372D] hover:underline dark:text-[#F7BC46]"
+            className="min-h-[44px] px-2 text-[13px] font-extrabold text-[#1F4A2A] hover:underline dark:text-[#7CD481]"
           >
             Ver detalle en Bodega
           </button>
         </div>
         {rowsCalidad.length === 0 ? (
-          <p className="p-6 text-center text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className={`p-6 text-center ${FARM_UI.helperText}`}>
             Sin movimientos de huevo registrados en esta fecha.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+          <HorizontalScrollTable className="pt-2">
+            <table className="w-full border-collapse text-left text-[13px]">
               <thead>
-                <tr className="border-b border-[#DCC3A1] bg-[#FFF8EC] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+                <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#DFCEB4]">
                   <th className="px-3 py-2.5 font-semibold">Calidad</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Inicial</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Entra</th>
@@ -543,41 +544,41 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
                   <th className="px-3 py-2.5 text-right font-semibold">Saldo final</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+              <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                 {rowsCalidad.map((c) => (
                   <tr key={c.calidad}>
                     <td className="px-3 py-2.5 font-semibold">
                       <QualityEggChip calidad={c.calidad} compact />
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {formatPanalesYHuevos(c.saldoInicial, huevosPorPanal, 'panales', false)}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-bold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+                    <td className="px-3 py-2.5 text-right font-bold text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
                       {c.entraHoy > 0
                         ? `+${formatPanalesYHuevos(c.entraHoy, huevosPorPanal, 'panales', false)}`
                         : '0'}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {c.vendidoHoy > 0
                         ? formatPanalesYHuevos(c.vendidoHoy, huevosPorPanal, 'panales', false)
                         : '0'}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {c.otrasSalidasHoy > 0
                         ? formatPanalesYHuevos(c.otrasSalidasHoy, huevosPorPanal, 'panales', false)
                         : '0'}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right tabular-nums">
                       {c.ajustesHoy !== 0 ? formatInteger(c.ajustesHoy) : '0'}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-extrabold tabular-nums-mono">
+                    <td className="px-3 py-2.5 text-right font-extrabold tabular-nums">
                       {formatPanalesYHuevos(c.saldoFinal, huevosPorPanal)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </HorizontalScrollTable>
         )}
       </div>
 
@@ -586,27 +587,27 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
         <div className={`${FARM_UI.card} space-y-4 p-4 sm:p-5`}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className={`${FARM_UI.cardSoft} p-3.5`}>
-              <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">Vendido hoy</p>
-              <p className="font-display mt-1 text-xl font-extrabold tabular-nums-mono">
+              <p className={FARM_UI.helperText}>Vendido hoy</p>
+              <p className="font-display mt-1 text-xl font-extrabold tabular-nums">
                 {formatCOP(r.vendidoCOP)}
               </p>
             </div>
             <div className={`${FARM_UI.cardSoft} p-3.5`}>
-              <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">Ingresado hoy (contado + abonos)</p>
-              <p className="font-display mt-1 text-xl font-extrabold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+              <p className={FARM_UI.helperText}>Ingresado hoy (contado + abonos)</p>
+              <p className="font-display mt-1 text-xl font-extrabold text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
                 {formatCOP(r.ingresadoCOP)}
               </p>
             </div>
             <div className={`${FARM_UI.cardSoft} p-3.5`}>
-              <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">Por cobrar de hoy</p>
-              <p className="font-display mt-1 text-xl font-extrabold text-[#B87B0C] tabular-nums-mono dark:text-[#F7BC46]">
+              <p className={FARM_UI.helperText}>Por cobrar de hoy</p>
+              <p className="font-display mt-1 text-xl font-extrabold text-[#8A5300] tabular-nums dark:text-[#FFD27D]">
                 {formatCOP(cierreEstado.porCobrarHoyCOP)}
               </p>
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+            <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
               Notas del cierre (opcional)
             </label>
             <input
@@ -624,7 +625,7 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
               onClick={() => handleConfirmarCierre(fecha)}
               className={`${FARM_UI.btnPrimary} min-h-[50px] px-6`}
             >
-              <CalendarCheck className="h-5 w-5" strokeWidth={2.25} />
+              <CalendarCheck className="h-5 w-5" strokeWidth={2} />
               {cierreEstado.cierreGuardado?.confirmado
                 ? 'Actualizar cierre confirmado'
                 : 'Confirmar cierre del día'}
@@ -633,9 +634,9 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteCierre(true)}
-                className="inline-flex min-h-[46px] items-center gap-1.5 rounded-full border border-[#C8372D]/50 px-4 text-xs font-bold text-[#C8372D] hover:bg-[#FCE8E6] dark:border-[#E66358]/50 dark:text-[#FF8A80] dark:hover:bg-[#4A221F]"
+                className="inline-flex min-h-[46px] items-center gap-1.5 rounded-[16px] border border-[#B3261E]/50 px-4 text-[13px] font-bold text-[#B3261E] hover:bg-[#FDECEB] dark:border-[#F27C74]/50 dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
               >
-                <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                <Trash2 className="h-4 w-4" strokeWidth={2} />
                 Eliminar cierre
               </button>
             )}
@@ -643,8 +644,8 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
         </div>
       ) : (
         <div className={`${FARM_UI.card} flex flex-wrap items-center justify-between gap-3 p-4`}>
-          <div className="flex items-center gap-2.5 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-            <Lock className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+          <div className={`flex items-center gap-2.5 ${FARM_UI.helperText}`}>
+            <Lock className="h-4 w-4 shrink-0" strokeWidth={2} />
             <span>
               Solo el Administrador confirma el cierre diario y visualiza los montos en dinero (rol asignado por cuenta de Google en Más → Personas).
             </span>
@@ -656,25 +657,25 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
       {isAdmin && (
         <div className={`${FARM_UI.card} space-y-3 p-4 sm:p-5`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            <h2 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
               Resumen para compartir por WhatsApp
             </h2>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={handleCopyText}
-                className={`${FARM_UI.btnSecondary} min-h-[42px] px-3.5 text-xs`}
+                className={`${FARM_UI.btnSecondary} !min-h-[44px] px-3.5 text-[13px]`}
               >
-                <Copy className="h-4 w-4" strokeWidth={2.25} />
+                <Copy className="h-4 w-4" strokeWidth={2} />
                 {copiedMsg ? '¡Texto copiado!' : 'Copiar texto'}
               </button>
               {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
                 <button
                   type="button"
                   onClick={handleNativeShare}
-                  className={`${FARM_UI.btnSecondary} min-h-[42px] px-3.5 text-xs`}
+                  className={`${FARM_UI.btnSecondary} !min-h-[44px] px-3.5 text-[13px]`}
                 >
-                  <Share2 className="h-4 w-4" strokeWidth={2.25} />
+                  <Share2 className="h-4 w-4" strokeWidth={2} />
                   Compartir
                 </button>
               )}
@@ -682,15 +683,15 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
                 href={whatsAppHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`${FARM_UI.btnSuccess} min-h-[42px] px-4 text-xs`}
+                className={`${FARM_UI.btnSuccess} !min-h-[44px] px-4 text-[13px]`}
               >
-                <MessageCircle className="h-4 w-4" strokeWidth={2.25} />
+                <MessageCircle className="h-4 w-4" strokeWidth={2} />
                 Abrir WhatsApp
               </a>
             </div>
           </div>
 
-          <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3.5 font-sans text-xs leading-relaxed text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]">
+          <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded-[16px] border border-[#E8D9B8] bg-[#FFF8EC] p-3.5 font-sans text-[13px] leading-relaxed text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#FFF8EC]">
             {whatsAppText}
           </pre>
         </div>

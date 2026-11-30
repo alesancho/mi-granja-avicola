@@ -1,6 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
+  Banknote,
+  Calendar,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -9,13 +13,12 @@ import {
   Clock,
   Edit3,
   Egg,
+  HelpCircle,
+  Loader2,
   Lock,
+  Package,
   PackagePlus,
-  Plus,
-  Save,
-  ShoppingBag,
   Trash2,
-  Wheat,
   X,
 } from 'lucide-react';
 import { getGuiaLevanteForWeek, getGuiaProduccionForWeek } from '../../data/isaBrownGuide';
@@ -73,9 +76,53 @@ import {
 import { generateUUID, nextHlc } from '../../utils/hlc';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { QualityEggChip } from '../ui/FarmIllustrations';
+import { MetricCard } from '../ui/MetricCard';
 import { StepperNumberInput } from '../ui/StepperNumberInput';
-import { TrafficBadge } from '../ui/TrafficBadge';
-import { HelpButton } from '../ui/TutorialModal';
+
+type RegistrarSubTab = 'huevos' | 'alimento' | 'aves' | 'resumen';
+const REGISTRAR_TAB_STORAGE_KEY = 'ecohuevos_registrar_tab';
+const sessionDismissedAlimBanners = new Set<string>();
+
+const DIAS_SEMANA_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'] as const;
+const MESES_CORTOS = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+] as const;
+
+function formatFechaAmigable(isoDate: string, hoy: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dt = new Date(y, m - 1, d);
+  const diaCorto = DIAS_SEMANA_CORTOS[dt.getDay()] ?? '';
+  const mesCorto = MESES_CORTOS[dt.getMonth()] ?? '';
+  if (isoDate === hoy) {
+    return `Hoy, ${diaCorto} ${d} ${mesCorto}`;
+  }
+  const capDia = diaCorto.charAt(0).toUpperCase() + diaCorto.slice(1);
+  return `${capDia}, ${d} ${mesCorto}`;
+}
+
+function loadSavedSubTab(): RegistrarSubTab {
+  try {
+    const raw = localStorage.getItem(REGISTRAR_TAB_STORAGE_KEY);
+    if (raw === 'huevos' || raw === 'alimento' || raw === 'aves' || raw === 'resumen') {
+      return raw;
+    }
+  } catch {
+    // Ignorar errores de almacenamiento privado
+  }
+  return 'huevos';
+}
 
 interface RegisterTodayViewProps {
   lote: Lote;
@@ -99,6 +146,10 @@ interface RegisterTodayViewProps {
   movimientosConcentrado: MovimientoConcentrado[];
   alertasConfig: AlertasConfig;
   huevosPorPanal?: number;
+  huevosEnBodegaTotalHuevos?: number;
+  onOpenBodegaHuevo?: () => void;
+  onOpenBodegaConcentrado?: () => void;
+  offlineBanner?: React.ReactNode;
   onSelectLote: (loteId: string) => Promise<void>;
   onSaveRecogida: (
     rec: RecogidaHuevo
@@ -162,6 +213,10 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   movimientosConcentrado,
   alertasConfig,
   huevosPorPanal = 30,
+  huevosEnBodegaTotalHuevos = 0,
+  onOpenBodegaHuevo,
+  onOpenBodegaConcentrado,
+  offlineBanner,
   onSelectLote,
   onSaveRecogida,
   onDeleteRecogida,
@@ -183,11 +238,27 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   const baseKgPorBulto = getKgPorBulto(lote.presentacionAlimento);
 
   const [fecha, setFecha] = useState<string>(hoy >= lote.fechaNacimiento ? hoy : lote.fechaNacimiento);
+  const [activeSubTab, setActiveSubTab] = useState<RegistrarSubTab>(loadSavedSubTab);
+  const [, setDismissRevision] = useState(0);
+  const [showVentasDiaModal, setShowVentasDiaModal] = useState(false);
+  const [showProductoPicker, setShowProductoPicker] = useState(false);
+
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
+
   const diaVida = getDiaVida(lote.fechaNacimiento, fecha);
   const semana = getSemanaVida(diaVida);
   const esProduccion = diaVida >= 127;
 
-  // Estado Parte A: Recogidas de huevo
+  const selectSubTab = (tab: RegistrarSubTab) => {
+    setActiveSubTab(tab);
+    try {
+      localStorage.setItem(REGISTRAR_TAB_STORAGE_KEY, tab);
+    } catch {
+      // Ignorar errores de almacenamiento
+    }
+  };
+
+  // Estado Recogidas de huevo
   const [showRecogidaModal, setShowRecogidaModal] = useState(false);
   const [editingRecogida, setEditingRecogida] = useState<RecogidaHuevo | null>(null);
   const [recLoteId, setRecLoteId] = useState(lote.id);
@@ -196,6 +267,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   const [recShowClasif, setRecShowClasif] = useState(false);
   const [recClasif, setRecClasif] = useState<Record<keyof EggWeightConfig, string>>(emptyClasif);
   const [recError, setRecError] = useState<string | null>(null);
+  const [savingRecogida, setSavingRecogida] = useState(false);
   const [recAlertBanner, setRecAlertBanner] = useState<{
     red?: string | null;
     yellow?: string | null;
@@ -206,13 +278,13 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   const [showVerificarForm, setShowVerificarForm] = useState(false);
   const [verificarNota, setVerificarNota] = useState('');
 
-  // Clasificación adicional del día (para huevos sin clasificar)
+  // Clasificación adicional del día
   const [showClasificacion, setShowClasificacion] = useState(false);
   const [clasifDraft, setClasifDraft] = useState<Record<keyof EggWeightConfig, string>>(emptyClasif);
-  const [clasifSavedMsg, setClasifSavedMsg] = useState<string | null>(null);
+  const [savingClasif, setSavingClasif] = useState(false);
+  const [clasifSavedAt, setClasifSavedAt] = useState<string | null>(null);
 
-  // Estado Parte B: Alimento y agua del día
-  const [editingAlimento, setEditingAlimento] = useState(false);
+  // Estado Alimento y agua del día
   const [alimProdId, setAlimProdId] = useState('');
   const [alimModo, setAlimModo] = useState<ConsumoModo>(
     lote.presentacionAlimento === 'kilos' ? 'kg' : 'bultos'
@@ -222,23 +294,44 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   const [alimObs, setAlimObs] = useState('');
   const [alimError, setAlimError] = useState<string | null>(null);
   const [blockedConcentradoProdId, setBlockedConcentradoProdId] = useState<string | null>(null);
-  const [alimSavedMsg, setAlimSavedMsg] = useState<string | null>(null);
+  const [savingAlim, setSavingAlim] = useState(false);
+  const [alimSavedAt, setAlimSavedAt] = useState<string | null>(null);
   const [deleteAlimConfirm, setDeleteAlimConfirm] = useState(false);
   const [deleteAvesConfirm, setDeleteAvesConfirm] = useState(false);
   const [deleteOtraSalidaTarget, setDeleteOtraSalidaTarget] = useState<OtraSalidaHuevo | null>(null);
 
-  // Estado Parte C: Aves (mortalidad, selección, descarte, pesaje)
-  const [avesMort, setAvesMort] = useState('0');
-  const [avesSel, setAvesSel] = useState('0');
-  const [avesDescarteCant, setAvesDescarteCant] = useState('0');
-  const [avesDescartePrecio, setAvesDescartePrecio] = useState('0');
+  // Estado Aves (mortalidad, selección, descarte, pesaje)
+  const [avesMort, setAvesMort] = useState('');
+  const [avesSel, setAvesSel] = useState('');
+  const [avesDescarteCant, setAvesDescarteCant] = useState('');
+  const [avesDescartePrecio, setAvesDescartePrecio] = useState('');
   const [avesDescarteComprador, setAvesDescarteComprador] = useState('');
   const [avesPeso, setAvesPeso] = useState('');
   const [avesUnif, setAvesUnif] = useState('');
   const [avesObs, setAvesObs] = useState('');
-  const [showExtrasAves, setShowExtrasAves] = useState(false);
+  const [showPesajeAccordion, setShowPesajeAccordion] = useState(false);
+  const [showDescarteAccordion, setShowDescarteAccordion] = useState(false);
   const [avesError, setAvesError] = useState<string | null>(null);
-  const [avesSavedMsg, setAvesSavedMsg] = useState<string | null>(null);
+  const [savingAves, setSavingAves] = useState(false);
+  const [avesSavedAt, setAvesSavedAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!alimSavedAt) return;
+    const t = window.setTimeout(() => setAlimSavedAt(null), 2000);
+    return () => window.clearTimeout(t);
+  }, [alimSavedAt]);
+
+  useEffect(() => {
+    if (!avesSavedAt) return;
+    const t = window.setTimeout(() => setAvesSavedAt(null), 2000);
+    return () => window.clearTimeout(t);
+  }, [avesSavedAt]);
+
+  useEffect(() => {
+    if (!clasifSavedAt) return;
+    const t = window.setTimeout(() => setClasifSavedAt(null), 2000);
+    return () => window.clearTimeout(t);
+  }, [clasifSavedAt]);
 
   const activeConcentradoProducts = useMemo(
     () => productosConcentrado.filter((p) => !p.eliminadoEn && p.activo),
@@ -353,17 +446,35 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     [esProduccion, avesVivasDia, totalHuevosDia]
   );
 
-  // Sincronizar formularios B y C y clasificación al cambiar lote o fecha
+  const ventasDelDia = useMemo(
+    () =>
+      ventasHuevo.filter(
+        (v) => !v.eliminadoEn && v.estado !== 'anulada' && v.fecha === fecha
+      ),
+    [ventasHuevo, fecha]
+  );
+
+  const otrasDelDia = useMemo(
+    () => otrasSalidasHuevo.filter((o) => !o.eliminadoEn && o.fecha === fecha),
+    [otrasSalidasHuevo, fecha]
+  );
+
+  const totalHuevosVendidosDia = useMemo(
+    () => ventasDelDia.reduce((sum, v) => sum + Math.max(0, v.totalHuevos || 0), 0),
+    [ventasDelDia]
+  );
+
+  // Sincronizar formularios al cambiar lote o fecha
   useEffect(() => {
     setRecAlertBanner(null);
     setShowVerificarForm(false);
     setVerificarNota('');
     setAlimError(null);
     setBlockedConcentradoProdId(null);
-    setAlimSavedMsg(null);
+    setAlimSavedAt(null);
     setAvesError(null);
-    setAvesSavedMsg(null);
-    setClasifSavedMsg(null);
+    setAvesSavedAt(null);
+    setClasifSavedAt(null);
 
     const existingProd = allProduccionRaw.find(
       (p) => !p.eliminadoEn && p.loteId === lote.id && p.fecha === fecha
@@ -375,16 +486,18 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       (c) => !c.eliminadoEn && c.loteId === lote.id && c.fecha === fecha
     );
 
-    // Parte B (Alimento y agua)
+    // Alimento y agua
     if (existingAlimentoDia) {
-      setEditingAlimento(false);
       setAlimProdId(existingAlimentoDia.productoConcentradoId || defaultProdForDay?.id || '');
       setAlimModo(existingAlimentoDia.consumoModo);
-      setAlimCantidad(String(existingAlimentoDia.consumoCantidad));
-      setAlimAgua(String(existingAlimentoDia.litrosAgua));
+      setAlimCantidad(
+        existingAlimentoDia.consumoCantidad > 0 ? String(existingAlimentoDia.consumoCantidad) : ''
+      );
+      setAlimAgua(
+        existingAlimentoDia.litrosAgua > 0 ? String(existingAlimentoDia.litrosAgua) : ''
+      );
       setAlimObs(existingAlimentoDia.observaciones || '');
     } else {
-      setEditingAlimento(false);
       setAlimProdId(defaultProdForDay?.id || activeConcentradoProducts[0]?.id || '');
       setAlimModo(lote.presentacionAlimento === 'kilos' ? 'kg' : 'bultos');
       setAlimCantidad('');
@@ -392,12 +505,18 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       setAlimObs('');
     }
 
-    // Parte C (Aves)
+    // Aves
     const avesSrc = esProduccion ? existingProd : existingLev;
-    setAvesMort(avesSrc ? String(avesSrc.mortalidad) : '0');
-    setAvesSel(avesSrc ? String(avesSrc.seleccion) : '0');
-    setAvesDescarteCant(existingProd ? String(existingProd.descarteCantidad) : '0');
-    setAvesDescartePrecio(existingProd ? String(existingProd.descartePrecioPromedio) : '0');
+    setAvesMort(avesSrc && avesSrc.mortalidad > 0 ? String(avesSrc.mortalidad) : '');
+    setAvesSel(avesSrc && avesSrc.seleccion > 0 ? String(avesSrc.seleccion) : '');
+    setAvesDescarteCant(
+      existingProd && existingProd.descarteCantidad > 0 ? String(existingProd.descarteCantidad) : ''
+    );
+    setAvesDescartePrecio(
+      existingProd && existingProd.descartePrecioPromedio > 0
+        ? String(existingProd.descartePrecioPromedio)
+        : ''
+    );
     setAvesDescarteComprador(existingProd ? existingProd.descarteComprador : '');
     setAvesPeso(
       avesSrc && avesSrc.pesoPromedioG !== null && avesSrc.pesoPromedioG !== undefined
@@ -498,33 +617,47 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       autor: '',
       loteId: lote.id,
       fecha,
-      AAAA: Math.round(Number(clasifDraft.AAAA || 0)) +
+      AAAA:
+        Math.round(Number(clasifDraft.AAAA || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.AAAA || 0), 0),
-      AAA: Math.round(Number(clasifDraft.AAA || 0)) +
+      AAA:
+        Math.round(Number(clasifDraft.AAA || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.AAA || 0), 0),
-      AA: Math.round(Number(clasifDraft.AA || 0)) +
+      AA:
+        Math.round(Number(clasifDraft.AA || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.AA || 0), 0),
-      A: Math.round(Number(clasifDraft.A || 0)) +
+      A:
+        Math.round(Number(clasifDraft.A || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.A || 0), 0),
-      B: Math.round(Number(clasifDraft.B || 0)) +
+      B:
+        Math.round(Number(clasifDraft.B || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.B || 0), 0),
-      C: Math.round(Number(clasifDraft.C || 0)) +
+      C:
+        Math.round(Number(clasifDraft.C || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.C || 0), 0),
-      Congolo: Math.round(Number(clasifDraft.Congolo || 0)) +
+      Congolo:
+        Math.round(Number(clasifDraft.Congolo || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.Congolo || 0), 0),
-      revolturaGrande: Math.round(Number(clasifDraft.revolturaGrande || 0)) +
+      revolturaGrande:
+        Math.round(Number(clasifDraft.revolturaGrande || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.revolturaGrande || 0), 0),
-      revolturaMediana: Math.round(Number(clasifDraft.revolturaMediana || 0)) +
+      revolturaMediana:
+        Math.round(Number(clasifDraft.revolturaMediana || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.revolturaMediana || 0), 0),
-      revolturaPequena: Math.round(Number(clasifDraft.revolturaPequena || 0)) +
+      revolturaPequena:
+        Math.round(Number(clasifDraft.revolturaPequena || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.revolturaPequena || 0), 0),
-      problemaColor: Math.round(Number(clasifDraft.problemaColor || 0)) +
+      problemaColor:
+        Math.round(Number(clasifDraft.problemaColor || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.problemaColor || 0), 0),
-      problemaCascara: Math.round(Number(clasifDraft.problemaCascara || 0)) +
+      problemaCascara:
+        Math.round(Number(clasifDraft.problemaCascara || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.problemaCascara || 0), 0),
-      vencido: Math.round(Number(clasifDraft.vencido || 0)) +
+      vencido:
+        Math.round(Number(clasifDraft.vencido || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.vencido || 0), 0),
-      roto: Math.round(Number(clasifDraft.roto || 0)) +
+      roto:
+        Math.round(Number(clasifDraft.roto || 0)) +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.roto || 0), 0),
       observaciones: '',
     };
@@ -589,8 +722,12 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
 
   const recModalAvesVivas = useMemo(() => {
     if (recLoteId === lote.id) return avesVivasDia;
-    const pDays = allProduccionRaw.filter((p) => !p.eliminadoEn && p.loteId === recLoteId && p.fecha <= fecha);
-    const lDays = allLevanteRaw.filter((l) => !l.eliminadoEn && l.loteId === recLoteId && l.fecha <= fecha);
+    const pDays = allProduccionRaw.filter(
+      (p) => !p.eliminadoEn && p.loteId === recLoteId && p.fecha <= fecha
+    );
+    const lDays = allLevanteRaw.filter(
+      (l) => !l.eliminadoEn && l.loteId === recLoteId && l.fecha <= fecha
+    );
     let aves =
       recModalTargetLote.avesEncasetadasManual && recModalTargetLote.avesEncasetadasManual > 0
         ? recModalTargetLote.avesEncasetadasManual
@@ -687,60 +824,70 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       esMigrada: editingRecogida?.esMigrada,
     };
 
-    const res = await onSaveRecogida(rec);
-    if (recLoteId !== lote.id) {
-      await onSelectLote(recLoteId);
+    setSavingRecogida(true);
+    try {
+      const res = await onSaveRecogida(rec);
+      if (recLoteId !== lote.id) {
+        await onSelectLote(recLoteId);
+      }
+      setShowRecogidaModal(false);
+      setRecAlertBanner({
+        red: res.alertaRojaMsg,
+        yellow: res.alertaAmarillaMsg,
+      });
+    } finally {
+      setSavingRecogida(false);
     }
-    setShowRecogidaModal(false);
-    setRecAlertBanner({
-      red: res.alertaRojaMsg,
-      yellow: res.alertaAmarillaMsg,
-    });
   };
 
   // Guardar clasificación adicional (sin clasificar del día)
   const handleSaveClasificacionDia = async (e: React.FormEvent) => {
     e.preventDefault();
-    setClasifSavedMsg(null);
-    const existingClas = clasificacionRecords.find(
-      (c) => !c.eliminadoEn && c.loteId === lote.id && c.fecha === fecha
-    );
-    const nowISO = new Date().toISOString();
-    const clasRec: ClasificacionHuevoDiaria = {
-      id: existingClas ? existingClas.id : generateUUID(),
-      granjaId,
-      dispositivoId,
-      creadoEn: existingClas ? existingClas.creadoEn : nowISO,
-      actualizadoEn: nextHlc(dispositivoId),
-      eliminadoEn: null,
-      autor: `${activeUser.nombre} (${activeUser.rol})`,
-      loteId: lote.id,
-      fecha,
-      AAAA: Math.round(Number(clasifDraft.AAAA || 0)),
-      AAA: Math.round(Number(clasifDraft.AAA || 0)),
-      AA: Math.round(Number(clasifDraft.AA || 0)),
-      A: Math.round(Number(clasifDraft.A || 0)),
-      B: Math.round(Number(clasifDraft.B || 0)),
-      C: Math.round(Number(clasifDraft.C || 0)),
-      Congolo: Math.round(Number(clasifDraft.Congolo || 0)),
-      revolturaGrande: Math.round(Number(clasifDraft.revolturaGrande || 0)),
-      revolturaMediana: Math.round(Number(clasifDraft.revolturaMediana || 0)),
-      revolturaPequena: Math.round(Number(clasifDraft.revolturaPequena || 0)),
-      problemaColor: Math.round(Number(clasifDraft.problemaColor || 0)),
-      problemaCascara: Math.round(Number(clasifDraft.problemaCascara || 0)),
-      vencido: Math.round(Number(clasifDraft.vencido || 0)),
-      roto: Math.round(Number(clasifDraft.roto || 0)),
-      observaciones: '',
-    };
-    await onSaveClasificacion(clasRec, false);
-    setClasifSavedMsg('Clasificación del día guardada en Bodega.');
+    setClasifSavedAt(null);
+    setSavingClasif(true);
+    try {
+      const existingClas = clasificacionRecords.find(
+        (c) => !c.eliminadoEn && c.loteId === lote.id && c.fecha === fecha
+      );
+      const nowISO = new Date().toISOString();
+      const clasRec: ClasificacionHuevoDiaria = {
+        id: existingClas ? existingClas.id : generateUUID(),
+        granjaId,
+        dispositivoId,
+        creadoEn: existingClas ? existingClas.creadoEn : nowISO,
+        actualizadoEn: nextHlc(dispositivoId),
+        eliminadoEn: null,
+        autor: `${activeUser.nombre} (${activeUser.rol})`,
+        loteId: lote.id,
+        fecha,
+        AAAA: Math.round(Number(clasifDraft.AAAA || 0)),
+        AAA: Math.round(Number(clasifDraft.AAA || 0)),
+        AA: Math.round(Number(clasifDraft.AA || 0)),
+        A: Math.round(Number(clasifDraft.A || 0)),
+        B: Math.round(Number(clasifDraft.B || 0)),
+        C: Math.round(Number(clasifDraft.C || 0)),
+        Congolo: Math.round(Number(clasifDraft.Congolo || 0)),
+        revolturaGrande: Math.round(Number(clasifDraft.revolturaGrande || 0)),
+        revolturaMediana: Math.round(Number(clasifDraft.revolturaMediana || 0)),
+        revolturaPequena: Math.round(Number(clasifDraft.revolturaPequena || 0)),
+        problemaColor: Math.round(Number(clasifDraft.problemaColor || 0)),
+        problemaCascara: Math.round(Number(clasifDraft.problemaCascara || 0)),
+        vencido: Math.round(Number(clasifDraft.vencido || 0)),
+        roto: Math.round(Number(clasifDraft.roto || 0)),
+        observaciones: '',
+      };
+      await onSaveClasificacion(clasRec, false);
+      setClasifSavedAt(currentHHMM());
+    } finally {
+      setSavingClasif(false);
+    }
   };
 
-  // Parte B: Guardar alimento y agua del día (único por lote y día)
-  const handleSubmitAlimento = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Guardar alimento y agua del día (único por lote y día)
+  const handleSubmitAlimento = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setAlimError(null);
-    setAlimSavedMsg(null);
+    setAlimSavedAt(null);
     setBlockedConcentradoProdId(null);
 
     if (fecha > hoy) {
@@ -782,44 +929,51 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       });
       if (!valStock.ok) {
         setBlockedConcentradoProdId(selectedProducto?.id ?? null);
+        const dispBultos = selectedProductoEstado
+          ? `${formatNumber(selectedProductoEstado.saldoBultos, 1)} bultos`
+          : '0 bultos';
         setAlimError(
           valStock.message ??
-            'No hay suficiente concentrado en bodega. Registra primero la entrada de concentrado.'
+            `No hay suficiente concentrado en bodega (disponible: ${dispBultos}). Registra primero la entrada de concentrado.`
         );
         return;
       }
     }
 
-    const nowISO = new Date().toISOString();
-    const rec: RegistroAlimentoDia = {
-      id: existingAlimentoDia ? existingAlimentoDia.id : `${lote.id}_${fecha}`,
-      granjaId,
-      dispositivoId,
-      creadoEn: existingAlimentoDia ? existingAlimentoDia.creadoEn : nowISO,
-      actualizadoEn: nextHlc(dispositivoId),
-      eliminadoEn: null,
-      autor: `${activeUser.nombre} (${activeUser.rol})`,
-      loteId: lote.id,
-      fecha,
-      hora: existingAlimentoDia?.hora ?? currentHHMM(),
-      etapa: esProduccion ? 'produccion' : 'levante',
-      productoConcentradoId: selectedProducto?.id,
-      consumoModo: alimModo,
-      consumoCantidad: cant,
-      litrosAgua: agua,
-      observaciones: alimObs.trim(),
-    };
+    setSavingAlim(true);
+    try {
+      const nowISO = new Date().toISOString();
+      const rec: RegistroAlimentoDia = {
+        id: existingAlimentoDia ? existingAlimentoDia.id : `${lote.id}_${fecha}`,
+        granjaId,
+        dispositivoId,
+        creadoEn: existingAlimentoDia ? existingAlimentoDia.creadoEn : nowISO,
+        actualizadoEn: nextHlc(dispositivoId),
+        eliminadoEn: null,
+        autor: `${activeUser.nombre} (${activeUser.rol})`,
+        loteId: lote.id,
+        fecha,
+        hora: existingAlimentoDia?.hora ?? currentHHMM(),
+        etapa: esProduccion ? 'produccion' : 'levante',
+        productoConcentradoId: selectedProducto?.id,
+        consumoModo: alimModo,
+        consumoCantidad: cant,
+        litrosAgua: agua,
+        observaciones: alimObs.trim(),
+      };
 
-    await onSaveAlimentoDia(rec);
-    setEditingAlimento(false);
-    setAlimSavedMsg('Alimento y agua del día guardados.');
+      await onSaveAlimentoDia(rec);
+      setAlimSavedAt(currentHHMM());
+    } finally {
+      setSavingAlim(false);
+    }
   };
 
-  // Parte C: Guardar aves (mortalidad, selección, descarte, peso)
-  const handleSubmitAves = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Guardar aves (mortalidad, selección, descarte, peso)
+  const handleSubmitAves = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setAvesError(null);
-    setAvesSavedMsg(null);
+    setAvesSavedAt(null);
 
     if (fecha > hoy) {
       setAvesError('No puedes registrar una fecha futura.');
@@ -846,78 +1000,83 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       return;
     }
 
-    const nowISO = new Date().toISOString();
-    const hlc = nextHlc(dispositivoId);
-    const autor = `${activeUser.nombre} (${activeUser.rol})`;
-    const peso = avesPeso === '' ? null : Number(avesPeso);
-    const unif = avesUnif === '' ? null : Number(avesUnif);
+    setSavingAves(true);
+    try {
+      const nowISO = new Date().toISOString();
+      const hlc = nextHlc(dispositivoId);
+      const autor = `${activeUser.nombre} (${activeUser.rol})`;
+      const peso = avesPeso === '' ? null : Number(avesPeso);
+      const unif = avesUnif === '' ? null : Number(avesUnif);
 
-    if (esProduccion) {
-      const existingProd = allProduccionRaw.find(
-        (p) => !p.eliminadoEn && p.loteId === lote.id && p.fecha === fecha
-      );
-      const rec: RegistroDiarioProduccion = {
-        id: existingProd ? existingProd.id : generateUUID(),
-        granjaId,
-        dispositivoId,
-        creadoEn: existingProd ? existingProd.creadoEn : nowISO,
-        actualizadoEn: hlc,
-        eliminadoEn: null,
-        autor,
-        loteId: lote.id,
-        fecha,
-        mortalidad: mort,
-        seleccion: sel,
-        avesVendidasTrasladadas: existingProd?.avesVendidasTrasladadas ?? 0,
-        litrosAgua: existingProd?.litrosAgua ?? 0,
-        documentoEntradaAlimento: existingProd?.documentoEntradaAlimento ?? '',
-        valorPorBulto: existingProd?.valorPorBulto ?? 0,
-        bultosEntran: existingProd?.bultosEntran ?? 0,
-        productoConcentradoId: existingProd?.productoConcentradoId,
-        consumoModo: existingProd?.consumoModo ?? 'bultos',
-        consumoCantidad: existingProd?.consumoCantidad ?? 0,
-        bultosTrasladados: existingProd?.bultosTrasladados ?? 0,
-        huevosProducidos: existingProd?.huevosProducidos ?? 0,
-        descarteCantidad: descCant,
-        descartePrecioPromedio: Math.round(Number(avesDescartePrecio || 0)),
-        descarteComprador: avesDescarteComprador.trim(),
-        pesoPromedioG: peso,
-        uniformidadPct: unif,
-        observaciones: avesObs.trim(),
-      };
-      await onSaveProduccion(rec, false);
-    } else {
-      const existingLev = allLevanteRaw.find(
-        (l) => !l.eliminadoEn && l.loteId === lote.id && l.fecha === fecha
-      );
-      const rec: RegistroDiarioLevante = {
-        id: existingLev ? existingLev.id : generateUUID(),
-        granjaId,
-        dispositivoId,
-        creadoEn: existingLev ? existingLev.creadoEn : nowISO,
-        actualizadoEn: hlc,
-        eliminadoEn: null,
-        autor,
-        loteId: lote.id,
-        fecha,
-        mortalidad: mort,
-        seleccion: sel,
-        avesVendidasTrasladadas: existingLev?.avesVendidasTrasladadas ?? 0,
-        litrosAgua: existingLev?.litrosAgua ?? 0,
-        documentoEntradaAlimento: existingLev?.documentoEntradaAlimento ?? '',
-        valorPorBulto: existingLev?.valorPorBulto ?? 0,
-        bultosEntran: existingLev?.bultosEntran ?? 0,
-        productoConcentradoId: existingLev?.productoConcentradoId,
-        consumoModo: existingLev?.consumoModo ?? 'bultos',
-        consumoCantidad: existingLev?.consumoCantidad ?? 0,
-        bultosTrasladados: existingLev?.bultosTrasladados ?? 0,
-        pesoPromedioG: peso,
-        uniformidadPct: unif,
-        observaciones: avesObs.trim(),
-      };
-      await onSaveLevante(rec, false);
+      if (esProduccion) {
+        const existingProd = allProduccionRaw.find(
+          (p) => !p.eliminadoEn && p.loteId === lote.id && p.fecha === fecha
+        );
+        const rec: RegistroDiarioProduccion = {
+          id: existingProd ? existingProd.id : generateUUID(),
+          granjaId,
+          dispositivoId,
+          creadoEn: existingProd ? existingProd.creadoEn : nowISO,
+          actualizadoEn: hlc,
+          eliminadoEn: null,
+          autor,
+          loteId: lote.id,
+          fecha,
+          mortalidad: mort,
+          seleccion: sel,
+          avesVendidasTrasladadas: existingProd?.avesVendidasTrasladadas ?? 0,
+          litrosAgua: existingProd?.litrosAgua ?? 0,
+          documentoEntradaAlimento: existingProd?.documentoEntradaAlimento ?? '',
+          valorPorBulto: existingProd?.valorPorBulto ?? 0,
+          bultosEntran: existingProd?.bultosEntran ?? 0,
+          productoConcentradoId: existingProd?.productoConcentradoId,
+          consumoModo: existingProd?.consumoModo ?? 'bultos',
+          consumoCantidad: existingProd?.consumoCantidad ?? 0,
+          bultosTrasladados: existingProd?.bultosTrasladados ?? 0,
+          huevosProducidos: existingProd?.huevosProducidos ?? 0,
+          descarteCantidad: descCant,
+          descartePrecioPromedio: Math.round(Number(avesDescartePrecio || 0)),
+          descarteComprador: avesDescarteComprador.trim(),
+          pesoPromedioG: peso,
+          uniformidadPct: unif,
+          observaciones: avesObs.trim(),
+        };
+        await onSaveProduccion(rec, false);
+      } else {
+        const existingLev = allLevanteRaw.find(
+          (l) => !l.eliminadoEn && l.loteId === lote.id && l.fecha === fecha
+        );
+        const rec: RegistroDiarioLevante = {
+          id: existingLev ? existingLev.id : generateUUID(),
+          granjaId,
+          dispositivoId,
+          creadoEn: existingLev ? existingLev.creadoEn : nowISO,
+          actualizadoEn: hlc,
+          eliminadoEn: null,
+          autor,
+          loteId: lote.id,
+          fecha,
+          mortalidad: mort,
+          seleccion: sel,
+          avesVendidasTrasladadas: existingLev?.avesVendidasTrasladadas ?? 0,
+          litrosAgua: existingLev?.litrosAgua ?? 0,
+          documentoEntradaAlimento: existingLev?.documentoEntradaAlimento ?? '',
+          valorPorBulto: existingLev?.valorPorBulto ?? 0,
+          bultosEntran: existingLev?.bultosEntran ?? 0,
+          productoConcentradoId: existingLev?.productoConcentradoId,
+          consumoModo: existingLev?.consumoModo ?? 'bultos',
+          consumoCantidad: existingLev?.consumoCantidad ?? 0,
+          bultosTrasladados: existingLev?.bultosTrasladados ?? 0,
+          pesoPromedioG: peso,
+          uniformidadPct: unif,
+          observaciones: avesObs.trim(),
+        };
+        await onSaveLevante(rec, false);
+      }
+      setAvesSavedAt(currentHHMM());
+    } finally {
+      setSavingAves(false);
     }
-    setAvesSavedMsg('Registro de aves guardado.');
   };
 
   const changeDay = (delta: number) => {
@@ -951,1065 +1110,1582 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     avesVivasDia > 0 && alimKgDisplay > 0 ? (alimKgDisplay * 1000) / avesVivasDia : null;
 
   const faltaAlimentoHoy = !existingAlimentoDia;
+  const bannerDismissKey = `${lote.id}_${fecha}`;
+  const showAlimentoBanner =
+    faltaAlimentoHoy &&
+    activeSubTab !== 'alimento' &&
+    !sessionDismissedAlimBanners.has(bannerDismissKey);
+
+  const huevosBodegaPanalesText =
+    huevosEnBodegaTotalHuevos % huevosPorPanal === 0
+      ? formatInteger(huevosEnBodegaTotalHuevos / huevosPorPanal)
+      : formatNumber(huevosEnBodegaTotalHuevos / huevosPorPanal, 1);
+
+  const ventasResumenLinea = useMemo(() => {
+    const parts: string[] = [];
+    if (ventasDelDia.length > 0) {
+      const panales = totalHuevosVendidosDia / Math.max(1, huevosPorPanal);
+      const panalesTxt =
+        totalHuevosVendidosDia % Math.max(1, huevosPorPanal) === 0
+          ? formatInteger(panales)
+          : formatNumber(panales, 1);
+      parts.push(
+        `${ventasDelDia.length} ${ventasDelDia.length === 1 ? 'venta' : 'ventas'} · ${panalesTxt} ${
+          panales === 1 ? 'panal' : 'panales'
+        }`
+      );
+    }
+    if (otrasDelDia.length > 0) {
+      parts.push(
+        `${otrasDelDia.length} ${otrasDelDia.length === 1 ? 'otra salida' : 'otras salidas'}`
+      );
+    }
+    return parts.join(' · ');
+  }, [ventasDelDia.length, otrasDelDia.length, totalHuevosVendidosDia, huevosPorPanal]);
+
+  const mortalidadDiaTotal = existingAvesDia
+    ? (existingAvesDia.mortalidad || 0) + (existingAvesDia.seleccion || 0)
+    : null;
+  const mortalidadDiaPct =
+    mortalidadDiaTotal !== null && saldoPrevioAves > 0
+      ? (mortalidadDiaTotal / saldoPrevioAves) * 100
+      : null;
+
+  const subTabs: {
+    id: RegistrarSubTab;
+    label: string;
+    done: boolean;
+    pending: boolean;
+  }[] = [
+    {
+      id: 'huevos',
+      label: 'Huevos',
+      done: esProduccion ? recogidasDia.length > 0 : false,
+      pending: esProduccion && recogidasDia.length === 0,
+    },
+    {
+      id: 'alimento',
+      label: 'Alimento',
+      done: Boolean(existingAlimentoDia),
+      pending: !existingAlimentoDia,
+    },
+    {
+      id: 'aves',
+      label: 'Aves',
+      done: Boolean(existingAvesDia),
+      pending: !existingAvesDia,
+    },
+    {
+      id: 'resumen',
+      label: 'Resumen',
+      done: false,
+      pending: false,
+    },
+  ];
+
+  const concentradoBajo =
+    concentradoEstadoHoy.alertaFarmPocosDias ||
+    concentradoEstadoHoy.totalSaldoBultos <= 0 ||
+    concentradoEstadoHoy.alertaStockMinimoCount > 0;
+  const concentradoCritico =
+    concentradoEstadoHoy.alertaFarmPocosDias || concentradoEstadoHoy.totalSaldoBultos <= 0;
 
   return (
-    <div className="space-y-4">
-      {/* Cabecera y selector de fecha */}
-      <div className={`${FARM_UI.card} p-4`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-              Recogidas y registro del día
-            </h1>
-            <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">
-              {lote.numeroLote} · Galpón {lote.numeroGalpon} · Día {diaVida} · Sem. {semana} (
-              {esProduccion ? 'Producción' : 'Levante'})
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onOpenNuevaEntradaConcentrado(selectedProducto?.id)}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3 text-xs font-extrabold tabular-nums-mono transition-colors ${
-                concentradoEstadoHoy.alertaFarmPocosDias || concentradoEstadoHoy.totalSaldoBultos <= 0
-                  ? 'border-[#C8372D] bg-[#FDECEA] text-[#8E211A] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]'
-                  : concentradoEstadoHoy.alertaStockMinimoCount > 0
-                  ? 'border-[#F2A81D] bg-[#FEF4DA] text-[#6B4200] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FCE09A]'
-                  : 'border-[#5B8C3A]/50 bg-[#EDF5E6] text-[#2A4B16] dark:border-[#82B95C]/50 dark:bg-[#233818] dark:text-[#B9E29A]'
-              }`}
-              title="Saldo actual en Bodega de concentrado"
+    <div>
+      {/* Barra de 4 pestañas fija justo debajo de la fila 1 del encabezado (56 px) */}
+      <div className="sticky top-[56px] z-20 -mx-3 border-b border-[#E8D9B8] bg-[#FFFDF7] px-1.5 py-2 dark:border-[#4A3625] dark:bg-[#261B12] sm:-mx-6 sm:px-6">
+        <div role="tablist" aria-label="Secciones de registro" className="mx-auto grid max-w-6xl grid-cols-4 gap-0.5 sm:gap-1.5">
+          {subTabs.map((t) => {
+            const active = activeSubTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => selectSubTab(t.id)}
+                className={`flex h-[44px] min-h-[44px] w-full min-w-0 items-center justify-center gap-0.5 rounded-[12px] px-0.5 text-[14px] font-bold tracking-[-0.015em] whitespace-nowrap transition-colors sm:gap-1 sm:px-2 sm:tracking-normal ${
+                  active
+                    ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                    : 'bg-transparent text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4] dark:hover:bg-[#312317]'
+                }`}
+              >
+                <span>{t.label}</span>
+                {t.done && (
+                  <Check
+                    className={`h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5 ${
+                      active ? 'text-[#A8E6AC]' : 'text-[#2E7D32] dark:text-[#7CD481]'
+                    }`}
+                    strokeWidth={2.5}
+                    aria-label="Registrado"
+                  />
+                )}
+                {!t.done && t.pending && (
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F2A81D] sm:h-2 sm:w-2"
+                    aria-label="Pendiente"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Contenido desplazable directamente sobre fondo crema #FFF8EC */}
+      <div className="space-y-3 pt-3">
+        {offlineBanner}
+
+        {/* Selector de lote desplazable dentro del contenido */}
+        {lotes.length > 0 && (
+          <div className="relative w-full">
+            <select
+              aria-label="Lote activo"
+              value={lote.id}
+              onChange={(e) => void onSelectLote(e.target.value)}
+              className="min-h-[48px] w-full appearance-none truncate rounded-[14px] border border-[#E8D9B8] bg-[#FFFFFF] py-2 pl-3.5 pr-10 text-sm font-bold text-[#2B1D10] shadow-[0_2px_10px_rgba(43,29,16,0.04)] focus:border-[#1F4A2A] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]"
             >
-              <Wheat className="h-3.5 w-3.5" strokeWidth={2.25} />
-              Bodega: {formatNumber(concentradoEstadoHoy.totalSaldoBultos, 1)} bultos
-            </button>
-            <HelpButton
-              title="Registro en 3 partes independientes"
-              body="1) Registra cada recogida de huevo del día por separado. 2) Registra el alimento y agua una sola vez al día. 3) Registra mortalidad, selección o pesaje de aves cuando ocurran. Cada parte se guarda por separado."
+              {lotes.map((l) => {
+                const sem = Math.max(1, getSemanaVida(getDiaVida(l.fechaNacimiento, hoy)));
+                return (
+                  <option key={l.id} value={l.id}>
+                    {l.numeroLote} · Galpón {l.numeroGalpon} · Sem. {sem}
+                  </option>
+                );
+              })}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[#5E4630] dark:text-[#DFCEB4]"
+              strokeWidth={2}
+              aria-hidden="true"
             />
           </div>
-        </div>
+        )}
 
-        <div className="mt-3 flex items-center gap-2">
+        {/* Fila de fecha centrada con flechas < > directamente sobre fondo crema */}
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => changeDay(-1)}
             disabled={fecha <= lote.fechaNacimiento}
-            className="flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-full border-2 border-[#DCC3A1] bg-[#FFF8EC] text-[#3B2314] disabled:opacity-35 dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
+            className="flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-[#E8D9B8] bg-[#FFFFFF] text-[#2B1D10] shadow-[0_2px_8px_rgba(43,29,16,0.04)] transition-colors hover:bg-[#FFFDF7] disabled:opacity-35 dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]"
             aria-label="Día anterior"
           >
-            <ChevronLeft className="h-5 w-5" strokeWidth={2.25} />
+            <ChevronLeft className="h-5 w-5" strokeWidth={2} />
           </button>
 
-          <input
-            type="date"
-            min={lote.fechaNacimiento}
-            max={hoy}
-            value={fecha}
-            onChange={(e) => e.target.value && setFecha(e.target.value)}
-            className={`${FARM_UI.input} text-center font-bold tabular-nums-mono`}
-          />
+          <div className="relative flex min-w-0 flex-1 items-center justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                const el = dateInputRef.current;
+                if (!el) return;
+                if (typeof el.showPicker === 'function') {
+                  try {
+                    el.showPicker();
+                    return;
+                  } catch {
+                    // Fallback al foco
+                  }
+                }
+                el.focus();
+                el.click();
+              }}
+              className="inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-[14px] border border-[#E8D9B8] bg-[#FFFFFF] px-4 py-1.5 text-center shadow-[0_2px_8px_rgba(43,29,16,0.04)] transition-colors hover:bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#261B12]"
+              aria-label={`Cambiar fecha, seleccionada: ${formatFechaAmigable(fecha, hoy)}`}
+            >
+              <Calendar className="h-4 w-4 shrink-0 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+              <span className="truncate font-display text-base font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                {formatFechaAmigable(fecha, hoy)}
+              </span>
+            </button>
+            <input
+              ref={dateInputRef}
+              type="date"
+              aria-label="Seleccionar fecha exacta"
+              min={lote.fechaNacimiento}
+              max={hoy}
+              value={fecha}
+              onChange={(e) => e.target.value && setFecha(e.target.value)}
+              className="sr-only"
+              tabIndex={-1}
+            />
+          </div>
 
           <button
             type="button"
             onClick={() => changeDay(1)}
             disabled={fecha >= hoy}
-            className="flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-full border-2 border-[#DCC3A1] bg-[#FFF8EC] text-[#3B2314] disabled:opacity-35 dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
+            className="flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-[#E8D9B8] bg-[#FFFFFF] text-[#2B1D10] shadow-[0_2px_8px_rgba(43,29,16,0.04)] transition-colors hover:bg-[#FFFDF7] disabled:opacity-35 dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]"
             aria-label="Día siguiente"
           >
-            <ChevronRight className="h-5 w-5" strokeWidth={2.25} />
+            <ChevronRight className="h-5 w-5" strokeWidth={2} />
           </button>
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-2">
+        {/* Grilla de 2 columnas de igual ancho para bodegas (sin desplazamiento horizontal desde 320 px) */}
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={onOpenNuevaVenta}
-            className={`${FARM_UI.btnYolk} min-h-[42px] px-4 text-xs`}
+            onClick={() =>
+              onOpenBodegaConcentrado
+                ? onOpenBodegaConcentrado()
+                : onOpenNuevaEntradaConcentrado(selectedProducto?.id)
+            }
+            className={`flex min-h-[56px] w-full flex-col justify-center rounded-[14px] border px-3 py-2 text-left transition-colors ${
+              concentradoCritico
+                ? 'border-[#B3261E] bg-[#FDECEB] text-[#2B1D10] dark:border-[#F27C74] dark:bg-[#4A1D19] dark:text-[#FFF8EC]'
+                : concentradoBajo
+                ? 'border-[#E5B85C] bg-[#FFF1D6] text-[#2B1D10] dark:border-[#F5B536] dark:bg-[#3D290D] dark:text-[#FFF8EC]'
+                : 'border-[#2E7D32] bg-[#EAF5EB] text-[#2B1D10] dark:border-[#7CD481] dark:bg-[#1B341E] dark:text-[#FFF8EC]'
+            }`}
           >
-            <ShoppingBag className="h-4 w-4" strokeWidth={2.25} />
-            Nueva venta
-          </button>
-          <button
-            type="button"
-            onClick={onOpenOtraSalida}
-            className={`${FARM_UI.btnSecondary} min-h-[42px] px-4 text-xs`}
-          >
-            Otra salida
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenNuevaEntradaConcentrado(selectedProducto?.id)}
-            className={`${FARM_UI.btnSecondary} min-h-[42px] px-4 text-xs`}
-          >
-            <PackagePlus className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
-            Entrada concentrado
-          </button>
-        </div>
-      </div>
-
-      {/* Recordatorio discreto de alimento faltante (no bloquea recogidas) */}
-      {faltaAlimentoHoy && (
-        <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] px-3.5 py-2.5 text-xs text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#DFC5A6]">
-          <span className="flex items-center gap-2 font-semibold">
-            <Wheat className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" />
-            Falta registrar el alimento de {fecha === hoy ? 'hoy' : formatDateCO(fecha)}
-          </span>
-          <a
-            href="#alimento-dia"
-            className="shrink-0 font-extrabold text-[#C8372D] hover:underline dark:text-[#F7BC46]"
-          >
-            Ir a Alimento
-          </a>
-        </div>
-      )}
-
-      {/* Alertas tras guardar recogida (> 100 % aves vivas) */}
-      {(recAlertBanner?.red || diaPorVerificar) && (
-        <div className="rounded-[20px] border-2 border-[#C8372D] bg-[#FDECEA] p-4 text-sm text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#C8372D] dark:text-[#E66358]" />
-              <div>
-                <p className="font-extrabold">
-                  {recAlertBanner?.red ??
-                    `Los huevos del día (${formatInteger(
-                      totalHuevosDia
-                    )}) superan las aves vivas (${formatInteger(avesVivasDia)}). Verifica el conteo`}
-                </p>
-                <p className="mt-0.5 text-xs">
-                  Marcado como &ldquo;Por verificar&rdquo;. Se excluye de los promedios de alerta
-                  hasta corregir la cantidad o confirmar con una nota.
-                </p>
-              </div>
-            </div>
-            {diaPorVerificar && (
-              <button
-                type="button"
-                onClick={() => setShowVerificarForm((v) => !v)}
-                className="rounded-full bg-[#C8372D] px-3.5 py-2 text-xs font-extrabold text-white"
-              >
-                Confirmar conteo
-              </button>
-            )}
-          </div>
-          {showVerificarForm && (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!verificarNota.trim()) return;
-                await onConfirmarPorVerificar(lote.id, fecha, verificarNota.trim());
-                setShowVerificarForm(false);
-                setVerificarNota('');
-                setRecAlertBanner(null);
-              }}
-              className="mt-3 flex flex-wrap gap-2"
-            >
-              <input
-                type="text"
-                required
-                value={verificarNota}
-                onChange={(e) => setVerificarNota(e.target.value)}
-                placeholder="Nota de verificación (ej. Doble postura / conteo revisado)"
-                className={`${FARM_UI.input} flex-1 !min-h-[42px] !text-xs`}
-              />
-              <button
-                type="submit"
-                disabled={!verificarNota.trim()}
-                className={`${FARM_UI.btnSuccess} !min-h-[42px] px-4 text-xs`}
-              >
-                Guardar confirmación
-              </button>
-            </form>
-          )}
-        </div>
-      )}
-
-      {recAlertBanner?.yellow && (
-        <div className="flex items-start gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs font-bold text-[#6B4200] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FCE09A]">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{recAlertBanner.yellow}</span>
-        </div>
-      )}
-
-      {/* ========================================================================
-          PARTE A: RECOGIDAS DE HUEVO DEL DÍA
-      ======================================================================== */}
-      <section className={`${FARM_UI.card} p-4`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-              A. Recogidas de hoy ({formatDateCO(fecha)})
-            </h2>
-            <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-              Cada recogida suma al total del lote y entra a Bodega el mismo día
-            </p>
-          </div>
-          {esProduccion && (
-            <div className="flex items-center gap-2">
-              {diaPorVerificar && (
-                <span className="rounded-full bg-[#FCE8E6] px-2.5 py-1 text-[11px] font-extrabold text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]">
-                  Por verificar
-                </span>
+            <span className="flex items-center gap-1.5 text-[12px] font-bold leading-tight">
+              {concentradoBajo ? (
+                <AlertTriangle
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    concentradoCritico
+                      ? 'text-[#B3261E] dark:text-[#F27C74]'
+                      : 'text-[#8A5300] dark:text-[#FFD27D]'
+                  }`}
+                  strokeWidth={2}
+                />
+              ) : (
+                <Package className="h-3.5 w-3.5 shrink-0 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
               )}
-              <span
-                className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${
-                  diaCerrado
-                    ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
-                    : 'bg-[#FEF4DA] text-[#6B4200] dark:bg-[#473317] dark:text-[#FCE09A]'
-                }`}
-              >
-                {diaCerrado ? 'Recogidas cerradas' : 'Parcial'}
+              <span>{concentradoBajo ? 'Poco concentrado' : 'Concentrado'}</span>
+            </span>
+            <span className="mt-0.5 break-words text-[18px] font-extrabold leading-tight tabular-nums">
+              {formatNumber(concentradoEstadoHoy.totalSaldoBultos, 1)} bultos
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenBodegaHuevo?.()}
+            className="flex min-h-[56px] w-full flex-col justify-center rounded-[14px] border border-[#E5B85C] bg-[#FFF1D6] px-3 py-2 text-left text-[#2B1D10] transition-colors hover:bg-[#FCE8BC] dark:border-[#F5B536] dark:bg-[#3D290D] dark:text-[#FFF8EC]"
+          >
+            <span className="flex items-center gap-1.5 text-[12px] font-bold leading-tight">
+              <Egg className="h-3.5 w-3.5 shrink-0 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
+              <span>Huevos en bodega</span>
+            </span>
+            <span className="mt-0.5 break-words text-[18px] font-extrabold leading-tight tabular-nums">
+              {huevosBodegaPanalesText} panales
+            </span>
+          </button>
+        </div>
+
+        {/* Recordatorio delgado de 40 px y descartable por sesión si falta alimento */}
+        {showAlimentoBanner && (
+          <div className="flex min-h-[40px] items-center justify-between gap-2 rounded-[12px] border border-[#E5B85C] bg-[#FFF1D6] px-2.5 py-1 text-[#8A5300] dark:border-[#F5B536]/70 dark:bg-[#3D290D] dark:text-[#FFD27D]">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[14px] font-semibold">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#F2A81D]" aria-hidden="true" />
+              <span className="leading-tight [text-wrap:balance]">
+                Falta alimento {fecha === hoy ? 'hoy' : formatDateCO(fecha)}
               </span>
             </div>
-          )}
-        </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => selectSubTab('alimento')}
+                className="inline-flex min-h-[32px] items-center rounded-[10px] border border-[#1F4A2A] bg-[#FFFFFF] px-2.5 py-1 text-[13px] font-bold text-[#1F4A2A] whitespace-nowrap transition-colors hover:bg-[#EAF5EB] dark:border-[#7CD481] dark:bg-[#261B12] dark:text-[#7CD481]"
+              >
+                Ir a Alimento
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sessionDismissedAlimBanners.add(bannerDismissKey);
+                  setDismissRevision((n) => n + 1);
+                }}
+                className="flex h-8 w-8 min-h-[32px] min-w-[32px] items-center justify-center rounded-[10px] text-[#5E4630] hover:bg-[#E8D9B8]/40 dark:text-[#DFCEB4]"
+                aria-label="Ocultar aviso"
+              >
+                <X className="h-4 w-4" strokeWidth={2} />
+              </button>
+            </div>
+          </div>
+        )}
 
-        {esProduccion ? (
-          <>
-            {/* Botón grande + Nueva recogida */}
-            <button
-              type="button"
-              onClick={openNewRecogidaModal}
-              className={`${FARM_UI.btnYolk} mt-3 min-h-[54px] w-full text-base`}
-            >
-              <Plus className="h-5 w-5" strokeWidth={2.5} />
-              Nueva recogida
-            </button>
-
-            {/* Total acumulado del día + % de producción */}
-            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              <div className={`${FARM_UI.cardSoft} p-3`}>
-                <p className="text-[11px] font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                  Total acumulado hoy
-                </p>
-                <p className="font-display mt-0.5 text-xl font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
-                  {formatInteger(totalHuevosDia)} h.
-                </p>
-                <p className="text-[11px] text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
-                  {formatPanalesYHuevos(totalHuevosDia, huevosPorPanal, 'panales', false)}
-                </p>
-              </div>
-
-              <div className={`${FARM_UI.cardSoft} p-3`}>
-                <p className="text-[11px] font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                  % Producción {diaCerrado ? 'del día' : '(parcial)'}
-                </p>
-                <p className="font-display mt-0.5 text-xl font-extrabold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
-                  {formatPercent(pctProduccionDia, 1)}
-                </p>
-                <p className="text-[11px] text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
-                  Guía: {formatPercent(guiaProd?.pctProduccion ?? null, 1)}
-                </p>
-              </div>
-
-              <div className="col-span-2 flex flex-col justify-between rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 sm:col-span-1 dark:border-[#5C402D] dark:bg-[#241710]">
-                <p className="text-[11px] font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                  Cierre de recogidas ({lote.numeroLote})
-                </p>
-                {diaCerrado ? (
-                  <p className="mt-1 flex items-center gap-1.5 text-xs font-extrabold text-[#3F6B23] dark:text-[#82B95C]">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    {cierreManualDia
-                      ? `Cerrado ${cierreManualDia.cerradoHora} · ${cierreManualDia.cerradoPor}`
-                      : `Cerrado automáticamente (hora ${alertasConfig.horaCierreRecogidas})`}
-                  </p>
-                ) : (
+      {/* ========================================================================
+          PESTAÑA 1: HUEVOS (SIN TARJETA CONTENEDORA ENVOLVENTE)
+      ======================================================================== */}
+      {activeSubTab === 'huevos' && (
+        <div className="space-y-3 pt-1">
+          {/* Alertas tras guardar recogida (> 100 % aves vivas) */}
+          {(recAlertBanner?.red || diaPorVerificar) && (
+            <div className={`${FARM_UI.alertDanger} p-4 text-sm`}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2} />
+                  <div>
+                    <p className="font-extrabold">
+                      {recAlertBanner?.red ??
+                        `Los huevos del día (${formatInteger(
+                          totalHuevosDia
+                        )}) superan las aves vivas (${formatInteger(avesVivasDia)}). Verifica el conteo`}
+                    </p>
+                    <p className="mt-1 text-[13px] [text-wrap:balance]">
+                      Marcado como &ldquo;Por verificar&rdquo;. Se excluye de los promedios hasta
+                      corregir la cantidad o confirmar con una nota.
+                    </p>
+                  </div>
+                </div>
+                {diaPorVerificar && (
                   <button
                     type="button"
-                    disabled={recogidasDia.length === 0}
-                    onClick={() => void onCerrarRecogidasDia(lote.id, fecha)}
-                    className={`${FARM_UI.btnSuccess} mt-1.5 min-h-[42px] w-full px-3 text-xs disabled:opacity-45`}
+                    onClick={() => setShowVerificarForm((v) => !v)}
+                    className={`${FARM_UI.btnDanger} px-4 text-[13px]`}
                   >
-                    <Lock className="h-3.5 w-3.5" />
-                    Terminar recogidas del día
+                    Confirmar conteo
                   </button>
                 )}
               </div>
-            </div>
-
-            {/* Lista de recogidas del día */}
-            <div className="mt-3">
-              <p className="text-xs font-extrabold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                Recogidas registradas ({recogidasDia.length})
-              </p>
-              {recogidasDia.length === 0 ? (
-                <p className="mt-2 rounded-2xl border border-dashed border-[#DCC3A1] px-4 py-4 text-center text-xs text-[#6B4A2E] dark:border-[#5C402D] dark:text-[#DFC5A6]">
-                  Aún no hay recogidas en {formatDateCO(fecha)}. Toca &ldquo;+ Nueva recogida&rdquo;
-                  para anotar la primera.
-                </p>
-              ) : (
-                <div className="mt-2 divide-y divide-[#E5D1B3] rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/70 dark:divide-[#5C402D] dark:border-[#5C402D] dark:bg-[#241710]">
-                  {recogidasDia.map((r, idx) => {
-                    const editable = canUserEditDeleteRecogida(r, activeUser, hoy);
-                    const inlineClasTotal = r.clasificacion
-                      ? TODAS_CATEGORIAS_HUEVO.reduce(
-                          (s, c) => s + Math.max(0, Math.round(r.clasificacion?.[c.key] || 0)),
-                          0
-                        )
-                      : 0;
-                    return (
-                      <div
-                        key={r.id}
-                        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
-                              <Clock className="h-3.5 w-3.5 text-[#B87B0C] dark:text-[#F7BC46]" />
-                              {r.hora}
-                            </span>
-                            <span className="font-display text-sm font-extrabold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
-                              {formatInteger(r.cantidad)} h.
-                            </span>
-                            <span className="text-[11px] text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
-                              ({formatPanalesYHuevos(r.cantidad, huevosPorPanal, 'panales', false)})
-                            </span>
-                            {r.porVerificar && (
-                              <span className="rounded-full bg-[#FCE8E6] px-2 py-0.5 text-[10px] font-extrabold text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]">
-                                Por verificar
-                              </span>
-                            )}
-                            {r.esMigrada && (
-                              <span className="rounded-full bg-[#F7EBD5] px-2 py-0.5 text-[10px] font-bold text-[#6B4A2E] dark:bg-[#3F2B20] dark:text-[#DFC5A6]">
-                                Recogida {idx + 1} (migrada)
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
-                            {r.autor} ·{' '}
-                            {inlineClasTotal > 0
-                              ? `Clasificada (${formatInteger(inlineClasTotal)} h.)`
-                              : 'Sin clasificar'}
-                            {r.verificadoNota
-                              ? ` · Confirmada: ${r.verificadoNota}`
-                              : ''}
-                          </p>
-                        </div>
-
-                        {editable && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditRecogidaModal(r)}
-                              className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full border border-[#DCC3A1] bg-[#FFFDF7] text-[#3B2314] hover:bg-[#F7EBD5] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#FFF4E2]"
-                              aria-label="Editar recogida"
-                            >
-                              <Edit3 className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteRecogidaTarget(r)}
-                              className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full border border-[#C8372D]/35 bg-[#FFFDF7] text-[#C8372D] hover:bg-[#FCE8E6] dark:border-[#E66358]/40 dark:bg-[#33231A] dark:text-[#E66358]"
-                              aria-label="Eliminar recogida"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Clasificación posterior de huevos sin clasificar del día */}
-            <div className="mt-3 border-t border-[#E8D6BC] pt-3 dark:border-[#5C402D]">
-              <button
-                type="button"
-                onClick={() => setShowClasificacion((v) => !v)}
-                className="flex min-h-[44px] w-full items-center justify-between text-left text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]"
-              >
-                <span>
-                  Clasificar huevos del día (AAAA a Congolo, revoltura)
-                  {totalHuevosDia > 0 && (
-                    <span className="ml-2 text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                      · Sin clasificar:{' '}
-                      {formatInteger(
-                        Math.max(0, clasifPreview.sinClasificar ?? totalHuevosDia)
-                      )}{' '}
-                      h.
-                    </span>
-                  )}
-                </span>
-                {showClasificacion ? (
-                  <ChevronUp className="h-5 w-5" strokeWidth={2.25} />
-                ) : (
-                  <ChevronDown className="h-5 w-5" strokeWidth={2.25} />
-                )}
-              </button>
-
-              {showClasificacion && (
-                <form onSubmit={handleSaveClasificacionDia} className="mt-3 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFF8EC] px-3 py-2 text-xs dark:bg-[#241710]">
-                    <span>
-                      Total clasificado:{' '}
-                      <strong className="tabular-nums-mono">
-                        {formatInteger(clasifPreview.totalProcesado)} h.
-                      </strong>
-                      {inlineClasifSumDia > 0 && (
-                        <span className="ml-1 text-[#6B4A2E] dark:text-[#DFC5A6]">
-                          (incluye {formatInteger(inlineClasifSumDia)} en recogidas)
-                        </span>
-                      )}
-                    </span>
-                    <span>
-                      Sin clasificar:{' '}
-                      <strong className="tabular-nums-mono">
-                        {clasifPreview.sinClasificar !== null
-                          ? `${formatInteger(clasifPreview.sinClasificar)} h.`
-                          : '-'}
-                      </strong>
-                    </span>
-                    <span>
-                      Peso prom.:{' '}
-                      <strong className="tabular-nums-mono">
-                        {clasifPreview.pesoPromedioHuevoG !== null
-                          ? `${formatNumber(clasifPreview.pesoPromedioHuevoG, 2)} g`
-                          : '-'}
-                      </strong>
-                    </span>
-                  </div>
-
-                  {clasifPreview.alertaNegativo && (
-                    <div className="flex items-start gap-2 rounded-2xl border border-[#C8372D] bg-[#FDECEA] p-3 text-xs font-bold text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                      <span>
-                        Alerta: el total clasificado supera los huevos recogidos del día.
-                      </span>
-                    </div>
-                  )}
-
-                  {effectiveClasMergedDay && inlineClasifSumDia > 0 && (
-                    <p className="text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
-                      Los campos de abajo suman a lo ya clasificado dentro de las recogidas.
-                    </p>
-                  )}
-
-                  <div>
-                    <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                      Clasificado por tamaño
-                    </p>
-                    <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                      {CATEGORIAS_CLASIFICADO.map((cat) => (
-                        <div key={cat.key} className="space-y-1">
-                          <QualityEggChip calidad={cat.key} compact />
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={0}
-                            aria-label={cat.label}
-                            value={clasifDraft[cat.key]}
-                            onChange={(e) =>
-                              setClasifDraft((p) => ({ ...p, [cat.key]: e.target.value }))
-                            }
-                            className={`${FARM_UI.input} font-bold tabular-nums-mono`}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                      Revoltura y No conforme
-                    </p>
-                    <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                      {[...CATEGORIAS_REVOLTURA, ...CATEGORIAS_NO_CONFORME].map((cat) => (
-                        <div key={cat.key} className="space-y-1">
-                          <QualityEggChip calidad={cat.key} compact />
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={0}
-                            aria-label={cat.label}
-                            value={clasifDraft[cat.key]}
-                            onChange={(e) =>
-                              setClasifDraft((p) => ({ ...p, [cat.key]: e.target.value }))
-                            }
-                            className={`${FARM_UI.input} font-bold tabular-nums-mono`}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {clasifSavedMsg && (
-                    <p className="text-xs font-bold text-[#3F6B23] dark:text-[#82B95C]">
-                      {clasifSavedMsg}
-                    </p>
-                  )}
-
-                  <button type="submit" className={`${FARM_UI.btnPrimary} min-h-[48px] w-full text-sm`}>
-                    <Save className="h-4 w-4" />
-                    Guardar clasificación del día
+              {showVerificarForm && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!verificarNota.trim()) return;
+                    await onConfirmarPorVerificar(lote.id, fecha, verificarNota.trim());
+                    setShowVerificarForm(false);
+                    setVerificarNota('');
+                    setRecAlertBanner(null);
+                  }}
+                  className="mt-3 flex flex-wrap gap-2"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={verificarNota}
+                    onChange={(e) => setVerificarNota(e.target.value)}
+                    placeholder="Nota de verificación (ej. Doble postura / conteo revisado)"
+                    className={`${FARM_UI.input} flex-1`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={!verificarNota.trim()}
+                    className={`${FARM_UI.btnPrimary} px-4`}
+                  >
+                    <Check className="h-4 w-4" strokeWidth={2} />
+                    Guardar confirmación
                   </button>
                 </form>
               )}
             </div>
-          </>
-        ) : (
-          <p className="mt-2 text-sm text-[#6B4A2E] dark:text-[#DFC5A6]">
-            El lote está en etapa de Levante (Semana {semana}). Las recogidas de huevo se habilitan
-            desde la semana 19.
-          </p>
-        )}
-      </section>
+          )}
 
-      {/* ========================================================================
-          PARTE B: ALIMENTO Y AGUA DEL DÍA (UNA SOLA VEZ POR LOTE Y DÍA)
-      ======================================================================== */}
-      <section id="alimento-dia" className={`${FARM_UI.card} p-4`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-              B. Alimento y agua del día
-            </h2>
-            <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-              Un solo registro diario por lote; editar actualiza el saldo sin duplicar el descuento
-            </p>
-          </div>
-          {(!existingAlimentoDia || editingAlimento) && (
-            <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+          {recAlertBanner?.yellow && (
+            <div className={`${FARM_UI.alertWarning} flex items-start gap-2 px-4 py-3 text-[13px] font-bold`}>
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+              <span className="[text-wrap:balance]">{recAlertBanner.yellow}</span>
+            </div>
+          )}
+
+          {esProduccion ? (
+            <div className="space-y-3">
+              {/* Título de sección directo sobre fondo crema */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                <div>
+                  <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                    Recogidas de huevo
+                  </h2>
+                  <p className={FARM_UI.helperText}>
+                    Día {diaVida} · Sem. {semana} (Producción)
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {diaPorVerificar && (
+                    <span className="rounded-[10px] bg-[#FDECEB] px-2.5 py-1 text-[13px] font-bold text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#FFDAD6]">
+                      Por verificar
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-[10px] px-2.5 py-1 text-[13px] font-bold ${
+                      diaCerrado
+                        ? 'bg-[#EAF5EB] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#A8E6AC]'
+                        : 'bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]'
+                    }`}
+                  >
+                    {diaCerrado ? 'Cerrado' : 'En curso'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Botón grande amarillo yema Anotar recogida (56 px) */}
               <button
                 type="button"
-                onClick={() => setAlimModo('bultos')}
-                className={`min-h-[38px] rounded-full px-3.5 text-xs font-bold ${
-                  alimModo === 'bultos'
-                    ? 'bg-[#C8372D] text-white'
-                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
-                }`}
+                onClick={openNewRecogidaModal}
+                className={`${FARM_UI.btnYolk} min-h-[56px] w-full`}
               >
-                Bultos
+                <Egg className="h-6 w-6 shrink-0" strokeWidth={2} />
+                <span>Anotar recogida</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setAlimModo('kg')}
-                className={`min-h-[38px] rounded-full px-3.5 text-xs font-bold ${
-                  alimModo === 'kg'
-                    ? 'bg-[#C8372D] text-white'
-                    : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
-                }`}
-              >
-                Kilos
-              </button>
+
+              {/* 2 mosaicos blancos de igual alto y estructura: Huevos hoy + % de postura */}
+              <div className="grid grid-cols-2 items-stretch gap-3">
+                <div className={`${FARM_UI.card} flex h-full flex-col justify-between p-3.5`}>
+                  <p className="text-[14px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
+                    Huevos hoy
+                  </p>
+                  <p
+                    className={`font-display mt-1 font-extrabold leading-tight tabular-nums ${
+                      totalHuevosDia > 0
+                        ? 'text-[26px] text-[#2B1D10] dark:text-[#FFF8EC] sm:text-[28px]'
+                        : 'whitespace-nowrap text-[15px] text-[#5E4630] dark:text-[#DFCEB4] sm:text-[18px]'
+                    }`}
+                  >
+                    {totalHuevosDia > 0 ? formatInteger(totalHuevosDia) : 'Sin datos aún'}
+                  </p>
+                  <p className="mt-1 text-[13px] font-medium text-[#5E4630] [text-wrap:balance] tabular-nums dark:text-[#DFCEB4]">
+                    {totalHuevosDia > 0
+                      ? formatPanalesYHuevos(totalHuevosDia, huevosPorPanal, 'panales', false)
+                      : 'Sin recogidas aún'}
+                  </p>
+                </div>
+
+                <div className={`${FARM_UI.card} flex h-full flex-col justify-between p-3.5`}>
+                  <p className="text-[14px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
+                    % de postura
+                  </p>
+                  <p
+                    className={`font-display mt-1 font-extrabold leading-tight tabular-nums ${
+                      pctProduccionDia !== null
+                        ? 'text-[26px] text-[#1F4A2A] dark:text-[#7CD481] sm:text-[28px]'
+                        : 'whitespace-nowrap text-[15px] text-[#5E4630] dark:text-[#DFCEB4] sm:text-[18px]'
+                    }`}
+                  >
+                    {pctProduccionDia !== null ? formatPercent(pctProduccionDia, 1) : 'Sin datos aún'}
+                  </p>
+                  <p className="mt-1 text-[13px] font-medium text-[#5E4630] [text-wrap:balance] tabular-nums dark:text-[#DFCEB4]">
+                    {guiaProd
+                      ? `Guía ${formatPercent(guiaProd.pctProduccion, 1)}`
+                      : 'Sin guía esta semana'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Resumen de recogidas del día en una línea */}
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                  <p className="text-[14px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
+                    Recogidas del día
+                  </p>
+                  <p className="text-[13px] font-bold text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
+                    {recogidasDia.length} {recogidasDia.length === 1 ? 'recogida' : 'recogidas'} ·{' '}
+                    {formatInteger(totalHuevosDia)} huevos
+                  </p>
+                </div>
+                {recogidasDia.length === 0 ? (
+                  <div className={`${FARM_UI.card} px-4 py-5 text-center`}>
+                    <p className="text-[13px] font-medium text-[#5E4630] [text-wrap:balance] dark:text-[#DFCEB4]">
+                      Aún no hay recogidas el {formatDateCO(fecha)}. Toca &ldquo;Anotar recogida&rdquo;
+                      para anotar la primera.
+                    </p>
+                  </div>
+                ) : (
+                  <div className={`${FARM_UI.card} divide-y divide-[#E8D9B8] dark:divide-[#4A3625]`}>
+                    {recogidasDia.map((r, idx) => {
+                      const editable = canUserEditDeleteRecogida(r, activeUser, hoy);
+                      const inlineClasTotal = r.clasificacion
+                        ? TODAS_CATEGORIAS_HUEVO.reduce(
+                            (s, c) => s + Math.max(0, Math.round(r.clasificacion?.[c.key] || 0)),
+                            0
+                          )
+                        : 0;
+                      return (
+                        <div
+                          key={r.id}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 text-[14px] font-extrabold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
+                                <Clock className="h-4 w-4 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
+                                {r.hora}
+                              </span>
+                              <span className="font-display text-base font-extrabold text-[#1F4A2A] tabular-nums dark:text-[#7CD481]">
+                                {formatInteger(r.cantidad)} huevos
+                              </span>
+                              <span className="text-[13px] font-medium text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
+                                ({formatPanalesYHuevos(r.cantidad, huevosPorPanal, 'panales', false)})
+                              </span>
+                              {r.porVerificar && (
+                                <span className="rounded-[10px] bg-[#FDECEB] px-2 py-0.5 text-[13px] font-extrabold text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#FFDAD6]">
+                                  Por verificar
+                                </span>
+                              )}
+                              {r.esMigrada && (
+                                <span className="rounded-[10px] bg-[#FFF1D6] px-2 py-0.5 text-[13px] font-bold text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
+                                  Recogida {idx + 1} (migrada)
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
+                              {r.autor} ·{' '}
+                              {inlineClasTotal > 0
+                                ? `Clasificada (${formatInteger(inlineClasTotal)} huevos)`
+                                : 'Sin clasificar'}
+                              {r.verificadoNota ? ` · Confirmada: ${r.verificadoNota}` : ''}
+                            </p>
+                          </div>
+
+                          {editable && (
+                            <div className="flex shrink-0 items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openEditRecogidaModal(r)}
+                                className="flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#E8D9B8] bg-[#FFFFFF] text-[#2B1D10] hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]"
+                                aria-label="Editar recogida"
+                              >
+                                <Edit3 className="h-4 w-4" strokeWidth={2} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteRecogidaTarget(r)}
+                                className="flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-[#B3261E]/40 bg-[#FFFFFF] text-[#B3261E] hover:bg-[#FDECEB] dark:border-[#F27C74]/40 dark:bg-[#261B12] dark:text-[#FFDAD6]"
+                                aria-label="Eliminar recogida"
+                              >
+                                <Trash2 className="h-4 w-4" strokeWidth={2} />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Clasificación posterior de huevos sin clasificar del día */}
+              {totalHuevosDia > 0 && (
+                <div className={`${FARM_UI.card} p-3.5`}>
+                  <button
+                    type="button"
+                    onClick={() => setShowClasificacion((v) => !v)}
+                    className="flex min-h-[48px] w-full items-center justify-between gap-2 text-left text-[15px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]"
+                  >
+                    <span>
+                      Clasificar huevos del día
+                      <span className="ml-2 text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
+                        · Sin clasificar:{' '}
+                        {formatInteger(Math.max(0, clasifPreview.sinClasificar ?? totalHuevosDia))} huevos
+                      </span>
+                    </span>
+                    {showClasificacion ? (
+                      <ChevronUp className="h-5 w-5 shrink-0" strokeWidth={2} />
+                    ) : (
+                      <ChevronDown className="h-5 w-5 shrink-0" strokeWidth={2} />
+                    )}
+                  </button>
+
+                  {showClasificacion && (
+                    <form onSubmit={handleSaveClasificacionDia} className="mt-3 space-y-4 border-t border-[#E8D9B8] pt-3 dark:border-[#4A3625]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                        <span>
+                          Clasificado:{' '}
+                          <strong className="tabular-nums">
+                            {formatInteger(clasifPreview.totalProcesado)} huevos
+                          </strong>
+                          {inlineClasifSumDia > 0 && (
+                            <span className="ml-1 text-[#5E4630] dark:text-[#DFCEB4]">
+                              (incluye {formatInteger(inlineClasifSumDia)} en recogidas)
+                            </span>
+                          )}
+                        </span>
+                        <span>
+                          Sin clasificar:{' '}
+                          <strong className="tabular-nums">
+                            {clasifPreview.sinClasificar !== null
+                              ? `${formatInteger(clasifPreview.sinClasificar)} huevos`
+                              : 'Sin datos aún'}
+                          </strong>
+                        </span>
+                      </div>
+
+                      {clasifPreview.alertaNegativo && (
+                        <div className={`${FARM_UI.alertDanger} flex items-start gap-2 p-3 text-[13px] font-bold`}>
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+                          <span className="[text-wrap:balance]">
+                            El total clasificado supera los huevos recogidos del día.
+                          </span>
+                        </div>
+                      )}
+
+                      {effectiveClasMergedDay && inlineClasifSumDia > 0 && (
+                        <p className={FARM_UI.helperText}>
+                          Los campos de abajo suman a lo ya clasificado dentro de las recogidas.
+                        </p>
+                      )}
+
+                      <div>
+                        <p className="text-[14px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
+                          Clasificado por tamaño
+                        </p>
+                        <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                          {CATEGORIAS_CLASIFICADO.map((cat) => (
+                            <div key={cat.key} className="space-y-1">
+                              <QualityEggChip calidad={cat.key} compact />
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                placeholder="0"
+                                aria-label={cat.label}
+                                value={clasifDraft[cat.key]}
+                                onFocus={(e) => e.currentTarget.select()}
+                                onChange={(e) =>
+                                  setClasifDraft((p) => ({ ...p, [cat.key]: e.target.value }))
+                                }
+                                className={`${FARM_UI.input} h-[52px] text-center text-lg font-bold tabular-nums`}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="text-[14px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
+                          Revoltura y No conforme
+                        </p>
+                        <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                          {[...CATEGORIAS_REVOLTURA, ...CATEGORIAS_NO_CONFORME].map((cat) => (
+                            <div key={cat.key} className="space-y-1">
+                              <QualityEggChip calidad={cat.key} compact />
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                placeholder="0"
+                                aria-label={cat.label}
+                                value={clasifDraft[cat.key]}
+                                onFocus={(e) => e.currentTarget.select()}
+                                onChange={(e) =>
+                                  setClasifDraft((p) => ({ ...p, [cat.key]: e.target.value }))
+                                }
+                                className={`${FARM_UI.input} h-[52px] text-center text-lg font-bold tabular-nums`}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={savingClasif}
+                        className={`${FARM_UI.btnPrimary} min-h-[56px] w-full`}
+                      >
+                        {savingClasif ? (
+                          <>
+                            <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2} />
+                            Guardando...
+                          </>
+                        ) : clasifSavedAt ? (
+                          <>
+                            <Check className="h-5 w-5" strokeWidth={2} />
+                            Guardado ✓ {clasifSavedAt}
+                          </>
+                        ) : (
+                          <>
+                            <Check className="h-5 w-5" strokeWidth={2} />
+                            Guardar clasificación del día
+                          </>
+                        )}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
+
+              {/* Cierre de recogidas del día (mantiene estado desactivado y texto balanceado) */}
+              <div className="pt-1">
+                {diaCerrado ? (
+                  <div className={`${FARM_UI.alertSuccess} flex items-center gap-2 p-3.5 text-[14px] font-bold`}>
+                    <CheckCircle2 className="h-5 w-5 shrink-0" strokeWidth={2} />
+                    <span className="[text-wrap:balance]">
+                      {cierreManualDia
+                        ? `Recogidas cerradas a las ${cierreManualDia.cerradoHora} · ${cierreManualDia.cerradoPor}`
+                        : `Recogidas cerradas automáticamente (${alertasConfig.horaCierreRecogidas})`}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={recogidasDia.length === 0}
+                      onClick={() => void onCerrarRecogidasDia(lote.id, fecha)}
+                      className={`${FARM_UI.btnPrimary} min-h-[56px] w-full`}
+                    >
+                      <Lock className="h-5 w-5" strokeWidth={2} />
+                      Terminar recogidas del día
+                    </button>
+                    {recogidasDia.length === 0 && (
+                      <p className="text-center text-[13px] font-medium text-[#5E4630] [text-wrap:balance] dark:text-[#DFCEB4]">
+                        Registra al menos una recogida para terminar el día
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+              {/* Salidas de huevo (debajo de Recogidas de huevo) */}
+              <div className="space-y-3 pt-3">
+                <div className="px-0.5">
+                  <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                    Salidas de huevo
+                  </h2>
+                  <p className={FARM_UI.helperText}>
+                    Ventas y salidas sin cobro de la bodega de granja
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={onOpenNuevaVenta}
+                    className={`${FARM_UI.btnMoney} min-h-[52px] w-full`}
+                  >
+                    <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
+                    <span>Vender huevos</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onOpenOtraSalida}
+                    className={`${FARM_UI.btnMoneyOutline} min-h-[52px] w-full`}
+                  >
+                    <ArrowUpRight className="h-6 w-6 shrink-0" strokeWidth={2} />
+                    <span>Salida sin venta</span>
+                  </button>
+                </div>
+
+                {ventasResumenLinea && (
+                  <button
+                    type="button"
+                    onClick={() => setShowVentasDiaModal(true)}
+                    className={`${FARM_UI.card} flex min-h-[48px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[13px] font-bold text-[#2B1D10] transition-colors hover:bg-[#FFFDF7] dark:text-[#FFF8EC]`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Banknote className="h-5 w-5 shrink-0 text-[#1E5A78] dark:text-[#7CC2E4]" strokeWidth={2} />
+                      <span>{ventasResumenLinea}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1 text-[#1E5A78] dark:text-[#7CC2E4]">
+                      Ver detalle
+                      <ChevronRight className="h-4 w-4" strokeWidth={2} />
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <section className={`${FARM_UI.card} p-5`}>
+                <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                  Lote en etapa de Levante (Semana {semana})
+                </h2>
+                <p className="mt-1.5 text-[14px] text-[#5E4630] [text-wrap:balance] dark:text-[#DFCEB4]">
+                  Las recogidas de huevo se habilitan automáticamente desde la semana 19. Mientras
+                  tanto, usa las pestañas <strong>Alimento</strong> y <strong>Aves</strong> para el
+                  control diario del galpón.
+                </p>
+              </section>
+
+              {/* Salidas de huevo de bodega también accesibles sin salir de Huevos */}
+              <div className="space-y-3 pt-2">
+                <div className="px-0.5">
+                  <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                    Salidas de huevo
+                  </h2>
+                  <p className={FARM_UI.helperText}>
+                    Ventas y salidas sin cobro de la bodega de granja
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={onOpenNuevaVenta}
+                    className={`${FARM_UI.btnMoney} min-h-[52px] w-full`}
+                  >
+                    <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
+                    <span>Vender huevos</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onOpenOtraSalida}
+                    className={`${FARM_UI.btnMoneyOutline} min-h-[52px] w-full`}
+                  >
+                    <ArrowUpRight className="h-6 w-6 shrink-0" strokeWidth={2} />
+                    <span>Salida sin venta</span>
+                  </button>
+                </div>
+
+                {ventasResumenLinea && (
+                  <button
+                    type="button"
+                    onClick={() => setShowVentasDiaModal(true)}
+                    className={`${FARM_UI.card} flex min-h-[48px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[13px] font-bold text-[#2B1D10] transition-colors hover:bg-[#FFFDF7] dark:text-[#FFF8EC]`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Banknote className="h-5 w-5 shrink-0 text-[#1E5A78] dark:text-[#7CC2E4]" strokeWidth={2} />
+                      <span>{ventasResumenLinea}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1 text-[#1E5A78] dark:text-[#7CC2E4]">
+                      Ver detalle
+                      <ChevronRight className="h-4 w-4" strokeWidth={2} />
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
-
-        {existingAlimentoDia && !editingAlimento ? (
-          <div className="mt-3 rounded-2xl border border-[#5B8C3A]/50 bg-[#EDF5E6] p-4 dark:border-[#82B95C]/45 dark:bg-[#233818]">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="flex items-center gap-1.5 text-sm font-extrabold text-[#2A4B16] dark:text-[#B9E29A]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  Alimento de hoy registrado: {formatNumber(alimBultosDisplay, 2)} bultos (
-                  {existingAlimentoDia.hora}, {existingAlimentoDia.autor})
-                </p>
-                <p className="mt-1 text-xs text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
-                  {selectedProducto ? `${selectedProducto.nombre} · ` : ''}
-                  {formatNumber(alimKgDisplay, 1)} kg · Agua:{' '}
-                  {formatNumber(existingAlimentoDia.litrosAgua, 0)} L
-                </p>
-                {existingAlimentoDia.observaciones && (
-                  <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-                    Obs.: {existingAlimentoDia.observaciones}
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingAlimento(true)}
-                  className={`${FARM_UI.btnSecondary} !min-h-[42px] px-4 text-xs`}
-                >
-                  <Edit3 className="h-3.5 w-3.5" />
-                  Editar
-                </button>
-                {isAdmin && onDeleteAlimentoDia && (
-                  <button
-                    type="button"
-                    onClick={() => setDeleteAlimConfirm(true)}
-                    className="inline-flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full border border-[#C8372D]/40 text-[#C8372D] hover:bg-[#FCE8E6] dark:border-[#E66358]/40 dark:text-[#FF8A80] dark:hover:bg-[#4A221F]"
-                    aria-label="Eliminar registro de alimento y agua"
-                  >
-                    <Trash2 className="h-4 w-4" strokeWidth={2.25} />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmitAlimento} className="mt-3 space-y-3">
-            {/* Selector de producto y saldo disponible */}
-            <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                  Concentrado de Bodega:
-                </label>
-                {selectedProductoEstado && (
-                  <span
-                    className={`text-xs font-extrabold tabular-nums-mono ${
-                      selectedProductoEstado.saldoBultos <= 0
-                        ? 'text-[#C8372D] dark:text-[#E66358]'
-                        : 'text-[#3F6B23] dark:text-[#82B95C]'
-                    }`}
-                  >
-                    Saldo: {formatNumber(selectedProductoEstado.saldoBultos, 1)} bultos (
-                    {formatNumber(selectedProductoEstado.saldoKg, 0)} kg)
-                  </span>
-                )}
-              </div>
-              {activeConcentradoProducts.length > 0 ? (
-                <select
-                  value={selectedProducto?.id ?? ''}
-                  onChange={(e) => {
-                    setAlimProdId(e.target.value);
-                    setBlockedConcentradoProdId(null);
-                    setAlimError(null);
-                  }}
-                  className={`${FARM_UI.input} mt-1.5 !min-h-[44px] !text-sm font-bold`}
-                >
-                  {activeConcentradoProducts.map((p) => {
-                    const st = concentradoEstadoHoy.productos.find((x) => x.producto.id === p.id);
-                    return (
-                      <option key={p.id} value={p.id}>
-                        {p.nombre} ({FASE_CONCENTRADO_LABELS[p.fase]}) · {p.kgPorBulto} kg — Hay{' '}
-                        {formatNumber(st?.saldoBultos ?? 0, 1)} bultos
-                      </option>
-                    );
-                  })}
-                </select>
-              ) : (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#C8372D] dark:text-[#E66358]">
-                  <span className="font-bold">No hay productos en la Bodega de concentrado.</span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenNuevaEntradaConcentrado(null)}
-                    className="rounded-full bg-[#3F6B23] px-3 py-1.5 font-bold text-white"
-                  >
-                    Nueva entrada de concentrado
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <StepperNumberInput
-                label={`Consumo (${alimModo === 'bultos' ? 'bultos' : 'kg'})`}
-                value={alimCantidad}
-                onChange={(v) => {
-                  setAlimCantidad(v);
-                  setAlimError(null);
-                }}
-                step={alimModo === 'bultos' ? 0.5 : 5}
-                allowDecimal
-                helperText={`Equivalente: ${formatNumber(alimKgPreview, 1)} kg (${kgPorBulto} kg/bulto)`}
-              />
-
-              <StepperNumberInput
-                label="Agua bebida (litros)"
-                value={alimAgua}
-                onChange={setAlimAgua}
-                step={10}
-                allowDecimal
-              />
-            </div>
-
-            <input
-              type="text"
-              value={alimObs}
-              onChange={(e) => setAlimObs(e.target.value)}
-              placeholder="Observaciones de alimento o agua (opcional)"
-              className={`${FARM_UI.input} !text-sm`}
-            />
-
-            {alimError && (
-              <div className="space-y-2 rounded-2xl border border-[#C8372D] bg-[#FDECEA] p-3 text-xs font-bold text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{alimError}</span>
-                </div>
-                {blockedConcentradoProdId && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenNuevaEntradaConcentrado(blockedConcentradoProdId)}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#3F6B23] px-3.5 text-xs font-bold text-white"
-                  >
-                    <PackagePlus className="h-3.5 w-3.5" />
-                    Registrar entrada de concentrado ahora
-                  </button>
-                )}
-              </div>
-            )}
-
-            {alimSavedMsg && (
-              <p className="text-xs font-bold text-[#3F6B23] dark:text-[#82B95C]">{alimSavedMsg}</p>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="submit"
-                className={`${FARM_UI.btnPrimary} min-h-[48px] flex-1 text-sm`}
-              >
-                <Save className="h-4 w-4" />
-                {existingAlimentoDia ? 'Guardar cambios de alimento' : 'Guardar alimento y agua'}
-              </button>
-              {existingAlimentoDia && (
-                <button
-                  type="button"
-                  onClick={() => setEditingAlimento(false)}
-                  className={`${FARM_UI.btnSecondary} min-h-[48px] px-4 text-sm`}
-                >
-                  Cancelar
-                </button>
-              )}
-            </div>
-          </form>
-        )}
-      </section>
+      )}
 
       {/* ========================================================================
-          PARTE C: AVES (MORTALIDAD, SELECCIÓN Y PESAJE)
+          PESTAÑA 2: ALIMENTO Y AGUA DEL DÍA (SIN TARJETA ENVOLVENTE)
       ======================================================================== */}
-      <section className={`${FARM_UI.card} p-4`}>
-        <form onSubmit={handleSubmitAves} className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      {activeSubTab === 'alimento' && (
+        <form onSubmit={handleSubmitAlimento} className="space-y-3 pb-28 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
             <div>
-              <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-                C. Aves (mortalidad y selección)
+              <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                Alimento y agua del día
               </h2>
-              <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-                Aves disponibles al inicio del día: {formatInteger(saldoPrevioAves)}
+              <p className={FARM_UI.helperText}>
+                Un solo registro diario por lote; editar ajusta el saldo sin duplicar.
               </p>
             </div>
-            {isAdmin && existingAvesDia && onDeleteAvesDia && (
+
+            {isAdmin && existingAlimentoDia && onDeleteAlimentoDia && (
               <button
                 type="button"
-                onClick={() => setDeleteAvesConfirm(true)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#C8372D]/40 px-3 text-xs font-bold text-[#C8372D] hover:bg-[#FCE8E6] dark:border-[#E66358]/40 dark:text-[#FF8A80] dark:hover:bg-[#4A221F]"
-                aria-label="Eliminar registro de aves del día"
+                onClick={() => setDeleteAlimConfirm(true)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[14px] border border-[#B3261E]/40 bg-[#FFFFFF] px-3.5 text-[13px] font-bold text-[#B3261E] hover:bg-[#FDECEB] dark:border-[#F27C74]/40 dark:bg-[#261B12] dark:text-[#FFDAD6] dark:hover:bg-[#4A1D19]"
+                aria-label="Eliminar registro de alimento y agua"
               >
-                <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                <Trash2 className="h-4 w-4" strokeWidth={2} />
                 Borrar
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {existingAlimentoDia && (
+            <div className={`${FARM_UI.alertSuccess} flex items-start gap-2.5 p-3.5 text-[13px] font-bold`}>
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2} />
+              <div>
+                <p>
+                  Registrado hoy: {formatNumber(alimBultosDisplay, 2)} bultos (
+                  {formatNumber(alimKgDisplay, 1)} kg) · Agua:{' '}
+                  {formatNumber(existingAlimentoDia.litrosAgua, 0)} L
+                </p>
+                <p className="mt-0.5 font-medium [text-wrap:balance]">
+                  Guardado a las {existingAlimentoDia.hora} por {existingAlimentoDia.autor}. Puedes
+                  ajustar los valores abajo y volver a guardar.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className={`${FARM_UI.card} space-y-4 p-4`}>
+            {/* Toggle segmentado Bultos / Kilos (48 px) */}
+            <div>
+              <span className="block text-[16px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]">
+                Unidad de registro
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Unidad de alimento"
+                className="mt-2 grid grid-cols-2 rounded-[16px] border border-[#E8D9B8] bg-[#FFFFFF] p-1 dark:border-[#4A3625] dark:bg-[#1A120B]"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={alimModo === 'bultos'}
+                  onClick={() => setAlimModo('bultos')}
+                  className={`min-h-[48px] rounded-[12px] text-[15px] font-bold transition-colors ${
+                    alimModo === 'bultos'
+                      ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                      : 'text-[#5E4630] dark:text-[#DFCEB4]'
+                  }`}
+                >
+                  Bultos
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={alimModo === 'kg'}
+                  onClick={() => setAlimModo('kg')}
+                  className={`min-h-[48px] rounded-[12px] text-[15px] font-bold transition-colors ${
+                    alimModo === 'kg'
+                      ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                      : 'text-[#5E4630] dark:text-[#DFCEB4]'
+                  }`}
+                >
+                  Kilos
+                </button>
+              </div>
+            </div>
+
+            {/* Selector completo de producto sin recorte */}
+            <div>
+              <span className="block text-[16px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]">
+                Producto de concentrado
+              </span>
+              {activeConcentradoProducts.length > 0 && selectedProducto ? (
+                <button
+                  type="button"
+                  onClick={() => setShowProductoPicker(true)}
+                  className="mt-2 flex min-h-[60px] w-full items-center justify-between gap-3 rounded-[16px] border border-[#D4C098] bg-[#FFFFFF] px-4 py-3 text-left transition-colors hover:bg-[#FFFDF7] dark:border-[#5C4531] dark:bg-[#1A120B] dark:hover:bg-[#312317]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[16px] font-bold leading-snug text-[#2B1D10] dark:text-[#FFF8EC]">
+                      {selectedProducto.nombre}
+                    </p>
+                    <p className="mt-0.5 text-[13px] font-medium text-[#5E4630] dark:text-[#DFCEB4]">
+                      {FASE_CONCENTRADO_LABELS[selectedProducto.fase]} ·{' '}
+                      {selectedProducto.kgPorBulto} kg/bulto
+                    </p>
+                  </div>
+                  <ChevronDown className="h-5 w-5 shrink-0 text-[#5E4630] dark:text-[#DFCEB4]" strokeWidth={2} />
+                </button>
+              ) : (
+                <div className={`${FARM_UI.alertDanger} mt-2 flex flex-wrap items-center justify-between gap-2 p-3.5 text-[13px]`}>
+                  <span className="font-bold">No hay productos en la Bodega de concentrado.</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenNuevaEntradaConcentrado(null)}
+                    className={`${FARM_UI.btnGreenOutline} min-h-[52px]`}
+                  >
+                    <PackagePlus className="h-6 w-6 shrink-0" strokeWidth={2} />
+                    <span>Recibir concentrado</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Saldo en bodega en texto claro o alerta roja si agotado */}
+              {selectedProductoEstado && (
+                <p
+                  className={`mt-2 text-[14px] font-bold tabular-nums ${
+                    selectedProductoEstado.saldoBultos <= 0
+                      ? 'text-[#B3261E] dark:text-[#F27C74]'
+                      : 'text-[#1F4A2A] dark:text-[#7CD481]'
+                  }`}
+                >
+                  En bodega: {formatNumber(selectedProductoEstado.saldoBultos, 1)} bultos (
+                  {formatInteger(selectedProductoEstado.saldoKg)} kg)
+                </p>
+              )}
+            </div>
+
+            {/* Consumo */}
             <StepperNumberInput
-              label="Mortalidad"
-              value={avesMort}
+              label={`Consumo (${alimModo === 'bultos' ? 'bultos' : 'kilos'})`}
+              value={alimCantidad}
               onChange={(v) => {
-                setAvesMort(v);
-                setAvesError(null);
+                setAlimCantidad(v);
+                setAlimError(null);
+                setBlockedConcentradoProdId(null);
               }}
-              step={1}
-              helperText="Aves muertas hoy"
+              step={alimModo === 'bultos' ? 0.5 : 5}
+              allowDecimal
+              helperText={`Equivalente: ${formatNumber(alimKgPreview, 1)} kg (${kgPorBulto} kg/bulto)`}
+              errorText={alimError}
             />
+
+            {alimError && blockedConcentradoProdId && (
+              <button
+                type="button"
+                onClick={() => onOpenNuevaEntradaConcentrado(blockedConcentradoProdId)}
+                className={`${FARM_UI.btnGreenOutline} min-h-[52px] w-full`}
+              >
+                <PackagePlus className="h-6 w-6 shrink-0" strokeWidth={2} />
+                <span>Recibir concentrado</span>
+              </button>
+            )}
+
+            {/* Agua bebida */}
             <StepperNumberInput
-              label="Selección / descarte"
-              value={avesSel}
+              label="Agua bebida (litros)"
+              value={alimAgua}
               onChange={(v) => {
-                setAvesSel(v);
-                setAvesError(null);
+                setAlimAgua(v);
+                setAlimError(null);
               }}
-              step={1}
-              helperText="Aves retiradas por selección"
+              step={10}
+              allowDecimal
+              helperText="Total de litros consumidos hoy por el galpón"
             />
+
+            {/* Novedades */}
+            <div>
+              <label
+                htmlFor="alim-obs"
+                className="block text-[16px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]"
+              >
+                Novedades (opcional)
+              </label>
+              <input
+                id="alim-obs"
+                type="text"
+                value={alimObs}
+                onChange={(e) => setAlimObs(e.target.value)}
+                placeholder="Ej. Cambio de bache o revisión de bebederos"
+                className={`${FARM_UI.input} mt-1.5`}
+              />
+            </div>
           </div>
 
-          <div className="border-t border-[#E8D6BC] pt-3 dark:border-[#5C402D]">
+          {/* Sección Bodega de concentrado (solo en pestaña Alimento) */}
+          <div className="space-y-3 pt-2">
+            <div className="px-0.5">
+              <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                Bodega de concentrado
+              </h2>
+              <p className={FARM_UI.helperText}>
+                Registra los bultos de concentrado que llegan a la finca
+              </p>
+            </div>
             <button
               type="button"
-              onClick={() => setShowExtrasAves((v) => !v)}
-              className="flex min-h-[44px] w-full items-center justify-between text-left text-sm font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]"
+              onClick={() => onOpenNuevaEntradaConcentrado(selectedProducto?.id)}
+              className={`${FARM_UI.btnGreenOutline} min-h-[52px] w-full`}
             >
-              <span>Pesaje semanal o venta de gallina de descarte (opcional)</span>
-              {showExtrasAves ? (
-                <ChevronUp className="h-4 w-4" strokeWidth={2.25} />
-              ) : (
-                <ChevronDown className="h-4 w-4" strokeWidth={2.25} />
-              )}
+              <PackagePlus className="h-6 w-6 shrink-0" strokeWidth={2} />
+              <span>Recibir concentrado</span>
             </button>
+          </div>
 
-            {showExtrasAves && (
-              <div className="mt-3 space-y-3">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Botón Guardar fijo encima de la barra inferior */}
+          <div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom,0px))] z-20 border-t border-[#E8D9B8] bg-[#FFFDF7] px-3 py-2.5 dark:border-[#4A3625] dark:bg-[#261B12] lg:sticky lg:bottom-4 lg:rounded-[16px] lg:border lg:bg-[#FFFFFF] lg:px-4 lg:shadow-lg dark:lg:bg-[#261B12]">
+            <div className="mx-auto max-w-6xl">
+              <button
+                type="submit"
+                disabled={savingAlim}
+                className={`${FARM_UI.btnPrimary} min-h-[56px] w-full text-base`}
+              >
+                {savingAlim ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2} />
+                    Guardando...
+                  </>
+                ) : alimSavedAt ? (
+                  <>
+                    <Check className="h-5 w-5" strokeWidth={2} />
+                    Guardado ✓ {alimSavedAt}
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-5 w-5" strokeWidth={2} />
+                    {existingAlimentoDia ? 'Guardar cambios de alimento' : 'Guardar alimento y agua'}
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* ========================================================================
+          PESTAÑA 3: AVES (SIN TARJETA CONTENEDORA ENVOLVENTE)
+      ======================================================================== */}
+      {activeSubTab === 'aves' && (
+        <form onSubmit={handleSubmitAves} className="space-y-3 pb-28 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+            <div>
+              <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                Aves del día
+              </h2>
+              <p className={`${FARM_UI.helperText} tabular-nums`}>
+                Aves disponibles al iniciar el día: {formatInteger(saldoPrevioAves)}
+              </p>
+            </div>
+
+            {isAdmin && existingAvesDia && onDeleteAvesDia && (
+              <button
+                type="button"
+                onClick={() => setDeleteAvesConfirm(true)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[14px] border border-[#B3261E]/40 bg-[#FFFFFF] px-3.5 text-[13px] font-bold text-[#B3261E] hover:bg-[#FDECEB] dark:border-[#F27C74]/40 dark:bg-[#261B12] dark:text-[#FFDAD6] dark:hover:bg-[#4A1D19]"
+                aria-label="Eliminar registro de aves del día"
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={2} />
+                Borrar
+              </button>
+            )}
+          </div>
+
+          <div className={`${FARM_UI.card} space-y-4 p-4`}>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <StepperNumberInput
+                label="Mortalidad"
+                value={avesMort}
+                onChange={(v) => {
+                  setAvesMort(v);
+                  setAvesError(null);
+                }}
+                step={1}
+                helperText="Aves muertas hoy"
+              />
+              <StepperNumberInput
+                label="Selección / descarte"
+                value={avesSel}
+                onChange={(v) => {
+                  setAvesSel(v);
+                  setAvesError(null);
+                }}
+                step={1}
+                helperText="Aves retiradas por selección"
+              />
+            </div>
+
+            {/* Acordeón 1: Pesaje semanal (separado por línea fina sin caja interna durazno) */}
+            <div className="border-t border-[#E8D9B8] pt-2 dark:border-[#4A3625]">
+              <button
+                type="button"
+                onClick={() => setShowPesajeAccordion((v) => !v)}
+                className="flex min-h-[48px] w-full items-center justify-between text-left text-[15px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]"
+              >
+                <span>Pesaje semanal</span>
+                {showPesajeAccordion ? (
+                  <ChevronUp className="h-5 w-5 shrink-0 text-[#5E4630] dark:text-[#DFCEB4]" strokeWidth={2} />
+                ) : (
+                  <ChevronDown className="h-5 w-5 shrink-0 text-[#5E4630] dark:text-[#DFCEB4]" strokeWidth={2} />
+                )}
+              </button>
+
+              {showPesajeAccordion && (
+                <div className="grid grid-cols-1 gap-3 pb-2 pt-2 sm:grid-cols-2">
                   <div>
-                    <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <label
+                      htmlFor="aves-peso"
+                      className="block text-[15px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]"
+                    >
                       Peso muestra ave (g)
                     </label>
                     <input
+                      id="aves-peso"
                       type="number"
                       inputMode="decimal"
                       min={0}
                       value={avesPeso}
+                      onFocus={(e) => e.currentTarget.select()}
                       onChange={(e) => setAvesPeso(e.target.value)}
-                      placeholder="Opcional"
-                      className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
+                      placeholder="0"
+                      className={`${FARM_UI.input} mt-1.5 h-[56px] text-center text-[24px] font-bold tabular-nums`}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <label
+                      htmlFor="aves-unif"
+                      className="block text-[15px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]"
+                    >
                       Uniformidad (%)
                     </label>
                     <input
+                      id="aves-unif"
                       type="number"
                       inputMode="decimal"
                       min={0}
                       max={100}
                       value={avesUnif}
+                      onFocus={(e) => e.currentTarget.select()}
                       onChange={(e) => setAvesUnif(e.target.value)}
-                      placeholder="Opcional"
-                      className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
+                      placeholder="0"
+                      className={`${FARM_UI.input} mt-1.5 h-[56px] text-center text-[24px] font-bold tabular-nums`}
                     />
                   </div>
                 </div>
+              )}
+            </div>
 
-                {esProduccion && (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {/* Acordeón 2: Venta de gallina de descarte (etapa de Producción) */}
+            {esProduccion && (
+              <div className="border-t border-[#E8D9B8] pt-2 dark:border-[#4A3625]">
+                <button
+                  type="button"
+                  onClick={() => setShowDescarteAccordion((v) => !v)}
+                  className="flex min-h-[48px] w-full items-center justify-between text-left text-[15px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]"
+                >
+                  <span>Venta de gallina de descarte</span>
+                  {showDescarteAccordion ? (
+                    <ChevronUp className="h-5 w-5 shrink-0 text-[#5E4630] dark:text-[#DFCEB4]" strokeWidth={2} />
+                  ) : (
+                    <ChevronDown className="h-5 w-5 shrink-0 text-[#5E4630] dark:text-[#DFCEB4]" strokeWidth={2} />
+                  )}
+                </button>
+
+                {showDescarteAccordion && (
+                  <div className="space-y-3 pb-2 pt-2">
                     <StepperNumberInput
                       label="Descarte vendidas"
                       value={avesDescarteCant}
                       onChange={setAvesDescarteCant}
                       step={1}
                     />
-                    <div>
-                      <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                        Precio c/u (COP)
-                      </label>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        value={avesDescartePrecio}
-                        onChange={(e) => setAvesDescartePrecio(e.target.value)}
-                        className={`${FARM_UI.input} mt-1.5 tabular-nums-mono`}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                        Comprador
-                      </label>
-                      <input
-                        type="text"
-                        value={avesDescarteComprador}
-                        onChange={(e) => setAvesDescarteComprador(e.target.value)}
-                        placeholder="Opcional"
-                        className={`${FARM_UI.input} mt-1.5`}
-                      />
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="aves-descarte-precio"
+                          className="block text-[15px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]"
+                        >
+                          Precio c/u (COP)
+                        </label>
+                        <input
+                          id="aves-descarte-precio"
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          value={avesDescartePrecio}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => setAvesDescartePrecio(e.target.value)}
+                          placeholder="0"
+                          className={`${FARM_UI.input} mt-1.5 h-[56px] text-center text-[24px] font-bold tabular-nums`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="aves-descarte-comprador"
+                          className="block text-[15px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]"
+                        >
+                          Comprador
+                        </label>
+                        <input
+                          id="aves-descarte-comprador"
+                          type="text"
+                          value={avesDescarteComprador}
+                          onChange={(e) => setAvesDescarteComprador(e.target.value)}
+                          placeholder="Nombre del comprador"
+                          className={`${FARM_UI.input} mt-1.5 h-[56px]`}
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
               </div>
             )}
+
+            <div className="border-t border-[#E8D9B8] pt-3 dark:border-[#4A3625]">
+              <label
+                htmlFor="aves-obs"
+                className="block text-[16px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]"
+              >
+                Novedades (opcional)
+              </label>
+              <input
+                id="aves-obs"
+                type="text"
+                value={avesObs}
+                onChange={(e) => setAvesObs(e.target.value)}
+                placeholder="Novedades de mortalidad o manejo"
+                className={`${FARM_UI.input} mt-1.5`}
+              />
+            </div>
+
+            {avesError && (
+              <div className={`${FARM_UI.alertDanger} flex items-start gap-2 p-3.5 text-[13px] font-bold`}>
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2} />
+                <span>{avesError}</span>
+              </div>
+            )}
           </div>
 
-          <input
-            type="text"
-            value={avesObs}
-            onChange={(e) => setAvesObs(e.target.value)}
-            placeholder="Novedades de mortalidad o manejo de aves (opcional)"
-            className={`${FARM_UI.input} !text-sm`}
-          />
-
-          {avesError && (
-            <div className="flex items-start gap-2 rounded-2xl border border-[#C8372D] bg-[#FDECEA] p-3 text-xs font-bold text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{avesError}</span>
-            </div>
-          )}
-
-          {avesSavedMsg && (
-            <p className="text-xs font-bold text-[#3F6B23] dark:text-[#82B95C]">{avesSavedMsg}</p>
-          )}
-
-          <button type="submit" className={`${FARM_UI.btnPrimary} min-h-[48px] w-full text-sm`}>
-            <Save className="h-4 w-4" />
-            Guardar aves
-          </button>
-        </form>
-      </section>
-
-      {/* Ventas y otras salidas del día */}
-      {(() => {
-        const ventasDelDia = ventasHuevo.filter(
-          (v) => !v.eliminadoEn && v.estado !== 'anulada' && v.fecha === fecha
-        );
-        const otrasDelDia = otrasSalidasHuevo.filter((o) => !o.eliminadoEn && o.fecha === fecha);
-        return (
-          <section className={`${FARM_UI.card} p-4`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-                  Ventas y salidas de bodega ({formatDateCO(fecha)})
-                </h2>
-                <p className="text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
-                  Bodega única de toda la granja
-                </p>
-              </div>
+          {/* Botón Guardar fijo encima de la barra inferior */}
+          <div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom,0px))] z-20 border-t border-[#E8D9B8] bg-[#FFFDF7] px-3 py-2.5 dark:border-[#4A3625] dark:bg-[#261B12] lg:sticky lg:bottom-4 lg:rounded-[16px] lg:border lg:bg-[#FFFFFF] lg:px-4 lg:shadow-lg dark:lg:bg-[#261B12]">
+            <div className="mx-auto max-w-6xl">
               <button
-                type="button"
-                onClick={onOpenNuevaVenta}
-                className={`${FARM_UI.btnYolk} min-h-[42px] px-4 text-xs`}
+                type="submit"
+                disabled={savingAves}
+                className={`${FARM_UI.btnPrimary} min-h-[56px] w-full text-base`}
               >
-                <ShoppingBag className="h-3.5 w-3.5" strokeWidth={2.25} />
-                Nueva venta
+                {savingAves ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2} />
+                    Guardando...
+                  </>
+                ) : avesSavedAt ? (
+                  <>
+                    <Check className="h-5 w-5" strokeWidth={2} />
+                    Guardado ✓ {avesSavedAt}
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-5 w-5" strokeWidth={2} />
+                    Guardar aves
+                  </>
+                )}
               </button>
             </div>
-            {ventasDelDia.length === 0 && otrasDelDia.length === 0 ? (
-              <p className="mt-2 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-                Aún no hay ventas ni otras salidas registradas para este día.
-              </p>
-            ) : (
-              <div className="mt-2.5 divide-y divide-[#E8D6BC] text-xs dark:divide-[#5C402D]">
-                {ventasDelDia.map((v) => (
-                  <div key={v.id} className="flex items-center justify-between gap-2 py-2.5">
-                    <div className="min-w-0">
-                      <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
-                        Venta · {v.clienteNombre} {v.numeroFactura ? `(${v.numeroFactura})` : ''}
-                      </p>
-                      <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">
-                        {v.items
-                          .map(
-                            (it) =>
-                              `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} h.`
-                          )
-                          .join(' · ')}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="font-bold tabular-nums-mono">
-                        {formatInteger(v.totalHuevos)} huevos
-                      </p>
-                      {isAdmin && (
-                        <p className="font-bold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
-                          {formatCOP(v.totalCobrarCOP)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {otrasDelDia.map((o) => (
-                  <div key={o.id} className="flex items-center justify-between gap-2 py-2.5">
-                    <span>
-                      Otra salida ({o.motivo}) · {getCalidadLabel(o.calidad)}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold tabular-nums-mono">
-                        {formatInteger(o.cantidadHuevos)} huevos
-                      </span>
-                      {isAdmin && onDeleteOtraSalida && (
-                        <button
-                          type="button"
-                          onClick={() => setDeleteOtraSalidaTarget(o)}
-                          className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FCE8E6] dark:text-[#E66358] dark:hover:bg-[#4A221F]"
-                          aria-label="Eliminar otra salida"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })()}
-
-      {/* Indicadores instantáneos del día */}
-      <section className={`${FARM_UI.cardSoft} p-4`}>
-        <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-          Resumen en vivo ({formatDateCO(fecha)})
-        </h3>
-        <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] p-3 dark:border-[#5C402D] dark:bg-[#33231A]">
-            <p className="text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
-              % Producción {esProduccion && !diaCerrado ? '(parcial)' : ''}
-            </p>
-            <p className="font-display mt-1 tabular-nums-mono text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-              {esProduccion ? formatPercent(pctProduccionDia, 1) : 'Levante'}
-            </p>
-            {esProduccion && (
-              <div className="mt-1 flex items-center justify-between text-xs">
-                <span className="text-[#6B4A2E] dark:text-[#DFC5A6]">
-                  Guía: {formatPercent(guiaProd?.pctProduccion ?? null, 1)}
-                </span>
-                <TrafficBadge
-                  {...evaluateTrafficLight(pctProduccionDia, guiaProd?.pctProduccion ?? null, false)}
-                  compact
-                />
-              </div>
-            )}
           </div>
+        </form>
+      )}
 
-          <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] p-3 dark:border-[#5C402D] dark:bg-[#33231A]">
-            <p className="text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
-              Alimento por ave
-            </p>
-            <p className="font-display mt-1 tabular-nums-mono text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-              {gAveDiaHoy !== null ? `${formatNumber(gAveDiaHoy, 1)} g` : '-'}
-            </p>
-            <div className="mt-1 flex items-center justify-between text-xs">
-              <span className="text-[#6B4A2E] dark:text-[#DFC5A6]">
-                Guía:{' '}
-                {(esProduccion ? guiaProd?.consumoGAveDia : guiaLev?.consumoGAveDia) !== undefined
-                  ? `${formatNumber(
+      {/* ========================================================================
+          PESTAÑA 4: RESUMEN DEL DÍA (CUADRÍCULA DE 2 COLUMNAS)
+      ======================================================================== */}
+      {activeSubTab === 'resumen' && (
+        <section className="space-y-3 pt-1">
+          <div className="grid grid-cols-2 items-stretch gap-3">
+            <MetricCard
+              title="% de postura"
+              value={
+                !esProduccion
+                  ? 'Levante'
+                  : pctProduccionDia !== null
+                  ? formatPercent(pctProduccionDia, 1)
+                  : 'Sin datos aún'
+              }
+              guideLine={
+                esProduccion
+                  ? guiaProd
+                    ? `Guía ${formatPercent(guiaProd.pctProduccion, 1)}`
+                    : 'Sin guía esta semana'
+                  : `Semana ${semana}`
+              }
+              hasGuide={Boolean(esProduccion ? guiaProd : guiaLev)}
+              semaforo={
+                esProduccion
+                  ? evaluateTrafficLight(pctProduccionDia, guiaProd?.pctProduccion ?? null, false)
+                  : undefined
+              }
+            />
+
+            <MetricCard
+              title="Alimento por ave"
+              value={gAveDiaHoy !== null ? `${formatNumber(gAveDiaHoy, 1)} g` : 'Sin datos aún'}
+              guideLine={
+                (esProduccion ? guiaProd?.consumoGAveDia : guiaLev?.consumoGAveDia) !== undefined
+                  ? `Guía ${formatNumber(
                       (esProduccion ? guiaProd?.consumoGAveDia : guiaLev?.consumoGAveDia) ?? 0,
                       1
                     )} g`
-                  : '-'}
-              </span>
-              <TrafficBadge
-                {...evaluateTrafficLight(
-                  gAveDiaHoy,
-                  (esProduccion ? guiaProd?.consumoGAveDia : guiaLev?.consumoGAveDia) ?? null,
-                  false
-                )}
-                compact
-              />
+                  : 'Sin guía esta semana'
+              }
+              hasGuide={(esProduccion ? guiaProd?.consumoGAveDia : guiaLev?.consumoGAveDia) !== undefined}
+              semaforo={evaluateTrafficLight(
+                gAveDiaHoy,
+                (esProduccion ? guiaProd?.consumoGAveDia : guiaLev?.consumoGAveDia) ?? null,
+                false
+              )}
+            />
+
+            <MetricCard
+              title="Saldo de aves"
+              value={formatInteger(avesVivasDia)}
+              subtitle="Aves vivas del lote"
+              guideLine={`Inicio del día ${formatInteger(saldoPrevioAves)}`}
+            />
+
+            <MetricCard
+              title="Mortalidad del día"
+              value={
+                mortalidadDiaTotal !== null ? formatInteger(mortalidadDiaTotal) : 'Sin datos aún'
+              }
+              subtitle={
+                mortalidadDiaPct !== null
+                  ? `${formatNumber(mortalidadDiaPct, 2)} % del día`
+                  : 'Sin registros hoy'
+              }
+              guideLine={
+                (esProduccion ? guiaProd?.mortalidadAcumPct : guiaLev?.mortalidadAcumPct) !== undefined
+                  ? `Guía sem. ${formatPercent(
+                      esProduccion ? guiaProd?.mortalidadAcumPct : guiaLev?.mortalidadAcumPct,
+                      2
+                    )}`
+                  : 'Sin guía esta semana'
+              }
+            />
+          </div>
+
+          <div className={`${FARM_UI.card} flex items-center justify-between gap-3 p-4`}>
+            <div className="flex items-start gap-2.5">
+              <HelpCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+              <div>
+                <p className="text-[14px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
+                  {lote.numeroLote} · Galpón {lote.numeroGalpon}
+                </p>
+                <p className={FARM_UI.helperText}>
+                  Día {diaVida} · Semana {semana} ({esProduccion ? 'Producción' : 'Levante'})
+                </p>
+              </div>
             </div>
           </div>
-
-          <div className="rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] p-3 dark:border-[#5C402D] dark:bg-[#33231A]">
-            <p className="text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
-              Saldo de aves
-            </p>
-            <p className="font-display mt-1 tabular-nums-mono text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-              {formatInteger(avesVivasDia)}
-            </p>
-            <p className="mt-1 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-              Aves vivas del lote
-            </p>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
+      </div>
 
       {/* ========================================================================
-          MODAL + NUEVA RECOGIDA (sin alimento nunca dentro)
+          MODAL SELECTOR DE PRODUCTO DE CONCENTRADO (2 LÍNEAS COMPLETAS)
+      ======================================================================== */}
+      {showProductoPicker && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#1A120B]/65 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Seleccionar concentrado"
+        >
+          <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-t-[24px] border border-[#E8D9B8] bg-[#FFFFFF] p-5 shadow-xl sm:rounded-[24px] dark:border-[#4A3625] dark:bg-[#261B12]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                Elegir concentrado
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowProductoPicker(false)}
+                className="flex h-12 w-12 min-h-[48px] min-w-[48px] items-center justify-center rounded-full text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4]"
+                aria-label="Cerrar selector"
+              >
+                <X className="h-5 w-5" strokeWidth={2} />
+              </button>
+            </div>
+            <div className="mt-3 space-y-2">
+              {activeConcentradoProducts.map((p) => {
+                const st = concentradoEstadoHoy.productos.find((x) => x.producto.id === p.id);
+                const selected = p.id === selectedProducto?.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setAlimProdId(p.id);
+                      setBlockedConcentradoProdId(null);
+                      setAlimError(null);
+                      setShowProductoPicker(false);
+                    }}
+                    className={`flex min-h-[64px] w-full items-center justify-between gap-3 rounded-[16px] border p-3.5 text-left transition-colors ${
+                      selected
+                        ? 'border-2 border-[#1F4A2A] bg-[#EAF5EB] dark:border-[#7CD481] dark:bg-[#1B341E]'
+                        : 'border-[#E8D9B8] bg-[#FFF8EC] hover:bg-[#F5EBD6] dark:border-[#4A3625] dark:bg-[#1A120B]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[16px] font-bold leading-snug text-[#2B1D10] dark:text-[#FFF8EC]">
+                        {p.nombre}
+                      </p>
+                      <p className="mt-0.5 text-[13px] font-medium text-[#5E4630] dark:text-[#DFCEB4]">
+                        {FASE_CONCENTRADO_LABELS[p.fase]} · {p.kgPorBulto} kg/bulto
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-[10px] px-2.5 py-1 text-[13px] font-bold tabular-nums ${
+                        (st?.saldoBultos ?? 0) <= 0
+                          ? 'bg-[#FDECEB] text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#FFDAD6]'
+                          : 'bg-[#FFFFFF] text-[#1F4A2A] dark:bg-[#261B12] dark:text-[#7CD481]'
+                      }`}
+                    >
+                      {formatNumber(st?.saldoBultos ?? 0, 1)} bultos
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================
+          MODAL DETALLE DE VENTAS Y SALIDAS DEL DÍA
+      ======================================================================== */}
+      {showVentasDiaModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#1A120B]/65 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ventas y salidas del día"
+        >
+          <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-t-[24px] border border-[#E8D9B8] bg-[#FFFFFF] p-5 shadow-xl sm:rounded-[24px] dark:border-[#4A3625] dark:bg-[#261B12]">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                  Ventas y salidas ({formatDateCO(fecha)})
+                </h3>
+                <p className={FARM_UI.helperText}>Huevos en bodega de toda la granja</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowVentasDiaModal(false)}
+                className="flex h-12 w-12 min-h-[48px] min-w-[48px] items-center justify-center rounded-full text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4]"
+                aria-label="Cerrar"
+              >
+                <X className="h-5 w-5" strokeWidth={2} />
+              </button>
+            </div>
+
+            <div className="mt-3 divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
+              {ventasDelDia.map((v) => (
+                <div key={v.id} className="flex items-center justify-between gap-2 py-3 text-[14px]">
+                  <div className="min-w-0">
+                    <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
+                      Venta · {v.clienteNombre} {v.numeroFactura ? `(${v.numeroFactura})` : ''}
+                    </p>
+                    <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
+                      {v.items
+                        .map(
+                          (it) =>
+                            `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} huevos`
+                        )
+                        .join(' · ')}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="font-bold tabular-nums">{formatInteger(v.totalHuevos)} huevos</p>
+                    {isAdmin && (
+                      <p className="font-bold text-[#1F4A2A] tabular-nums dark:text-[#7CD481]">
+                        {formatCOP(v.totalCobrarCOP)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+
+              {otrasDelDia.map((o) => (
+                <div key={o.id} className="flex items-center justify-between gap-2 py-3 text-[14px]">
+                  <span>
+                    Salida sin venta ({o.motivo}) · {getCalidadLabel(o.calidad)}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold tabular-nums">
+                      {formatInteger(o.cantidadHuevos)} huevos
+                    </span>
+                    {isAdmin && onDeleteOtraSalida && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteOtraSalidaTarget(o)}
+                        className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#B3261E] hover:bg-[#FDECEB] dark:text-[#FFDAD6] dark:hover:bg-[#4A1D19]"
+                        aria-label="Eliminar salida sin venta"
+                      >
+                        <Trash2 className="h-4 w-4" strokeWidth={2} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================
+          MODAL ANOTAR RECOGIDA (sin alimento nunca dentro)
       ======================================================================== */}
       {showRecogidaModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[#241710]/65 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#1A120B]/65 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleSubmitRecogida}
-            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[28px] border border-[#DCC3A1] bg-[#FFFDF7] p-5 shadow-xl sm:rounded-[28px] dark:border-[#5C402D] dark:bg-[#33231A]"
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[24px] border border-[#E8D9B8] bg-[#FFFFFF] p-5 shadow-xl sm:rounded-[24px] dark:border-[#4A3625] dark:bg-[#261B12]"
           >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F2A81D] text-[#3B2314]">
-                  <Egg className="h-5 w-5" strokeWidth={2.25} />
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#F2A81D] text-[#2B1D10]">
+                  <Egg className="h-6 w-6" strokeWidth={2} />
                 </div>
                 <div>
-                  <h3 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-                    {editingRecogida ? 'Editar recogida' : 'Nueva recogida de huevo'}
+                  <h3 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                    {editingRecogida ? 'Editar recogida' : 'Anotar recogida de huevo'}
                   </h3>
-                  <p className="text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <p className={FARM_UI.helperText}>
                     {formatDateCO(fecha)} · Registra: {activeUser.nombre}
                   </p>
                 </div>
@@ -2017,23 +2693,24 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowRecogidaModal(false)}
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#6B4A2E] hover:bg-[#F7EBD5] dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]"
+                className="flex h-12 w-12 min-h-[48px] min-w-[48px] items-center justify-center rounded-full text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4]"
+                aria-label="Cerrar"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" strokeWidth={2} />
               </button>
             </div>
 
-            <div className="mt-4 space-y-3.5">
+            <div className="mt-4 space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <label className="block text-[14px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]">
                     Lote (Galpón)
                   </label>
                   <select
                     value={recLoteId}
                     onChange={(e) => setRecLoteId(e.target.value)}
                     disabled={Boolean(editingRecogida)}
-                    className={`${FARM_UI.input} mt-1 !min-h-[46px] !text-sm font-bold disabled:opacity-70`}
+                    className={`${FARM_UI.input} mt-1.5 font-bold disabled:opacity-70`}
                   >
                     {lotes.map((l) => (
                       <option key={l.id} value={l.id}>
@@ -2044,14 +2721,14 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <label className="block text-[14px] font-semibold text-[#2B1D10] dark:text-[#FFF8EC]">
                     Hora de recogida
                   </label>
                   <input
                     type="time"
                     value={recHora}
                     onChange={(e) => setRecHora(e.target.value)}
-                    className={`${FARM_UI.input} mt-1 !min-h-[46px] !text-sm font-bold tabular-nums-mono`}
+                    className={`${FARM_UI.input} mt-1.5 font-bold tabular-nums`}
                   />
                 </div>
               </div>
@@ -2069,8 +2746,8 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
 
               {/* Aviso preventivo en vivo si supera 100 % de aves vivas */}
               {Number(recCantidad || 0) > recModalAvesVivas && recModalAvesVivas > 0 && (
-                <div className="flex items-start gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] p-3 text-xs font-bold text-[#6B4200] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FCE09A]">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className={`${FARM_UI.alertWarning} flex items-start gap-2 p-3 text-[13px] font-bold`}>
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
                   <span>
                     Aviso: esta recogida supera las aves vivas ({formatInteger(recModalAvesVivas)}).
                     Si guardas así, quedará marcada &ldquo;Por verificar&rdquo;.
@@ -2079,24 +2756,29 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
               )}
 
               {/* Clasificación opcional dentro de la recogida */}
-              <div className="rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/70 p-3 dark:border-[#5C402D] dark:bg-[#241710]">
+              <div className="rounded-[16px] border border-[#E8D9B8] bg-[#FFFDF7] p-3 dark:border-[#4A3625] dark:bg-[#1A120B]">
                 <button
                   type="button"
                   onClick={() => setRecShowClasif((v) => !v)}
-                  className="flex min-h-[40px] w-full items-center justify-between text-left text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]"
+                  className="flex min-h-[48px] w-full items-center justify-between text-left text-[15px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]"
                 >
                   <span>Clasificación por calidad ahora (opcional)</span>
-                  {recShowClasif ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  {recShowClasif ? (
+                    <ChevronUp className="h-5 w-5" strokeWidth={2} />
+                  ) : (
+                    <ChevronDown className="h-5 w-5" strokeWidth={2} />
+                  )}
                 </button>
                 {!recShowClasif ? (
-                  <p className="mt-1 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
-                    Si no clasificas aquí, estos huevos entran a Bodega hoy como &ldquo;Sin clasificar&rdquo; para clasificarlos después.
+                  <p className={`mt-1 ${FARM_UI.helperText}`}>
+                    Si no clasificas aquí, estos huevos entran como &ldquo;Sin clasificar&rdquo; para
+                    clasificarlos después.
                   </p>
                 ) : (
                   <div className="mt-2.5 space-y-3">
-                    <p className="text-[11px] font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <p className="text-[13px] font-bold text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
                       Clasificados aquí: {formatInteger(recModalTotalClasif)} /{' '}
-                      {formatInteger(Number(recCantidad || 0))} h.
+                      {formatInteger(Number(recCantidad || 0))} huevos
                     </p>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {TODAS_CATEGORIAS_HUEVO.map((cat) => (
@@ -2106,11 +2788,13 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                             type="number"
                             inputMode="numeric"
                             min={0}
+                            placeholder="0"
                             value={recClasif[cat.key]}
+                            onFocus={(e) => e.currentTarget.select()}
                             onChange={(e) =>
                               setRecClasif((p) => ({ ...p, [cat.key]: e.target.value }))
                             }
-                            className={`${FARM_UI.input} !min-h-[40px] !text-xs font-bold tabular-nums-mono`}
+                            className={`${FARM_UI.input} h-[48px] text-center font-bold tabular-nums`}
                           />
                         </div>
                       ))}
@@ -2120,15 +2804,28 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
               </div>
 
               {recError && (
-                <div className="flex items-start gap-2 rounded-2xl border border-[#C8372D] bg-[#FDECEA] p-3 text-xs font-bold text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className={`${FARM_UI.alertDanger} flex items-start gap-2 p-3 text-[13px] font-bold`}>
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
                   <span>{recError}</span>
                 </div>
               )}
 
-              <button type="submit" className={`${FARM_UI.btnPrimary} min-h-[50px] w-full text-sm`}>
-                <Save className="h-4 w-4" />
-                {editingRecogida ? 'Guardar cambios de recogida' : 'Guardar recogida'}
+              <button
+                type="submit"
+                disabled={savingRecogida}
+                className={`${FARM_UI.btnPrimary} min-h-[56px] w-full text-base`}
+              >
+                {savingRecogida ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2} />
+                    Guardando...
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-5 w-5" strokeWidth={2} />
+                    {editingRecogida ? 'Guardar cambios de recogida' : 'Guardar recogida'}
+                  </>
+                )}
               </button>
             </div>
           </form>
@@ -2192,7 +2889,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
 
       <ConfirmModal
         open={Boolean(deleteOtraSalidaTarget)}
-        title="Eliminar otra salida"
+        title="Eliminar salida sin venta"
         description={
           deleteOtraSalidaTarget
             ? `¿Eliminar esta salida de ${formatInteger(

@@ -321,13 +321,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex min-w-0 items-center gap-3">
             <HenNestIllustration className="hidden h-16 w-20 shrink-0 sm:block" />
             <div className="min-w-0">
-              <p className="text-xs font-extrabold uppercase tracking-wide text-[#C8372D] dark:text-[#F7BC46]">
+              <p className="text-[13px] font-extrabold uppercase tracking-wide text-[#1F4A2A] dark:text-[#7CD481]">
                 {getGreetingByHour(lote.razonSocial)}
               </p>
-              <h1 className="font-display mt-0.5 text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+              <h1 className="font-display mt-0.5 text-xl font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Inicio — {lote.numeroLote}
               </h1>
-              <p className="text-xs font-medium text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <p className="text-[13px] font-medium text-[#5E4630] dark:text-[#DFCEB4]">
                 {lote.lineaGenetica} · Galpón {lote.numeroGalpon} ·{' '}
                 {getClimaFromAltitud(lote.altitud)}
               </p>
@@ -337,33 +337,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <HelpButton
               title="Inicio del lote"
-              body="Aquí ves cómo va tu granja hoy y semana por semana frente a la guía genética. Verde pasto significa dentro de la meta, amarillo yema alerta leve y rojo cresta atención urgente. Toca 'Registrar hoy' para anotar los datos del galpón."
+              body="Aquí ves cómo va tu granja hoy y semana por semana frente a la guía genética. Verde bosque significa dentro de la meta, amarillo yema alerta leve y rojo atención urgente. Toca 'Registrar' para anotar los datos del galpón."
             />
             <button
               type="button"
               onClick={() => onGoToTab('mas', 'bodega')}
-              className={`${FARM_UI.btnSecondary} min-h-[44px] px-4 text-xs`}
+              className={`${FARM_UI.btnSecondary} min-h-[48px] px-4 text-[13px]`}
             >
-              <Egg className="h-4 w-4 text-[#F2A81D]" strokeWidth={2.25} />
-              Bodega
+              <Egg className="h-4 w-4 text-[#F2A81D]" strokeWidth={2} />
+              Huevos en bodega
             </button>
             {isAdmin && (
               <button
                 type="button"
                 onClick={onDownloadExcel}
-                className={`${FARM_UI.btnSecondary} min-h-[44px] px-4 text-xs`}
+                className={`${FARM_UI.btnSecondary} min-h-[48px] px-4 text-[13px]`}
               >
-                <FileSpreadsheet className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                <FileSpreadsheet className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                 Excel
               </button>
             )}
             <button
               type="button"
               onClick={() => onGoToTab('registrar')}
-              className={`${FARM_UI.btnPrimary} min-h-[44px] px-5 text-xs`}
+              className={`${FARM_UI.btnPrimary} min-h-[48px] px-5 text-[13px]`}
             >
               Registrar hoy
-              <ArrowRight className="h-4 w-4" strokeWidth={2.25} />
+              <ArrowRight className="h-4 w-4" strokeWidth={2} />
             </button>
           </div>
         </div>
@@ -384,9 +384,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Insignia "Por verificar" (> 100 % aves vivas) + recordatorio discreto de alimento */}
       {porVerificarCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#C8372D] bg-[#FDECEA] px-4 py-3 text-xs text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+        <div className={`${FARM_UI.alertDanger} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
           <div className="flex items-center gap-2 font-extrabold">
-            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
             <span>
               Por verificar: {porVerificarCount} recogida(s) superan las aves vivas del lote.
               Excluido de alertas hasta confirmar o corregir.
@@ -395,7 +395,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={() => onGoToTab('registrar')}
-            className="min-h-[36px] rounded-full bg-[#C8372D] px-3.5 font-extrabold text-white"
+            className="min-h-[44px] rounded-full bg-[#B3261E] px-4 font-extrabold text-white hover:bg-[#931E17]"
           >
             Revisar en Registrar
           </button>
@@ -403,15 +403,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       )}
 
       {faltaAlimentoHoy && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] px-4 py-2.5 text-xs text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#DFC5A6]">
+        <div className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[13px]`}>
           <span className="flex items-center gap-2 font-semibold">
-            <Wheat className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" />
+            <Wheat className="h-4 w-4 shrink-0" strokeWidth={2} />
             Falta registrar el alimento de hoy en {lote.numeroLote}
           </span>
           <button
             type="button"
             onClick={() => onGoToTab('registrar')}
-            className="min-h-[34px] font-extrabold text-[#C8372D] hover:underline dark:text-[#F7BC46]"
+            className="min-h-[44px] px-2 font-extrabold text-[#1F4A2A] hover:underline dark:text-[#7CD481]"
           >
             Registrar alimento
           </button>
@@ -420,19 +420,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Tarjeta destacada: Cierre del día */}
       <div
-        className={`flex flex-wrap items-center justify-between gap-3 rounded-[20px] border-2 px-4 py-3.5 ${
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-[16px] border px-4 py-3.5 ${
           cierreConfirmadoHoy
-            ? 'border-[#82B95C] bg-[#EDF5E6]/85 text-[#234312] dark:border-[#5B8C3A] dark:bg-[#233818] dark:text-[#D5F0BE]'
+            ? 'border-[#2E7D32]/40 bg-[#EAF5EB] text-[#1F4A2A] dark:border-[#7CD481]/40 dark:bg-[#1B341E] dark:text-[#A8E6AC]'
             : recordarCierreAhora || cierreEstadoHoy.diasSinCierreConfirmado.length > 0
-            ? 'border-[#F2A81D] bg-[#FFF4D4] text-[#3B2314] shadow-sm dark:border-[#DDA014] dark:bg-[#423015] dark:text-[#FFF4E2]'
-            : 'border-[#DCC3A1] bg-[#FFFDF7] text-[#3B2314] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#FFF4E2]'
+            ? 'border-[#E5B85C] bg-[#FFF1D6] text-[#2B1D10] shadow-sm dark:border-[#F5B536] dark:bg-[#3D290D] dark:text-[#FFF8EC]'
+            : 'border-[#E8D9B8] bg-[#FFFFFF] text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]'
         }`}
       >
         <div className="flex items-start gap-2.5">
           {cierreConfirmadoHoy ? (
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#2E7D32] dark:text-[#7CD481]" strokeWidth={2} />
           ) : (
-            <Clock className="mt-0.5 h-5 w-5 shrink-0 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+            <Clock className="mt-0.5 h-5 w-5 shrink-0 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
           )}
           <div>
             <p className="font-display text-sm font-extrabold">
@@ -442,7 +442,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 ? `Hora del Cierre del día (desde ${horaRecordatorioCierre})`
                 : 'Cierre del día y cuadre de bodega'}
             </p>
-            <p className="text-xs opacity-90">
+            <p className="text-[13px] opacity-90">
               En bodega hoy: <strong>{formatPanalesYHuevos(bodegaSaldoTotalHuevos, huevosPorPanal)}</strong>
               {cierreEstadoHoy.diasSinCierreConfirmado.length > 0
                 ? ` · ${cierreEstadoHoy.diasSinCierreConfirmado.length} día(s) anterior(es) sin confirmar`
@@ -453,9 +453,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <button
           type="button"
           onClick={() => onGoToTab('mas', 'cierre')}
-          className={cierreConfirmadoHoy ? `${FARM_UI.btnSecondary} min-h-[42px] px-4 text-xs` : `${FARM_UI.btnYolk} min-h-[42px] px-4 text-xs`}
+          className={cierreConfirmadoHoy ? `${FARM_UI.btnSecondary} min-h-[48px] px-4 text-[14px]` : `${FARM_UI.btnPrimary} min-h-[48px] px-4 text-[14px]`}
         >
-          <CalendarCheck className="h-4 w-4" strokeWidth={2.25} />
+          <CalendarCheck className="h-4 w-4" strokeWidth={2} />
           {isAdmin
             ? cierreConfirmadoHoy
               ? 'Ver cierre y WhatsApp'
@@ -471,7 +471,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <label
             htmlFor="week-selector"
-            className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]"
+            className="text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]"
           >
             Semana mostrada:
           </label>
@@ -479,7 +479,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             id="week-selector"
             value={activeWeek}
             onChange={(e) => setSelectedWeek(Number(e.target.value))}
-            className={`${FARM_UI.input} w-auto px-3.5 text-sm font-bold tabular-nums-mono`}
+            className={`${FARM_UI.input} w-auto px-3.5 text-sm font-bold tabular-nums`}
           >
             {[...availableWeeks].reverse().map((w) => (
               <option key={w.semana} value={w.semana}>
@@ -506,9 +506,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         backupDue) && (
         <div className="space-y-2">
           {concentradoEstado.alertaFarmPocosDias && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C8372D] bg-[#FDECEA] px-4 py-3 text-xs text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+            <div className={`${FARM_UI.alertDanger} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
-                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 ¡Alerta crítica! Concentrado alcanza para{' '}
                 {formatNumber(concentradoEstado.diasAutonomiaFarm ?? 0, 1)} días (&lt; 3 días)
               </div>
@@ -516,25 +516,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onGoToTab('mas', 'concentrado')}
-                  className="min-h-[36px] font-extrabold underline"
+                  className="min-h-[44px] font-extrabold underline"
                 >
                   Ver Bodega de concentrado
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenNuevaEntradaConcentrado()}
-                  className="min-h-[36px] rounded-full bg-[#C8372D] px-3 py-1 font-extrabold text-white"
+                  className="min-h-[44px] rounded-full bg-[#B3261E] px-4 font-extrabold text-white hover:bg-[#931E17]"
                 >
-                  Nueva entrada
+                  Recibir concentrado
                 </button>
               </div>
             </div>
           )}
 
           {concentradoEstado.alertaStockMinimoCount > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 Concentrado bajo el mínimo:{' '}
                 {concentradoEstado.productos
                   .filter((p) => p.alertaStockMinimo)
@@ -544,23 +544,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenNuevaEntradaConcentrado()}
-                className="min-h-[36px] font-extrabold underline"
+                className="min-h-[44px] font-extrabold underline"
               >
-                Registrar entrada
+                Recibir concentrado
               </button>
             </div>
           )}
 
           {isAdmin && concentradoEstado.comprasPrecioPendienteTotal > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D99110]/60 bg-[#FFF8EC] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F2A81D]/50 dark:bg-[#3B2B18] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
-                <Clock className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                <Clock className="h-4 w-4 shrink-0" strokeWidth={2} />
                 {concentradoEstado.comprasPrecioPendienteTotal} compra(s) de concentrado con Precio pendiente
               </div>
               <button
                 type="button"
                 onClick={() => onGoToTab('mas', 'concentrado')}
-                className="min-h-[36px] font-extrabold underline"
+                className="min-h-[44px] font-extrabold underline"
               >
                 Completar precio
               </button>
@@ -576,26 +576,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 return (
                   <div
                     key={rec.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]"
+                    className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}
                   >
                     <div className="flex items-center gap-2 font-bold">
-                      <Repeat className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                      <Repeat className="h-4 w-4 shrink-0" strokeWidth={2} />
                       Gasto recurrente pendiente ({catNombre}):{' '}
                       {rec.descripcion || rec.nombrePersonalizado || catNombre} ·{' '}
-                      <span className="tabular-nums-mono">{formatCOP(rec.valorCOP)}</span>
+                      <span className="tabular-nums">{formatCOP(rec.valorCOP)}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={onOpenGastos}
-                        className="min-h-[36px] font-bold underline"
+                        className="min-h-[44px] font-bold underline"
                       >
                         Ver gastos
                       </button>
                       <button
                         type="button"
                         onClick={() => onRegistrarGastoRecurrente(rec)}
-                        className="min-h-[36px] rounded-full bg-[#C8372D] px-3 py-1 font-extrabold text-white"
+                        className="min-h-[44px] rounded-full bg-[#1F4A2A] px-4 font-extrabold text-white hover:bg-[#173A21]"
                       >
                         Registrar ahora
                       </button>
@@ -606,15 +606,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
           {cierreEstadoHoy.diasSinCierreConfirmado.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 Día sin cierre confirmado: {cierreEstadoHoy.diasSinCierreConfirmado.length} día(s) anterior(es) con saldo trasladado automáticamente.
               </div>
               <button
                 type="button"
                 onClick={() => onGoToTab('mas', 'cierre')}
-                className="min-h-[36px] font-extrabold underline"
+                className="min-h-[44px] font-extrabold underline"
               >
                 Confirmar cierre
               </button>
@@ -622,37 +622,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           {huevosEnvejecidos.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 Huevos con más de {diasAlertaVejezHuevo} días en bodega:{' '}
                 {huevosEnvejecidos
                   .slice(0, 3)
                   .map(
                     (h) =>
-                      `${h.label} (${formatPanalesYHuevos(h.cantidadHuevos, huevosPorPanal, 'panales', false)}, ${h.diasEnBodega} d.)`
+                      `${h.label} (${formatPanalesYHuevos(h.cantidadHuevos, huevosPorPanal, 'panales', false)}, ${h.diasEnBodega} días)`
                   )
                   .join(' · ')}
               </div>
               <button
                 type="button"
                 onClick={() => onGoToTab('mas', 'bodega')}
-                className="min-h-[36px] font-extrabold underline"
+                className="min-h-[44px] font-extrabold underline"
               >
-                Ver Bodega
+                Ver Bodega de huevo
               </button>
             </div>
           )}
           {conflictCount > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C8372D] bg-[#FDECEA] px-4 py-3 text-xs text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+            <div className={`${FARM_UI.alertDanger} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
-                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 Hay {conflictCount} conflicto(s) de sincronización por revisar.
               </div>
               <button
                 type="button"
                 onClick={() => onGoToTab('mas', 'conflictos')}
-                className="min-h-[36px] font-extrabold underline"
+                className="min-h-[44px] font-extrabold underline"
               >
                 Resolver
               </button>
@@ -660,16 +660,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           {sanitariasUrgentes.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 Vacuna / manejo próximo o vencido: {sanitariasUrgentes[0].raw.descripcion} (
                 {formatDateCO(sanitariasUrgentes[0].fechaProgramada)})
               </div>
               <button
                 type="button"
                 onClick={() => onGoToTab('mas', 'manejos')}
-                className="min-h-[36px] font-extrabold underline"
+                className="min-h-[44px] font-extrabold underline"
               >
                 Ver calendario
               </button>
@@ -677,15 +677,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           {stockAlertas.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 Stock bajo: {stockAlertas.map((a) => `${a.nombre} (${a.saldo})`).join(', ')}
               </div>
               <button
                 type="button"
                 onClick={() => onGoToTab('mas', 'inventarios')}
-                className="min-h-[36px] font-extrabold underline"
+                className="min-h-[44px] font-extrabold underline"
               >
                 Inventarios
               </button>
@@ -693,15 +693,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           {clasificacionesConAlertaNegativa.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C8372D] bg-[#FDECEA] px-4 py-3 text-xs text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+            <div className={`${FARM_UI.alertDanger} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
-                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 {clasificacionesConAlertaNegativa.length} día(s) con huevo sin clasificar negativo.
               </div>
               <button
                 type="button"
                 onClick={() => onGoToTab('registrar')}
-                className="min-h-[36px] font-extrabold underline"
+                className="min-h-[44px] font-extrabold underline"
               >
                 Revisar
               </button>
@@ -709,15 +709,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           {(missingLevanteDates.length > 0 || missingProduccionDates.length > 0) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-4 py-3 text-xs text-[#3B2314] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 Días sin registrar: {missingLevanteDates.length + missingProduccionDates.length}
               </div>
               <button
                 type="button"
                 onClick={() => onGoToTab('registrar')}
-                className="min-h-[36px] font-extrabold underline"
+                className="min-h-[44px] font-extrabold underline"
               >
                 Completar
               </button>
@@ -725,12 +725,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
 
           {backupDue && (
-            <div className={`${FARM_UI.card} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]`}>
+            <div className={`${FARM_UI.card} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]`}>
               <span className="font-semibold">Recordatorio semanal: guarda un respaldo de tu granja.</span>
               <button
                 type="button"
                 onClick={() => onGoToTab('mas', 'ajustes')}
-                className="min-h-[36px] font-extrabold text-[#C8372D] underline dark:text-[#F7BC46]"
+                className="min-h-[44px] font-extrabold text-[#1F4A2A] underline dark:text-[#7CD481]"
               >
                 Ir a Respaldos
               </button>
@@ -756,16 +756,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className={`${FARM_UI.card} p-4 sm:p-5`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#82B95C]">
-              <Wheat className="h-5 w-5" strokeWidth={2.25} />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#EAF5EB] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#7CD481]">
+              <Wheat className="h-5 w-5" strokeWidth={2} />
             </div>
             <div>
-              <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+              <h2 className="font-display text-base font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Concentrado en bodega
               </h2>
-              <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                 Saldo total granja:{' '}
-                <strong className="tabular-nums-mono text-[#3B2314] dark:text-[#FFF4E2]">
+                <strong className="tabular-nums text-[#2B1D10] dark:text-[#FFF8EC]">
                   {formatNumber(concentradoEstado.totalSaldoBultos, 1)} bultos
                 </strong>{' '}
                 ({formatNumber(concentradoEstado.totalSaldoKg, 0)} kg)
@@ -775,8 +775,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <span
                       className={`font-extrabold ${
                         concentradoEstado.diasAutonomiaFarm < 3
-                          ? 'text-[#C8372D] dark:text-[#FF8A80]'
-                          : 'text-[#3F6B23] dark:text-[#82B95C]'
+                          ? 'text-[#B3261E] dark:text-[#F27C74]'
+                          : 'text-[#2E7D32] dark:text-[#7CD481]'
                       }`}
                     >
                       alcanza para {formatNumber(concentradoEstado.diasAutonomiaFarm, 1)} días
@@ -787,62 +787,62 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => onGoToTab('mas', 'concentrado')}
-              className={`${FARM_UI.btnSecondary} min-h-[42px] px-4 text-xs`}
+              className={FARM_UI.btnSecondary}
             >
-              <Wheat className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+              <Wheat className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
               Bodega de concentrado
             </button>
             <button
               type="button"
               onClick={() => onOpenNuevaEntradaConcentrado()}
-              className={`${FARM_UI.btnPrimary} min-h-[42px] px-4 text-xs`}
+              className={FARM_UI.btnGreenOutline}
             >
-              <PackagePlus className="h-4 w-4" strokeWidth={2.25} />
-              Nueva entrada
+              <PackagePlus className="h-6 w-6 shrink-0" strokeWidth={2} />
+              <span>Recibir concentrado</span>
             </button>
           </div>
         </div>
 
         {concentradoEstado.productos.length === 0 ? (
-          <p className="mt-3 text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
-            Aún no hay productos de concentrado creados. Toca &ldquo;Bodega de concentrado&rdquo; o &ldquo;Nueva entrada&rdquo; para comenzar.
+          <p className="mt-3 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
+            Aún no hay productos de concentrado creados. Toca &ldquo;Bodega de concentrado&rdquo; o &ldquo;Recibir concentrado&rdquo; para comenzar.
           </p>
         ) : (
           <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {concentradoEstado.productos.map((item) => {
               const dotColor = item.alertaPocosDias || item.saldoNegativo
-                ? 'bg-[#C8372D]'
+                ? 'bg-[#B3261E]'
                 : item.alertaStockMinimo
                 ? 'bg-[#F2A81D]'
-                : 'bg-[#5B8C3A]';
+                : 'bg-[#2E7D32]';
               return (
                 <div
                   key={item.producto.id}
-                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC]/80 px-3.5 py-2.5 dark:border-[#5C402D] dark:bg-[#241710]"
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] px-3.5 py-2.5 dark:border-[#4A3625] dark:bg-[#1A120B]"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dotColor}`} />
-                      <p className="truncate text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                      <p className="truncate text-[13px] font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                         {item.producto.nombre}
                       </p>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <p className="mt-0.5 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                       {FASE_CONCENTRADO_LABELS[item.producto.fase]} · {item.producto.kgPorBulto} kg/bulto
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="tabular-nums-mono text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <p className="tabular-nums text-[13px] font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                       {formatNumber(item.saldoBultos, 1)} bultos
                     </p>
-                    <p className="tabular-nums-mono text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <p className="tabular-nums text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                       {formatNumber(item.saldoKg, 0)} kg
                       {item.diasAutonomia !== null
-                        ? ` · ${formatNumber(item.diasAutonomia, 1)} d.`
+                        ? ` · ${formatNumber(item.diasAutonomia, 1)} d`
                         : ''}
                     </p>
                   </div>
@@ -856,12 +856,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {availableWeeks.length === 0 ? (
         <div className={`${FARM_UI.card} flex flex-col items-center p-8 text-center`}>
           <HenNestIllustration className="h-32 w-40" />
-          <h2 className="font-display mt-3 text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h2 className="font-display mt-3 text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Nido listo para empezar
           </h2>
-          <p className="mx-auto mt-2 max-w-md text-sm text-[#6B4A2E] dark:text-[#DFC5A6]">
-            Aún no hay días registrados en {lote.numeroLote}. Toca el botón amarillo con forma de
-            huevo abajo o el botón rojo aquí para anotar el primer día.
+          <p className="mx-auto mt-2 max-w-md text-sm text-[#5E4630] dark:text-[#DFCEB4]">
+            Aún no hay días registrados en {lote.numeroLote}. Toca el botón Registrar abajo o aquí para anotar el primer día.
           </p>
           <button
             type="button"
@@ -1054,7 +1053,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                <h2 className="font-display text-base font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                   Curvas semanales ({lote.lineaGenetica})
                 </h2>
                 {!cloudHistoryLoaded && onLoadFullHistory && (
@@ -1062,23 +1061,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     type="button"
                     disabled={loadingFullHistory}
                     onClick={() => void onLoadFullHistory()}
-                    className={`${FARM_UI.btnSecondary} !min-h-[38px] !px-3.5 text-xs`}
+                    className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-[13px]`}
                   >
-                    <Cloud className="h-3.5 w-3.5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                    <Cloud className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                     {loadingFullHistory ? 'Cargando historial...' : 'Ver historial completo (>14 días)'}
                   </button>
                 )}
               </div>
-              <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFFDF7] p-1 dark:border-[#5C402D] dark:bg-[#33231A]">
+              <div className="inline-flex rounded-[14px] border border-[#E8D9B8] bg-[#FFFFFF] p-1 dark:border-[#4A3625] dark:bg-[#261B12]">
                 {(['produccion', 'levante', 'todo'] as const).map((sc) => (
                   <button
                     key={sc}
                     type="button"
                     onClick={() => setChartScope(sc)}
-                    className={`min-h-[38px] rounded-full px-3.5 text-xs font-bold transition-colors ${
+                    className={`min-h-[44px] rounded-[10px] px-3.5 text-[13px] font-bold transition-colors ${
                       chartScope === sc
-                        ? 'bg-[#C8372D] text-white'
-                        : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                        ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                        : 'text-[#5E4630] dark:text-[#DFCEB4]'
                     }`}
                   >
                     {sc === 'produccion' ? 'Producción' : sc === 'levante' ? 'Levante' : 'Todo'}

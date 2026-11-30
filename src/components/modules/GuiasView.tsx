@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Save, Upload } from 'lucide-react';
+import { Check, Download, Upload } from 'lucide-react';
 import {
   ISA_BROWN_GUIA_LEVANTE,
   ISA_BROWN_GUIA_PRODUCCION,
@@ -16,6 +16,7 @@ import { FARM_UI } from '../../theme/farmTheme';
 import { exportCSV } from '../../services/excelService';
 import { formatNumber } from '../../utils/formatters';
 import { generateUUID, nextHlc } from '../../utils/hlc';
+import { HorizontalScrollTable } from '../ui/HorizontalScrollTable';
 import { HelpButton } from '../ui/TutorialModal';
 
 interface GuiasViewProps {
@@ -231,15 +232,17 @@ export const GuiasView: React.FC<GuiasViewProps> = ({
           ))}
         </select>
 
-        <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+        <div className="inline-flex rounded-full border border-[#E8D9B8] bg-[#FFF8EC] p-1 dark:border-[#4A3625] dark:bg-[#1A120B]">
           <button
             type="button"
             onClick={() => {
               setEtapa('levante');
               setEdits({});
             }}
-            className={`min-h-[42px] rounded-full px-4 text-sm font-bold transition-colors ${
-              etapa === 'levante' ? 'bg-[#C8372D] text-white' : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+            className={`min-h-[44px] rounded-full px-4 text-sm font-bold transition-colors ${
+              etapa === 'levante'
+                ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                : 'text-[#5E4630] dark:text-[#DFCEB4]'
             }`}
           >
             Levante (S1–18)
@@ -250,10 +253,10 @@ export const GuiasView: React.FC<GuiasViewProps> = ({
               setEtapa('produccion');
               setEdits({});
             }}
-            className={`min-h-[42px] rounded-full px-4 text-sm font-bold transition-colors ${
+            className={`min-h-[44px] rounded-full px-4 text-sm font-bold transition-colors ${
               etapa === 'produccion'
-                ? 'bg-[#C8372D] text-white'
-                : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                : 'text-[#5E4630] dark:text-[#DFCEB4]'
             }`}
           >
             Producción (S18–90)
@@ -264,14 +267,14 @@ export const GuiasView: React.FC<GuiasViewProps> = ({
           <button
             type="button"
             onClick={handleExportCsv}
-            className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-xs`}
+            className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-[13px]`}
           >
-            <Download className="h-4 w-4" strokeWidth={2.25} />
+            <Download className="h-4 w-4" strokeWidth={2} />
             CSV
           </button>
           {isAdmin && (
-            <label className={`cursor-pointer ${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-xs`}>
-              <Upload className="h-4 w-4" strokeWidth={2.25} />
+            <label className={`cursor-pointer ${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-[13px]`}>
+              <Upload className="h-4 w-4" strokeWidth={2} />
               Importar CSV
               <input
                 type="file"
@@ -289,14 +292,14 @@ export const GuiasView: React.FC<GuiasViewProps> = ({
       </div>
 
       {statusMsg && (
-        <div className="rounded-2xl border border-[#5B8C3A]/40 bg-[#EDF5E6] px-4 py-3 text-sm font-semibold text-[#2A4B16] dark:border-[#82B95C]/40 dark:bg-[#233818] dark:text-[#B9E29A]">
+        <div className={`px-4 py-3 text-sm font-semibold ${FARM_UI.alertSuccess}`}>
           {statusMsg}
         </div>
       )}
 
       {isAdmin && Object.keys(edits).length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#5B8C3A]/40 bg-[#EDF5E6] px-4 py-3 dark:border-[#82B95C]/40 dark:bg-[#233818]">
-          <span className="text-sm font-bold text-[#2A4B16] dark:text-[#B9E29A]">
+        <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 ${FARM_UI.alertSuccess}`}>
+          <span className="text-sm font-bold">
             Tienes cambios sin guardar en la guía.
           </span>
           <button
@@ -304,16 +307,17 @@ export const GuiasView: React.FC<GuiasViewProps> = ({
             onClick={handleSaveEdits}
             className={`${FARM_UI.btnPrimary} !min-h-[44px] !px-4 text-sm`}
           >
-            <Save className="h-4 w-4" strokeWidth={2.25} />
+            <Check className="h-4 w-4" strokeWidth={2} />
             Guardar cambios
           </button>
         </div>
       )}
 
-      <div className={`overflow-x-auto ${FARM_UI.card}`}>
-        <table className="w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b border-[#DCC3A1] bg-[#FFF8EC] text-xs font-bold text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#2C1D14] dark:text-[#DFC5A6]">
+      <div className={`overflow-hidden ${FARM_UI.card}`}>
+        <HorizontalScrollTable className="pt-2">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[13px] font-bold text-[#5E4630] dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#DFCEB4]">
               <th className="px-3 py-3">Sem.</th>
               <th className="px-3 py-3 text-right">
                 {etapa === 'levante' ? 'Peso obj. (g)' : '% Postura'}
@@ -327,12 +331,12 @@ export const GuiasView: React.FC<GuiasViewProps> = ({
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
+          <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
             {rows.map((r) => {
               const ed = edits[r.semana];
               return (
                 <tr key={r.semana}>
-                  <td className="px-3 py-2.5 font-bold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                  <td className="px-3 py-2.5 font-bold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                     S{r.semana}
                   </td>
                   <td className="px-3 py-2 text-right">
@@ -345,10 +349,10 @@ export const GuiasView: React.FC<GuiasViewProps> = ({
                         onChange={(e) =>
                           setEdits({ ...edits, [r.semana]: { ...ed, v1: e.target.value } })
                         }
-                        className="min-h-[40px] w-24 rounded-xl border border-[#C9A882] bg-[#FFFDF7] px-2 text-right text-sm font-semibold text-[#3B2314] tabular-nums-mono dark:border-[#6B4A2E] dark:bg-[#241710] dark:text-[#FFF4E2]"
+                        className="min-h-[44px] w-24 rounded-xl border border-[#D4C098] bg-[#FFFFFF] px-2 text-right text-sm font-semibold text-[#2B1D10] tabular-nums dark:border-[#5C4531] dark:bg-[#1A120B] dark:text-[#FFF8EC]"
                       />
                     ) : (
-                      <span className="tabular-nums-mono">{formatNumber(r.col1, 1)}</span>
+                      <span className="tabular-nums">{formatNumber(r.col1, 1)}</span>
                     )}
                   </td>
                   <td className="px-3 py-2 text-right">
@@ -361,10 +365,10 @@ export const GuiasView: React.FC<GuiasViewProps> = ({
                         onChange={(e) =>
                           setEdits({ ...edits, [r.semana]: { ...ed, v2: e.target.value } })
                         }
-                        className="min-h-[40px] w-20 rounded-xl border border-[#C9A882] bg-[#FFFDF7] px-2 text-right text-sm font-semibold text-[#3B2314] tabular-nums-mono dark:border-[#6B4A2E] dark:bg-[#241710] dark:text-[#FFF4E2]"
+                        className="min-h-[44px] w-20 rounded-xl border border-[#D4C098] bg-[#FFFFFF] px-2 text-right text-sm font-semibold text-[#2B1D10] tabular-nums dark:border-[#5C4531] dark:bg-[#1A120B] dark:text-[#FFF8EC]"
                       />
                     ) : (
-                      <span className="tabular-nums-mono">{formatNumber(r.col2, 1)}</span>
+                      <span className="tabular-nums">{formatNumber(r.col2, 1)}</span>
                     )}
                   </td>
                   <td className="px-3 py-2 text-right">
@@ -377,20 +381,21 @@ export const GuiasView: React.FC<GuiasViewProps> = ({
                         onChange={(e) =>
                           setEdits({ ...edits, [r.semana]: { ...ed, v3: e.target.value } })
                         }
-                        className="min-h-[40px] w-20 rounded-xl border border-[#C9A882] bg-[#FFFDF7] px-2 text-right text-sm font-semibold text-[#3B2314] tabular-nums-mono dark:border-[#6B4A2E] dark:bg-[#241710] dark:text-[#FFF4E2]"
+                        className="min-h-[44px] w-20 rounded-xl border border-[#D4C098] bg-[#FFFFFF] px-2 text-right text-sm font-semibold text-[#2B1D10] tabular-nums dark:border-[#5C4531] dark:bg-[#1A120B] dark:text-[#FFF8EC]"
                       />
                     ) : (
-                      <span className="tabular-nums-mono">{formatNumber(r.col3, 1)}</span>
+                      <span className="tabular-nums">{formatNumber(r.col3, 1)}</span>
                     )}
                   </td>
-                  <td className={`px-3 py-2.5 text-right tabular-nums-mono ${FARM_UI.mutedText}`}>
+                  <td className={`px-3 py-2.5 text-right tabular-nums ${FARM_UI.mutedText}`}>
                     {formatNumber(r.extra, 1)}
                   </td>
                 </tr>
               );
             })}
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </HorizontalScrollTable>
       </div>
     </div>
   );

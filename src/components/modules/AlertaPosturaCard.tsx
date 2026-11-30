@@ -192,31 +192,31 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
         const draft = getDraft(alerta);
 
         const cardStyle = isRed
-          ? 'border-[#C8372D] bg-[#FDECEA] text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]'
-          : 'border-[#F2A81D] bg-[#FEF4DA] text-[#5C3900] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FCE09A]';
+          ? FARM_UI.alertDanger
+          : FARM_UI.alertWarning;
 
         return (
-          <div key={alerta.id} className={`rounded-[24px] border-2 p-4 shadow-sm ${cardStyle}`}>
+          <div key={alerta.id} className={`border-2 p-4 shadow-sm ${cardStyle}`}>
             {/* Cabecera de alerta */}
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-2.5">
                 <div
                   className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
-                    isRed ? 'bg-[#C8372D] text-white' : 'bg-[#F2A81D] text-[#3B2314]'
+                    isRed ? 'bg-[#B3261E] text-white dark:bg-[#C63830]' : 'bg-[#F2A81D] text-[#2B1D10]'
                   }`}
                 >
-                  <AlertTriangle className="h-5 w-5" strokeWidth={2.25} />
+                  <AlertTriangle className="h-5 w-5" strokeWidth={2} />
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${
-                        isRed ? 'bg-[#C8372D] text-white' : 'bg-[#F2A81D] text-[#3B2314]'
+                      className={`rounded-full px-2.5 py-0.5 text-[13px] font-extrabold uppercase tracking-wide ${
+                        isRed ? 'bg-[#B3261E] text-white dark:bg-[#C63830]' : 'bg-[#F2A81D] text-[#2B1D10]'
                       }`}
                     >
                       {isRed ? 'Alerta roja' : 'Alerta amarilla'}
                     </span>
-                    <span className="text-xs font-extrabold">
+                    <span className="text-[13px] font-extrabold">
                       {lote.numeroLote} · Galpón {lote.numeroGalpon} · {formatDateCO(alerta.fecha)}
                     </span>
                   </div>
@@ -229,16 +229,16 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
               <button
                 type="button"
                 onClick={() => setExpandedIds((p) => ({ ...p, [alerta.id]: !expanded }))}
-                className="inline-flex min-h-[40px] items-center gap-1 rounded-full border border-current/25 bg-white/70 px-3 text-xs font-bold text-[#3B2314] dark:bg-[#241710]/70 dark:text-[#FFF4E2]"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-current/25 bg-[#FFFFFF]/80 px-3.5 text-[13px] font-bold text-[#2B1D10] dark:bg-[#1A120B]/80 dark:text-[#FFF8EC]"
               >
                 {expanded ? (
                   <>
-                    Ocultar <ChevronUp className="h-4 w-4" />
+                    Ocultar <ChevronUp className="h-4 w-4" strokeWidth={2} />
                   </>
                 ) : (
                   <>
                     Revisar ({checkedCount}/{ALERTA_CHECKLIST_ITEMS.length}){' '}
-                    <ChevronDown className="h-4 w-4" />
+                    <ChevronDown className="h-4 w-4" strokeWidth={2} />
                   </>
                 )}
               </button>
@@ -246,46 +246,46 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
 
             {/* Métricas clave */}
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div className="rounded-2xl border border-current/15 bg-white/80 px-3 py-2 text-[#3B2314] dark:bg-[#241710]/80 dark:text-[#FFF4E2]">
-                <p className="text-[11px] font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <div className="rounded-2xl border border-current/15 bg-[#FFFFFF]/90 px-3 py-2 text-[#2B1D10] dark:bg-[#1A120B]/85 dark:text-[#FFF8EC]">
+                <p className="text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                   {isPostura ? '% de hoy' : isConsumo ? 'Consumo hoy' : 'Mort. hoy'}
                 </p>
-                <p className="font-display text-base font-extrabold tabular-nums-mono">
+                <p className="font-display text-base font-extrabold tabular-nums">
                   {formatNumber(alerta.valorActual, decimals)} {unit}
                 </p>
               </div>
-              <div className="rounded-2xl border border-current/15 bg-white/80 px-3 py-2 text-[#3B2314] dark:bg-[#241710]/80 dark:text-[#FFF4E2]">
-                <p className="text-[11px] font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <div className="rounded-2xl border border-current/15 bg-[#FFFFFF]/90 px-3 py-2 text-[#2B1D10] dark:bg-[#1A120B]/85 dark:text-[#FFF8EC]">
+                <p className="text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                   {alerta.tipo === 'mortalidad_alta' ? 'Esperado guía/d' : 'Prom. últimos 10 d.'}
                 </p>
-                <p className="font-display text-base font-extrabold tabular-nums-mono">
+                <p className="font-display text-base font-extrabold tabular-nums">
                   {alerta.valorBase10d !== null
                     ? `${formatNumber(alerta.valorBase10d, decimals)} ${unit}`
                     : 'Sin base (min. 3)'}
                 </p>
               </div>
-              <div className="rounded-2xl border border-current/15 bg-white/80 px-3 py-2 text-[#3B2314] dark:bg-[#241710]/80 dark:text-[#FFF4E2]">
-                <p className="text-[11px] font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <div className="rounded-2xl border border-current/15 bg-[#FFFFFF]/90 px-3 py-2 text-[#2B1D10] dark:bg-[#1A120B]/85 dark:text-[#FFF8EC]">
+                <p className="text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                   Esperado según guía
                 </p>
-                <p className="font-display text-base font-extrabold tabular-nums-mono">
+                <p className="font-display text-base font-extrabold tabular-nums">
                   {alerta.valorEsperado !== null
                     ? `${formatNumber(alerta.valorEsperado, decimals)} ${unit}`
                     : '-'}
                 </p>
                 {alerta.valorGuia !== null && isPostura && (
-                  <p className="text-[10px] text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
+                  <p className="text-[13px] text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
                     Guía sem.: {formatNumber(alerta.valorGuia, 1)} %
                   </p>
                 )}
               </div>
-              <div className="rounded-2xl border border-current/15 bg-white/80 px-3 py-2 text-[#3B2314] dark:bg-[#241710]/80 dark:text-[#FFF4E2]">
-                <p className="text-[11px] font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <div className="rounded-2xl border border-current/15 bg-[#FFFFFF]/90 px-3 py-2 text-[#2B1D10] dark:bg-[#1A120B]/85 dark:text-[#FFF8EC]">
+                <p className="text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
                   {isPostura ? 'Caída' : 'Variación'}
                 </p>
                 <p
-                  className={`font-display text-base font-extrabold tabular-nums-mono ${
-                    isRed ? 'text-[#C8372D] dark:text-[#E66358]' : 'text-[#9A5B00] dark:text-[#F7BC46]'
+                  className={`font-display text-base font-extrabold tabular-nums ${
+                    isRed ? 'text-[#B3261E] dark:text-[#F27C74]' : 'text-[#8A5300] dark:text-[#F5B536]'
                   }`}
                 >
                   {alerta.caidaPuntos !== null
@@ -301,17 +301,17 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
               <div className="mt-3 space-y-3">
                 {/* Mini gráfica últimos 10 días contra la guía */}
                 {chartData.length > 0 && alerta.tipo !== 'mortalidad_alta' && (
-                  <div className="rounded-2xl border border-current/15 bg-white/85 p-3 text-[#3B2314] dark:bg-[#241710]/85 dark:text-[#FFF4E2]">
-                    <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <div className="rounded-2xl border border-current/15 bg-[#FFFFFF]/90 p-3 text-[#2B1D10] dark:bg-[#1A120B]/85 dark:text-[#FFF8EC]">
+                    <div className="mb-1 flex items-center justify-between text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
                       <span>
                         Últimos {chartData.length} días vs guía ({isConsumo ? 'g/ave/d' : '% postura'})
                       </span>
                       <span className="flex items-center gap-3">
                         <span className="inline-flex items-center gap-1">
-                          <span className="inline-block h-2 w-3 rounded bg-[#C8372D]" /> Real
+                          <span className="inline-block h-2 w-3 rounded bg-[#1F4A2A] dark:bg-[#7CD481]" /> Real
                         </span>
                         <span className="inline-flex items-center gap-1">
-                          <span className="inline-block h-2 w-3 rounded bg-[#8C7055]" /> Guía
+                          <span className="inline-block h-2 w-3 rounded bg-[#8A5300] dark:bg-[#F5B536]" /> Guía
                         </span>
                       </span>
                     </div>
@@ -323,20 +323,20 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
                             stroke={FARM_CHART_COLORS.gridLight}
                             opacity={0.6}
                           />
-                          <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#6B4A2E' }} />
+                          <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#5E4630' }} />
                           <YAxis
                             domain={['auto', 'auto']}
-                            tick={{ fontSize: 10, fill: '#6B4A2E' }}
+                            tick={{ fontSize: 12, fill: '#5E4630' }}
                             axisLine={false}
                             tickLine={false}
                           />
                           <Tooltip
                             contentStyle={{
                               borderRadius: '12px',
-                              border: '1px solid #DCC3A1',
-                              backgroundColor: '#FFFDF7',
-                              color: '#3B2314',
-                              fontSize: '11px',
+                              border: '1px solid #E8D9B8',
+                              backgroundColor: '#FFFFFF',
+                              color: '#2B1D10',
+                              fontSize: '13px',
                             }}
                           />
                           <Line
@@ -365,9 +365,9 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
                 )}
 
                 {/* Lista de verificación sugerida (Operario y Administrador pueden marcar) */}
-                <div className="rounded-2xl border border-current/15 bg-white/85 p-3.5 text-[#3B2314] dark:bg-[#241710]/85 dark:text-[#FFF4E2]">
-                  <p className="flex items-center gap-1.5 text-xs font-extrabold">
-                    <ClipboardCheck className="h-4 w-4 text-[#C8372D] dark:text-[#F7BC46]" />
+                <div className="rounded-2xl border border-current/15 bg-[#FFFFFF]/90 p-3.5 text-[#2B1D10] dark:bg-[#1A120B]/85 dark:text-[#FFF8EC]">
+                  <p className="flex items-center gap-1.5 text-[13px] font-extrabold">
+                    <ClipboardCheck className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                     Lista de verificación sugerida ({checkedCount}/{ALERTA_CHECKLIST_ITEMS.length})
                   </p>
                   <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
@@ -376,17 +376,17 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
                       return (
                         <label
                           key={item.key}
-                          className={`flex min-h-[42px] cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-1.5 text-xs transition-colors ${
+                          className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-1.5 text-[13px] transition-colors ${
                             checked
-                              ? 'border-[#3F6B23]/45 bg-[#EDF5E6] font-semibold text-[#2A4B16] dark:border-[#82B95C]/45 dark:bg-[#233818] dark:text-[#B9E29A]'
-                              : 'border-[#E5D1B3] bg-[#FFFDF7] text-[#3B2314] dark:border-[#5C402D] dark:bg-[#33231A] dark:text-[#FFF4E2]'
+                              ? 'border-[#2E7D32]/45 bg-[#EAF5EB] font-semibold text-[#1F4A2A] dark:border-[#7CD481]/45 dark:bg-[#1B341E] dark:text-[#A8E6AC]'
+                              : 'border-[#E8D9B8] bg-[#FFFFFF] text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]'
                           }`}
                         >
                           <input
                             type="checkbox"
                             checked={checked}
                             onChange={() => void onToggleChecklist(alerta.id, item.key)}
-                            className="h-4 w-4 shrink-0 accent-[#3F6B23]"
+                            className="h-4 w-4 shrink-0 accent-[#1F4A2A]"
                           />
                           <span>{item.label}</span>
                         </label>
@@ -395,21 +395,21 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
                   </div>
 
                   {/* Aviso fijo veterinario + botón Llamar al veterinario */}
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCC3A1] bg-[#FFF8EC] px-3 py-2 text-xs text-[#3B2314] dark:border-[#5C402D] dark:bg-[#2C1D14] dark:text-[#FFF4E2]">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8D9B8] bg-[#FFF8EC] px-3 py-2 text-[13px] text-[#2B1D10] dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#FFF8EC]">
                     <span className="flex items-center gap-1.5 font-semibold">
-                      <Stethoscope className="h-4 w-4 shrink-0 text-[#C8372D] dark:text-[#F7BC46]" />
+                      <Stethoscope className="h-4 w-4 shrink-0 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
                       Esta alerta es una guía, el diagnóstico lo hace el veterinario
                     </span>
                     {phoneClean ? (
                       <a
                         href={`tel:${phoneClean}`}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#3F6B23] px-3.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#32571B]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#1F4A2A] px-3.5 text-[13px] font-extrabold text-white shadow-sm hover:bg-[#173A21] dark:bg-[#2B6A3B] dark:hover:bg-[#21542E]"
                       >
-                        <Phone className="h-3.5 w-3.5" />
+                        <Phone className="h-3.5 w-3.5" strokeWidth={2} />
                         Llamar al veterinario
                       </a>
                     ) : (
-                      <span className="text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                      <span className={FARM_UI.helperText}>
                         Configura el tel. del veterinario en Ajustes
                       </span>
                     )}
@@ -428,9 +428,9 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
                         accionResponsable: draft.responsable.trim() || activeUser.nombre,
                       });
                     }}
-                    className="rounded-2xl border border-current/15 bg-white/85 p-3.5 text-[#3B2314] dark:bg-[#241710]/85 dark:text-[#FFF4E2]"
+                    className="rounded-2xl border border-current/15 bg-[#FFFFFF]/90 p-3.5 text-[#2B1D10] dark:bg-[#1A120B]/85 dark:text-[#FFF8EC]"
                   >
-                    <p className="text-xs font-extrabold">Registrar acción tomada (Administrador)</p>
+                    <p className="text-[13px] font-extrabold">Registrar acción tomada (Administrador)</p>
                     <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
                       <input
                         type="text"
@@ -438,14 +438,14 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
                         value={draft.nota}
                         onChange={(e) => setDraft(alerta.id, { nota: e.target.value }, draft)}
                         placeholder="Ej. Vitaminas en agua + ajuste bebederos"
-                        className={`${FARM_UI.input} sm:col-span-2 !min-h-[44px] !text-xs`}
+                        className={`${FARM_UI.input} sm:col-span-2 !min-h-[44px] !text-[13px]`}
                       />
                       <input
                         type="date"
                         max={hoy}
                         value={draft.fecha}
                         onChange={(e) => setDraft(alerta.id, { fecha: e.target.value }, draft)}
-                        className={`${FARM_UI.input} !min-h-[44px] !text-xs tabular-nums-mono`}
+                        className={`${FARM_UI.input} !min-h-[44px] !text-[13px] tabular-nums`}
                       />
                     </div>
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -454,20 +454,20 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
                         value={draft.responsable}
                         onChange={(e) => setDraft(alerta.id, { responsable: e.target.value }, draft)}
                         placeholder="Responsable"
-                        className={`${FARM_UI.input} !min-h-[44px] sm:max-w-[240px] !text-xs`}
+                        className={`${FARM_UI.input} !min-h-[44px] sm:max-w-[240px] !text-[13px]`}
                       />
                       <button
                         type="submit"
                         disabled={!draft.nota.trim()}
-                        className={`${FARM_UI.btnSuccess} !min-h-[44px] px-4 text-xs disabled:opacity-50`}
+                        className={`${FARM_UI.btnSuccess} !min-h-[44px] px-4 text-[13px] disabled:opacity-50`}
                       >
-                        <CheckCircle2 className="h-4 w-4" />
+                        <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
                         Marcar atendida
                       </button>
                     </div>
                   </form>
                 ) : (
-                  <p className="rounded-xl bg-white/65 px-3 py-2 text-[11px] font-semibold text-[#3B2314] dark:bg-[#241710]/65 dark:text-[#DFC5A6]">
+                  <p className="rounded-xl bg-[#FFFFFF]/75 px-3 py-2 text-[13px] font-semibold text-[#2B1D10] dark:bg-[#1A120B]/75 dark:text-[#DFCEB4]">
                     Puedes marcar los puntos revisados arriba. El Administrador registra la acción tomada y cierra la alerta.
                   </p>
                 )}
@@ -483,36 +483,36 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
           <button
             type="button"
             onClick={() => setShowHistorial((v) => !v)}
-            className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]"
+            className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-[13px] font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]"
           >
             <span className="flex items-center gap-2">
-              <History className="h-4 w-4 text-[#6B4A2E] dark:text-[#DFC5A6]" />
+              <History className="h-4 w-4 text-[#5E4630] dark:text-[#DFCEB4]" strokeWidth={2} />
               Historial de alertas del lote ({attendedAlerts.length} atendida(s))
             </span>
-            {showHistorial ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            {showHistorial ? <ChevronUp className="h-4 w-4" strokeWidth={2} /> : <ChevronDown className="h-4 w-4" strokeWidth={2} />}
           </button>
 
           {(showHistorial ||
             seguimientoReciente.some((s) => s.seguimiento.resultado === 'persiste_baja')) && (
-            <div className="divide-y divide-[#E5D1B3] border-t border-[#E5D1B3] px-4 py-2 dark:divide-[#5C402D] dark:border-[#5C402D]">
+            <div className="divide-y divide-[#E8D9B8] border-t border-[#E8D9B8] px-4 py-2 dark:divide-[#4A3625] dark:border-[#4A3625]">
               {(showHistorial
                 ? seguimientoReciente
                 : seguimientoReciente.filter((s) => s.seguimiento.resultado === 'persiste_baja')
               ).map(({ alerta, seguimiento }) => (
-                <div key={alerta.id} className="space-y-1 py-2.5 text-xs">
+                <div key={alerta.id} className="space-y-1 py-2.5 text-[13px]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <span className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                       {formatDateCO(alerta.fecha)} · {TIPO_TITULO[alerta.tipo]} (
                       {formatNumber(alerta.valorActual, 1)}
                       {alerta.tipo === 'consumo_alimento' ? ' g/d' : '%'})
                     </span>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                      className={`rounded-full px-2.5 py-0.5 text-[13px] font-extrabold ${
                         seguimiento.resultado === 'recuperado'
-                          ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
+                          ? 'bg-[#EAF5EB] text-[#2E7D32] dark:bg-[#1B341E] dark:text-[#A8E6AC]'
                           : seguimiento.resultado === 'persiste_baja'
-                          ? 'bg-[#FCE8E6] text-[#8E211A] dark:bg-[#4A221F] dark:text-[#FFDAD6]'
-                          : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                          ? 'bg-[#FDECEB] text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#FFDAD6]'
+                          : 'bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]'
                       }`}
                     >
                       {seguimiento.resultado === 'recuperado'
@@ -522,12 +522,12 @@ export const AlertaPosturaCard: React.FC<AlertaPosturaCardProps> = ({
                         : 'En monitoreo (3 días)'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <p className={FARM_UI.helperText}>
                     Acción ({alerta.accionFecha ? formatDateCO(alerta.accionFecha) : ''}{' '}
                     {alerta.accionResponsable ? `· ${alerta.accionResponsable}` : ''}):{' '}
                     <strong>{alerta.accionTomada || 'Sin nota'}</strong>
                   </p>
-                  <p className="text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <p className={FARM_UI.helperText}>
                     {seguimiento.detalle}
                   </p>
                 </div>

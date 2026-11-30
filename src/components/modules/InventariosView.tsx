@@ -127,10 +127,10 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h1 className={`text-xl ${FARM_UI.headingText}`}>
             Inventarios de granja
           </h1>
-          <p className="text-sm text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className={`text-sm ${FARM_UI.mutedText}`}>
             Bodega de concentrado (toda la granja) y bandejas / insumos por separado
           </p>
         </div>
@@ -139,9 +139,9 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
             <button
               type="button"
               onClick={onOpenBodega}
-              className={`${FARM_UI.btnYolk} min-h-[42px] px-3.5 text-xs`}
+              className={`${FARM_UI.btnSecondary} !min-h-[44px] px-3.5 text-[14px]`}
             >
-              <Egg className="h-4 w-4" strokeWidth={2.25} />
+              <Egg className="h-4 w-4 text-[#F2A81D]" strokeWidth={2} />
               Ir a Bodega de huevo
             </button>
           )}
@@ -153,32 +153,32 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
       </div>
 
       {/* Selector de sección separada */}
-      <div className="inline-flex flex-wrap gap-1 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] p-1 dark:border-[#5C402D] dark:bg-[#33231A]">
+      <div className="inline-flex flex-wrap gap-1 rounded-full border border-[#E8D9B8] bg-[#FFFFFF] p-1 dark:border-[#4A3625] dark:bg-[#261B12]">
         <button
           type="button"
           onClick={() => setSection('concentrado')}
-          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-xs font-bold transition-colors ${
+          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition-colors ${
             section === 'concentrado'
-              ? 'bg-[#3F6B23] text-white'
-              : 'text-[#6B4A2E] hover:bg-[#F7EBD5]/70 dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]'
+              ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+              : 'text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4] dark:hover:bg-[#312317]'
           }`}
         >
-          <Wheat className="h-4 w-4" strokeWidth={2.25} />
+          <Wheat className="h-4 w-4" strokeWidth={2} />
           Bodega de concentrado
         </button>
         <button
           type="button"
           onClick={() => setSection('bandejas')}
-          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-xs font-bold transition-colors ${
+          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition-colors ${
             section === 'bandejas'
-              ? 'bg-[#C8372D] text-white'
-              : 'text-[#6B4A2E] hover:bg-[#F7EBD5]/70 dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]'
+              ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+              : 'text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4] dark:hover:bg-[#312317]'
           }`}
         >
-          <Boxes className="h-4 w-4" strokeWidth={2.25} />
+          <Boxes className="h-4 w-4" strokeWidth={2} />
           Bandejas e insumos
           {alertasInsumos.length > 0 && (
-            <span className="rounded-full bg-[#F2A81D] px-2 py-0.5 text-[10px] font-extrabold text-[#3B2314]">
+            <span className="rounded-full bg-[#F2A81D] px-2 py-0.5 text-[13px] font-extrabold text-[#2B1D10]">
               {alertasInsumos.length}
             </span>
           )}
@@ -202,7 +202,7 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+            <p className={`font-semibold ${FARM_UI.helperText}`}>
               Mostrando bandejas e insumos de <strong>{lote.numeroLote}</strong>
             </p>
             <button
@@ -211,20 +211,20 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
                 setCfgDraft(config);
                 setShowConfig((v) => !v);
               }}
-              className={`${FARM_UI.btnSecondary} !min-h-[40px] !px-3.5 text-xs`}
+              className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-3.5 text-[13px]`}
             >
-              <Settings2 className="h-4 w-4" strokeWidth={2.25} />
+              <Settings2 className="h-4 w-4" strokeWidth={2} />
               Configurar bandejas / insumos
             </button>
           </div>
 
           {alertasInsumos.length > 0 && (
-            <div className="rounded-[20px] border border-[#F2A81D] bg-[#FEF4DA] p-4 dark:border-[#F7BC46] dark:bg-[#473317]">
-              <div className="flex items-start gap-2.5 text-sm text-[#3B2314] dark:text-[#FFF4E2]">
-                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B87B0C] dark:text-[#F7BC46]" strokeWidth={2.25} />
+            <div className={`p-4 ${FARM_UI.alertWarning}`}>
+              <div className="flex items-start gap-2.5 text-sm">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
                 <div>
                   <p className="font-bold">Stock mínimo alcanzado</p>
-                  <p className="mt-0.5 text-xs">
+                  <p className="mt-0.5 text-[13px]">
                     {alertasInsumos
                       .map((a) => `${a.nombre}: ${formatInteger(a.saldo)} (mín. ${a.stockMinimo})`)
                       .join(' · ')}
@@ -239,28 +239,28 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
             {categoriasInsumos.map((cat) => (
               <div
                 key={cat.categoria}
-                className={`rounded-[20px] border p-4 ${
+                className={`p-4 ${
                   cat.alertaMinimo
-                    ? 'border-[#F2A81D] bg-[#FEF4DA]/70 dark:border-[#F7BC46] dark:bg-[#473317]'
-                    : 'border-[#DCC3A1] bg-[#FFFDF7] dark:border-[#5C402D] dark:bg-[#33231A]'
+                    ? FARM_UI.alertWarning
+                    : FARM_UI.card
                 }`}
               >
-                <p className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">{cat.nombre}</p>
-                <p className="font-display mt-1 text-2xl font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                <p className={`font-bold ${FARM_UI.helperText}`}>{cat.nombre}</p>
+                <p className={`mt-1 text-2xl tabular-nums ${FARM_UI.headingText}`}>
                   {formatInteger(cat.saldo)}
                 </p>
-                <p className="mt-1 text-xs text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
+                <p className={`mt-1 tabular-nums ${FARM_UI.helperText}`}>
                   Entradas: {formatInteger(cat.entradas + cat.otrosIngresos)} · Salidas:{' '}
                   {formatInteger(cat.salidas)}
                 </p>
                 {cat.categoria === 'bandeja_normal' && (
-                  <p className="mt-1 text-xs font-bold text-[#3F6B23] dark:text-[#82B95C]">
+                  <p className="mt-1 text-[13px] font-bold text-[#2E7D32] dark:text-[#7CD481]">
                     Equiv. {formatNumber(inventarioResumen.arrumesNormalesEquivalentes, 1)} arrumes (
                     {config.bandejasPorArrumeNormal} band.)
                   </p>
                 )}
                 {cat.categoria === 'bandeja_jumbo' && (
-                  <p className="mt-1 text-xs font-bold text-[#3F6B23] dark:text-[#82B95C]">
+                  <p className="mt-1 text-[13px] font-bold text-[#2E7D32] dark:text-[#7CD481]">
                     Sugerencia por clasif.: {formatInteger(inventarioResumen.salidaSugeridaBandejas30)}{' '}
                     band. (30)
                   </p>
@@ -271,12 +271,12 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
 
           {showConfig && (
             <div className={`${FARM_UI.card} p-5`}>
-              <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+              <h2 className={`text-base ${FARM_UI.headingText}`}>
                 Configuración de bandejas e insumos
               </h2>
               <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <label className={`block font-semibold ${FARM_UI.helperText}`}>
                     Huevos por panal / bandeja
                   </label>
                   <input
@@ -294,11 +294,11 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
                         ),
                       })
                     }
-                    className={`${FARM_UI.input} mt-1 tabular-nums-mono`}
+                    className={`${FARM_UI.input} mt-1 tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <label className={`block font-semibold ${FARM_UI.helperText}`}>
                     Bandejas por arrume normal (10+1=11)
                   </label>
                   <input
@@ -311,11 +311,11 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
                         bandejasPorArrumeNormal: Number(e.target.value) || 11,
                       })
                     }
-                    className={`${FARM_UI.input} mt-1 tabular-nums-mono`}
+                    className={`${FARM_UI.input} mt-1 tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                  <label className={`block font-semibold ${FARM_UI.helperText}`}>
                     Mínimo bandejas normales
                   </label>
                   <input
@@ -328,7 +328,7 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
                         stockMinimoBandejaNormal: Number(e.target.value) || 0,
                       })
                     }
-                    className={`${FARM_UI.input} mt-1 tabular-nums-mono`}
+                    className={`${FARM_UI.input} mt-1 tabular-nums`}
                   />
                 </div>
               </div>
@@ -337,9 +337,9 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
                 {cfgDraft.insumosNombres.map((nom, idx) => (
                   <div
                     key={idx}
-                    className="space-y-1.5 rounded-2xl border border-[#E8D6BC] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]"
+                    className={`space-y-1.5 p-3 ${FARM_UI.cardSoft}`}
                   >
-                    <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <label className={`block font-semibold ${FARM_UI.helperText}`}>
                       Insumo {idx + 1}
                     </label>
                     <input
@@ -350,7 +350,7 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
                         next[idx] = e.target.value;
                         setCfgDraft({ ...cfgDraft, insumosNombres: next });
                       }}
-                      className="min-h-[44px] w-full rounded-xl border border-[#C9A882] bg-[#FFFDF7] px-2.5 text-sm dark:border-[#6B4A2E] dark:bg-[#33231A] dark:text-[#FFF4E2]"
+                      className={`${FARM_UI.input} !min-h-[44px] !text-sm`}
                     />
                     <input
                       type="number"
@@ -364,7 +364,7 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
                         setCfgDraft({ ...cfgDraft, insumosStockMinimo: nextMin });
                       }}
                       placeholder="Mínimo"
-                      className="min-h-[40px] w-full rounded-xl border border-[#C9A882] bg-[#FFFDF7] px-2.5 text-xs tabular-nums-mono dark:border-[#6B4A2E] dark:bg-[#33231A] dark:text-[#FFF4E2]"
+                      className={`${FARM_UI.input} !min-h-[44px] !text-[13px] tabular-nums`}
                     />
                   </div>
                 ))}
@@ -394,25 +394,25 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
 
           {/* Nuevo movimiento de bandejas/insumos */}
           <form onSubmit={handleAdd} className={`${FARM_UI.card} p-5`}>
-            <h2 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            <h2 className={`text-base ${FARM_UI.headingText}`}>
               Registrar movimiento de bandejas o insumos
             </h2>
 
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
-                <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                <label className={`block font-semibold ${FARM_UI.helperText}`}>
                   Fecha
                 </label>
                 <input
                   type="date"
                   value={fecha}
                   onChange={(e) => setFecha(e.target.value)}
-                  className={`${FARM_UI.input} mt-1 tabular-nums-mono`}
+                  className={`${FARM_UI.input} mt-1 tabular-nums`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                <label className={`block font-semibold ${FARM_UI.helperText}`}>
                   Categoría
                 </label>
                 <select
@@ -433,7 +433,7 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                <label className={`block font-semibold ${FARM_UI.helperText}`}>
                   Tipo de movimiento
                 </label>
                 <select
@@ -450,7 +450,7 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                <label className={`block font-semibold ${FARM_UI.helperText}`}>
                   Cantidad
                 </label>
                 <input
@@ -460,12 +460,12 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
                   value={cantidad}
                   onChange={(e) => setCantidad(e.target.value)}
                   placeholder="0"
-                  className={`${FARM_UI.input} mt-1 tabular-nums-mono`}
+                  className={`${FARM_UI.input} mt-1 tabular-nums`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                <label className={`block font-semibold ${FARM_UI.helperText}`}>
                   N° documento / factura
                 </label>
                 <input
@@ -477,7 +477,7 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
               </div>
 
               <div className="sm:col-span-2 lg:col-span-1">
-                <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                <label className={`block font-semibold ${FARM_UI.helperText}`}>
                   Observaciones
                 </label>
                 <input
@@ -493,45 +493,45 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
               type="submit"
               className={`${FARM_UI.btnPrimary} mt-4 w-full sm:w-auto`}
             >
-              <Plus className="h-4 w-4" strokeWidth={2.25} />
+              <Plus className="h-4 w-4" strokeWidth={2} />
               Guardar movimiento
             </button>
           </form>
 
           {/* Historial */}
           <div className={FARM_UI.card}>
-            <div className="border-b border-[#DCC3A1] px-4 py-3 dark:border-[#5C402D]">
-              <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            <div className="border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+              <h3 className={`text-sm ${FARM_UI.headingText}`}>
                 Últimos movimientos ({activosLote.length})
               </h3>
             </div>
             {activosLote.length === 0 ? (
-              <div className="flex flex-col items-center p-6 text-center text-sm text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <div className={`flex flex-col items-center p-6 text-center text-sm ${FARM_UI.mutedText}`}>
                 <HenNestIllustration className="h-24 w-32" />
                 <p className="mt-2 font-semibold">Sin movimientos de bandejas/insumos para este lote.</p>
               </div>
             ) : (
-              <div className="divide-y divide-[#E8D6BC] dark:divide-[#5C402D]">
+              <div className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
                 {activosLote.slice(0, 40).map((m) => (
                   <div
                     key={m.id}
                     className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
                   >
                     <div>
-                      <p className="font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                      <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                         {inventarioResumen.porCategoria[m.categoria]?.nombre ?? m.categoria} ·{' '}
                         <span
-                          className={
+                          className={`tabular-nums ${
                             m.tipoMovimiento === 'salida'
-                              ? 'text-[#C8372D] dark:text-[#E66358]'
-                              : 'text-[#3F6B23] dark:text-[#82B95C]'
-                          }
+                              ? 'text-[#B3261E] dark:text-[#F27C74]'
+                              : 'text-[#2E7D32] dark:text-[#7CD481]'
+                          }`}
                         >
                           {m.tipoMovimiento === 'salida' ? '-' : '+'}
                           {formatInteger(m.cantidad)}
                         </span>
                       </p>
-                      <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+                      <p className={FARM_UI.helperText}>
                         {formatDateCO(m.fecha)}
                         {m.numeroDocumento ? ` · Doc: ${m.numeroDocumento}` : ''}
                       </p>
@@ -540,10 +540,10 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setDeleteId(m.id)}
-                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#C8372D] hover:bg-[#FDECEA] dark:text-[#E66358]"
+                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#B3261E] hover:bg-[#FDECEB] dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
                         aria-label="Eliminar movimiento"
                       >
-                        <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                        <Trash2 className="h-4 w-4" strokeWidth={2} />
                       </button>
                     )}
                   </div>

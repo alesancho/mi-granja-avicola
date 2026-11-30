@@ -383,26 +383,26 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
   };
 
   const titles: Record<ConcentradoModalMode, string> = {
-    entrada: 'Nueva entrada de concentrado',
-    otra_salida: 'Otra salida de concentrado',
+    entrada: 'Recibir concentrado',
+    otra_salida: 'Salida sin venta de concentrado',
     ajuste: 'Ajuste físico de concentrado',
     completar_precio: 'Completar precio de compra',
   };
 
   const icons: Record<ConcentradoModalMode, React.ReactNode> = {
-    entrada: <PackagePlus className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
-    otra_salida: <Truck className="h-5 w-5 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />,
-    ajuste: <Scale className="h-5 w-5 text-[#D97706] dark:text-[#F7BC46]" strokeWidth={2.25} />,
-    completar_precio: <PackagePlus className="h-5 w-5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />,
+    entrada: <PackagePlus className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />,
+    otra_salida: <Truck className="h-5 w-5 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />,
+    ajuste: <Scale className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />,
+    completar_precio: <PackagePlus className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />,
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#241710]/65 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1A120B]/70 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[24px] border border-[#DCC3A1] bg-[#FFFDF7] p-5 shadow-xl sm:rounded-[24px] dark:border-[#5C402D] dark:bg-[#33231A]">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[20px] border border-[#E8D9B8] bg-[#FFFFFF] p-5 shadow-xl sm:rounded-[20px] dark:border-[#4A3625] dark:bg-[#261B12]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {icons[mode]}
@@ -411,16 +411,16 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-[#F7EBD5] dark:hover:bg-[#3F2B20] ${FARM_UI.mutedText}`}
+            className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-[#FFF8EC] dark:hover:bg-[#312317] ${FARM_UI.mutedText}`}
             aria-label="Cerrar"
           >
-            <X className="h-5 w-5" strokeWidth={2.25} />
+            <X className="h-5 w-5" strokeWidth={2} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
           {errorMsg && (
-            <div className="rounded-2xl border border-[#C8372D] bg-[#FDECEA] px-3.5 py-2.5 text-xs font-bold text-[#6A1B16] dark:border-[#E66358] dark:bg-[#49201C] dark:text-[#FFDAD6]">
+            <div className={`${FARM_UI.alertDanger} px-3.5 py-2.5 text-[13px] font-bold`}>
               {errorMsg}
             </div>
           )}
@@ -428,20 +428,20 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
           {/* Selección de producto */}
           <div>
             <div className="flex items-center justify-between">
-              <label className={`text-xs font-bold ${FARM_UI.mutedText}`}>Producto</label>
+              <label className={`text-[13px] font-bold ${FARM_UI.mutedText}`}>Producto</label>
               {isAdmin && mode === 'entrada' && (
                 <button
                   type="button"
                   onClick={() => setShowNewProd((v) => !v)}
-                  className="inline-flex min-h-[32px] items-center gap-1 text-xs font-bold text-[#C8372D] hover:underline dark:text-[#F7BC46]"
+                  className="inline-flex min-h-[44px] items-center gap-1 text-[13px] font-bold text-[#1F4A2A] hover:underline dark:text-[#7CD481]"
                 >
-                  <PlusCircle className="h-3.5 w-3.5" strokeWidth={2.25} />
+                  <PlusCircle className="h-4 w-4" strokeWidth={2} />
                   {showNewProd ? 'Cancelar nuevo' : 'Crear producto'}
                 </button>
               )}
             </div>
             {!isAdmin && activeProducts.length === 0 && (
-              <div className="mt-1.5 rounded-2xl border border-[#D99110]/45 bg-[#FFF3D6] px-3 py-2 text-xs font-semibold text-[#6B4200] dark:border-[#F2A81D]/40 dark:bg-[#4A3211] dark:text-[#FCE09A]">
+              <div className={`${FARM_UI.alertWarning} mt-1.5 px-3 py-2 text-[13px] font-semibold`}>
                 Aún no hay productos de concentrado configurados. Pide al Administrador que cree el primer producto.
               </div>
             )}
@@ -474,8 +474,8 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
 
           {isAdmin && showNewProd && (
             <div className={`${FARM_UI.cardSoft} space-y-2.5 p-3.5`}>
-              <p className="text-xs font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
-                Nuevo producto de concentrado
+              <p className="text-[13px] font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                Agregar producto de concentrado
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
@@ -483,12 +483,12 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                   value={newProdNombre}
                   onChange={(e) => setNewProdNombre(e.target.value)}
                   placeholder="Nombre (ej. Italcol Pico)"
-                  className={`${FARM_UI.input} !min-h-[42px] !text-xs`}
+                  className={`${FARM_UI.input} !min-h-[44px] !text-sm`}
                 />
                 <select
                   value={newProdFase}
                   onChange={(e) => setNewProdFase(e.target.value as FaseConcentrado)}
-                  className={`${FARM_UI.input} !min-h-[42px] !text-xs`}
+                  className={`${FARM_UI.input} !min-h-[44px] !text-sm`}
                 >
                   {FASES_CONCENTRADO.map((f) => (
                     <option key={f} value={f}>
@@ -501,13 +501,13 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                   value={newProdMarca}
                   onChange={(e) => setNewProdMarca(e.target.value)}
                   placeholder="Marca (ej. Italcol)"
-                  className={`${FARM_UI.input} !min-h-[42px] !text-xs`}
+                  className={`${FARM_UI.input} !min-h-[44px] !text-sm`}
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     value={newProdKg}
                     onChange={(e) => setNewProdKg(e.target.value)}
-                    className={`${FARM_UI.input} !min-h-[42px] !text-xs`}
+                    className={`${FARM_UI.input} !min-h-[44px] !text-sm`}
                   >
                     <option value="40">40 kg / bulto</option>
                     <option value="50">50 kg / bulto</option>
@@ -519,14 +519,14 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                     value={newProdMin}
                     onChange={(e) => setNewProdMin(e.target.value)}
                     placeholder="Mín. bultos"
-                    className={`${FARM_UI.input} !min-h-[42px] !text-xs tabular-nums-mono`}
+                    className={`${FARM_UI.input} !min-h-[44px] !text-sm tabular-nums`}
                   />
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleQuickCreateProducto}
-                className={`${FARM_UI.btnSecondary} !min-h-[40px] w-full text-xs`}
+                className={`${FARM_UI.btnSecondary} !min-h-[44px] w-full text-[13px]`}
               >
                 Guardar y usar este producto
               </button>
@@ -537,20 +537,20 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
           {mode !== 'completar_precio' && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>Fecha</label>
+                <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>Fecha</label>
                 <input
                   type="date"
                   max={todayISO()}
                   value={fecha}
                   onChange={(e) => setFecha(e.target.value)}
-                  className={`mt-1 ${FARM_UI.input} !text-sm`}
+                  className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums`}
                   required
                 />
               </div>
 
               {mode === 'ajuste' ? (
                 <div>
-                  <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                     Conteo físico real (bultos de {kgPorBulto} kg)
                   </label>
                   <input
@@ -560,13 +560,13 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                     min={0}
                     value={conteoFisicoBultosStr}
                     onChange={(e) => setConteoFisicoBultosStr(e.target.value)}
-                    className={`mt-1 ${FARM_UI.input} !text-sm font-bold tabular-nums-mono`}
+                    className={`mt-1 ${FARM_UI.input} !text-sm font-bold tabular-nums`}
                     required
                   />
                 </div>
               ) : (
                 <div>
-                  <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                     {mode === 'entrada' ? 'Bultos recibidos' : 'Bultos que salen'} ({kgPorBulto} kg c/u)
                   </label>
                   <input
@@ -577,11 +577,11 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                     value={bultosStr}
                     onChange={(e) => setBultosStr(e.target.value)}
                     placeholder="Ej. 25"
-                    className={`mt-1 ${FARM_UI.input} !text-sm font-bold tabular-nums-mono`}
+                    className={`mt-1 ${FARM_UI.input} !text-sm font-bold tabular-nums`}
                     required
                   />
                   {bultosNum > 0 && (
-                    <p className={`mt-1 text-[11px] font-semibold tabular-nums-mono ${FARM_UI.mutedText}`}>
+                    <p className={`mt-1 text-[13px] font-semibold tabular-nums ${FARM_UI.mutedText}`}>
                       Equivale a {formatNumber(kgNum, 1)} kg
                     </p>
                   )}
@@ -591,21 +591,21 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
           )}
 
           {mode === 'ajuste' && selectedEstado && (
-            <div className={`${FARM_UI.cardSoft} space-y-2 p-3 text-xs`}>
+            <div className={`${FARM_UI.cardSoft} space-y-2 p-3 text-[13px]`}>
               <div className="flex justify-between">
-                <span>Saldo actual en sistema:</span>
-                <strong className="tabular-nums-mono">
+                <span className={FARM_UI.mutedText}>Saldo actual en sistema:</span>
+                <strong className="tabular-nums text-[#2B1D10] dark:text-[#FFF8EC]">
                   {formatNumber(selectedEstado.saldoBultos, 1)} bultos ({formatNumber(selectedEstado.saldoKg, 1)} kg)
                 </strong>
               </div>
               <div>
-                <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>
+                <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                   Motivo del ajuste
                 </label>
                 <select
                   value={motivoAjuste}
                   onChange={(e) => setMotivoAjuste(e.target.value as MotivoAjusteConcentrado)}
-                  className={`mt-1 ${FARM_UI.input} !min-h-[42px] !text-xs`}
+                  className={`mt-1 ${FARM_UI.input} !min-h-[44px] !text-sm`}
                 >
                   {MOTIVOS_AJUSTE.map((m) => (
                     <option key={m.value} value={m.value}>
@@ -621,7 +621,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
             <>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>Proveedor</label>
+                  <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>Proveedor</label>
                   <input
                     type="text"
                     value={proveedor}
@@ -631,7 +631,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                     Factura o remisión
                   </label>
                   <input
@@ -647,12 +647,12 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
               {isAdmin ? (
                 <div className={`${FARM_UI.cardSoft} space-y-3 p-3.5`}>
                   {mode === 'entrada' && (
-                    <label className="flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[13px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                       <input
                         type="checkbox"
                         checked={precioPendienteCheck}
                         onChange={(e) => setPrecioPendienteCheck(e.target.checked)}
-                        className="h-4 w-4 accent-[#C8372D]"
+                        className="h-4 w-4 accent-[#1F4A2A]"
                       />
                       Dejar precio pendiente (completar cuando llegue factura)
                     </label>
@@ -661,7 +661,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                   {!precioPendienteCheck && (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>
+                        <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                           Precio por bulto (COP)
                         </label>
                         <input
@@ -671,12 +671,12 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                           value={precioStr}
                           onChange={(e) => setPrecioStr(e.target.value)}
                           placeholder="Ej. 86000"
-                          className={`mt-1 ${FARM_UI.input} !text-sm font-bold tabular-nums-mono`}
+                          className={`mt-1 ${FARM_UI.input} !text-sm font-bold tabular-nums`}
                           required={mode === 'completar_precio'}
                         />
                       </div>
                       <div>
-                        <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>
+                        <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                           Forma de pago
                         </label>
                         <select
@@ -693,16 +693,16 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                   )}
 
                   {!precioPendienteCheck && totalCOP > 0 && (
-                    <div className="flex items-center justify-between border-t border-[#E5D1B3] pt-2 text-xs dark:border-[#5C402D]">
+                    <div className="flex items-center justify-between border-t border-[#E8D9B8] pt-2 text-[13px] dark:border-[#4A3625]">
                       <span className={FARM_UI.mutedText}>Total compra (pasa directo a Alimento):</span>
-                      <strong className="font-display text-sm font-extrabold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+                      <strong className="font-display text-sm font-extrabold text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
                         {formatCOP(totalCOP)}
                       </strong>
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="rounded-2xl border border-[#F2A81D] bg-[#FEF4DA] px-3.5 py-2.5 text-xs font-semibold text-[#6B4200] dark:border-[#F7BC46] dark:bg-[#473317] dark:text-[#FCE09A]">
+                <div className={`${FARM_UI.alertWarning} px-3.5 py-2.5 text-[13px] font-semibold`}>
                   El Operario registra la entrada física sin ver precios. Quedará marcada como{' '}
                   <strong>&ldquo;Precio pendiente&rdquo;</strong> para que el Administrador la complete.
                 </div>
@@ -713,7 +713,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
           {mode === 'otra_salida' && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>Motivo</label>
+                <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>Motivo</label>
                 <select
                   value={motivoSalida}
                   onChange={(e) => setMotivoSalida(e.target.value as MotivoOtraSalidaConcentrado)}
@@ -728,7 +728,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
               </div>
               {isAdmin && motivoSalida === 'venta_bultos' && (
                 <div>
-                  <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>
+                  <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                     Valor venta bultos (COP)
                   </label>
                   <input
@@ -738,7 +738,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
                     value={valorVentaStr}
                     onChange={(e) => setValorVentaStr(e.target.value)}
                     placeholder="Opcional"
-                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums-mono`}
+                    className={`mt-1 ${FARM_UI.input} !text-sm tabular-nums`}
                   />
                 </div>
               )}
@@ -746,7 +746,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
           )}
 
           <div>
-            <label className={`block text-xs font-bold ${FARM_UI.mutedText}`}>Notas (opcional)</label>
+            <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>Notas (opcional)</label>
             <input
               type="text"
               value={notas}

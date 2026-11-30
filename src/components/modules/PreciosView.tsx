@@ -22,6 +22,7 @@ import { formatCOP, formatDateCO, todayISO } from '../../utils/formatters';
 import { generateUUID, nextHlc } from '../../utils/hlc';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { QualityEggChip } from '../ui/FarmIllustrations';
+import { HorizontalScrollTable } from '../ui/HorizontalScrollTable';
 import { HelpButton } from '../ui/TutorialModal';
 
 interface PreciosViewProps {
@@ -270,10 +271,10 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+          <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Precios por calidad
           </h2>
-          <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
             Cada calidad guarda su precio por huevo, panal ({huevosPorPanal}) y docena (12)
           </p>
         </div>
@@ -285,9 +286,9 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
           <button
             type="button"
             onClick={() => (bulkMode ? setBulkMode(false) : openBulkEditor())}
-            className={bulkMode ? FARM_UI.btnSecondary : FARM_UI.btnYolk}
+            className={bulkMode ? FARM_UI.btnSecondary : FARM_UI.btnMoneyOutline}
           >
-            <Layers className="h-4 w-4" strokeWidth={2.25} />
+            <Layers className="h-5 w-5" strokeWidth={2} />
             {bulkMode ? 'Cerrar edición masiva' : 'Editar todos a la vez'}
           </button>
         </div>
@@ -295,26 +296,26 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
 
       {/* Edición masiva de todas las calidades + fecha futura */}
       {bulkMode && (
-        <form onSubmit={handleSaveBulk} className={FARM_UI.card + ' border-2 border-[#F2A81D] p-4'}>
+        <form onSubmit={handleSaveBulk} className={FARM_UI.card + ' border-2 border-[#1E5A78] p-4'}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="font-display text-base font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+              <h3 className="font-display text-base font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Editar todos los precios de una vez
               </h3>
-              <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                 Si pones una fecha futura, el precio quedará programado hasta ese día
               </p>
             </div>
-            <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+            <div className="inline-flex rounded-[14px] border border-[#E8D9B8] bg-[#FFF8EC] p-1 dark:border-[#4A3625] dark:bg-[#1A120B]">
               {(['huevos', 'bandejas_30', 'docenas'] as UnidadVentaHuevo[]).map((u) => (
                 <button
                   key={u}
                   type="button"
                   onClick={() => handleBulkSwitchUnidad(u)}
-                  className={`min-h-[36px] rounded-full px-3 text-xs font-bold transition-colors ${
+                  className={`min-h-[44px] rounded-[10px] px-3 text-[13px] font-bold transition-colors ${
                     bulkUnidad === u
-                      ? 'bg-[#C8372D] text-white'
-                      : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                      ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                      : 'text-[#5E4630] dark:text-[#DFCEB4]'
                   }`}
                 >
                   {UNIDAD_LABELS[u]}
@@ -325,7 +326,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
 
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
                 Vigente desde (permite fecha futura)
               </label>
               <input
@@ -333,11 +334,11 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                 value={bulkFecha}
                 onChange={(e) => setBulkFecha(e.target.value)}
                 required
-                className={`mt-1 tabular-nums-mono ${FARM_UI.input}`}
+                className={`mt-1 tabular-nums ${FARM_UI.input}`}
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
                 Motivo / Nota del cambio
               </label>
               <input
@@ -357,11 +358,11 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
               return (
                 <div
                   key={cat.key}
-                  className="rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#241710]"
+                  className="rounded-2xl border border-[#E8D9B8] bg-[#FFF8EC] p-3 dark:border-[#4A3625] dark:bg-[#1A120B]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <QualityEggChip calidad={cat.key} compact />
-                    <span className="text-[11px] font-semibold text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
+                    <span className="text-[13px] font-semibold text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
                       1h: {formatCOP(unitSet.precioPorHuevoCOP)}
                     </span>
                   </div>
@@ -373,11 +374,11 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                     onChange={(e) =>
                       setBulkDrafts((prev) => ({ ...prev, [cat.key]: e.target.value }))
                     }
-                    className={`mt-2 font-bold tabular-nums-mono ${FARM_UI.input}`}
+                    className={`mt-2 font-bold tabular-nums ${FARM_UI.input}`}
                     aria-label={`Precio ${cat.label}`}
                   />
-                  <p className="mt-1 text-[11px] text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
-                    Band: {formatCOP(unitSet.precioBandejaCOP)} · Doc: {formatCOP(unitSet.precioDocenaCOP)}
+                  <p className="mt-1 text-[13px] text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
+                    Panal: {formatCOP(unitSet.precioBandejaCOP)} · Doc: {formatCOP(unitSet.precioDocenaCOP)}
                   </p>
                 </div>
               );
@@ -389,7 +390,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
               Cancelar
             </button>
             <button type="submit" className={FARM_UI.btnPrimary}>
-              <Check className="h-4 w-4" strokeWidth={2.5} />
+              <Check className="h-4 w-4" strokeWidth={2} />
               {bulkFecha > hoy ? 'Programar precios' : 'Guardar cambios'}
             </button>
           </div>
@@ -400,16 +401,16 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
       {editingCalidad && (
         <form
           onSubmit={handleSave}
-          className={FARM_UI.card + ' border-2 border-[#C8372D] p-4'}
+          className={FARM_UI.card + ' border-2 border-[#1F4A2A] p-4 dark:border-[#7CD481]'}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+              <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Actualizar precio:
               </h3>
               <QualityEggChip calidad={editingCalidad} />
             </div>
-            <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFF8EC] p-1 dark:border-[#5C402D] dark:bg-[#241710]">
+            <div className="inline-flex rounded-[14px] border border-[#E8D9B8] bg-[#FFF8EC] p-1 dark:border-[#4A3625] dark:bg-[#1A120B]">
               {(['huevos', 'bandejas_30', 'docenas'] as UnidadVentaHuevo[]).map((u) => (
                 <button
                   key={u}
@@ -421,10 +422,10 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                     );
                     setModoPrecio(u);
                   }}
-                  className={`min-h-[36px] rounded-full px-3 text-xs font-bold ${
+                  className={`min-h-[44px] rounded-[10px] px-3 text-[13px] font-bold ${
                     modoPrecio === u
-                      ? 'bg-[#C8372D] text-white'
-                      : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                      ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                      : 'text-[#5E4630] dark:text-[#DFCEB4]'
                   }`}
                 >
                   {UNIDAD_LABELS[u]}
@@ -435,7 +436,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
 
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
                 Nuevo precio ({UNIDAD_LABELS[modoPrecio]}) (COP)
               </label>
               <input
@@ -445,12 +446,12 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                 value={precioUnidadInput}
                 onChange={(e) => setPrecioUnidadInput(e.target.value)}
                 required
-                className={`mt-1 font-bold tabular-nums-mono ${FARM_UI.input}`}
+                className={`mt-1 font-bold tabular-nums ${FARM_UI.input}`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
                 Vigente desde (admite fecha futura)
               </label>
               <input
@@ -458,12 +459,12 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                 value={fechaVigencia}
                 onChange={(e) => setFechaVigencia(e.target.value)}
                 required
-                className={`mt-1 tabular-nums-mono ${FARM_UI.input}`}
+                className={`mt-1 tabular-nums ${FARM_UI.input}`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
                 Motivo / Nota
               </label>
               <input
@@ -485,7 +486,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
               Cancelar
             </button>
             <button type="submit" className={FARM_UI.btnPrimary}>
-              <Check className="h-4 w-4" strokeWidth={2.5} />
+              <Check className="h-4 w-4" strokeWidth={2} />
               {fechaVigencia > hoy ? 'Programar precio' : 'Guardar precio'}
             </button>
           </div>
@@ -496,17 +497,17 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
       {programadosFuturos.length > 0 && (
         <div className={FARM_UI.card + ' border-2 border-[#F2A81D] p-4'}>
           <div className="flex items-center gap-2">
-            <CalendarClock className="h-5 w-5 text-[#B45309] dark:text-[#F7BC46]" strokeWidth={2.25} />
-            <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+            <CalendarClock className="h-5 w-5 text-[#8A5300] dark:text-[#F5B536]" strokeWidth={2} />
+            <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
               Precios programados a futuro ({programadosFuturos.length})
             </h3>
           </div>
-          <div className="mt-3 divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
+          <div className="mt-3 divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
             {programadosFuturos.map((p) => (
-              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]">
                 <div className="flex flex-wrap items-center gap-2">
                   <QualityEggChip calidad={p.calidad} compact />
-                  <span className="font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                  <span className="font-extrabold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                     {formatCOP(p.precioPorHuevoCOP)}/h ·{' '}
                     {formatCOP(
                       huevosPorPanal === 30
@@ -515,16 +516,16 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                     )}{' '}
                     panal
                   </span>
-                  <span className="font-semibold text-[#B45309] dark:text-[#F7BC46]">
+                  <span className="font-semibold text-[#8A5300] dark:text-[#FFD27D]">
                     Inicia el {formatDateCO(p.fechaVigencia)}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setDeleteId(p.id)}
-                  className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-[#C8372D] px-3 text-xs font-bold text-white"
+                  className={`${FARM_UI.btnDanger} !min-h-[44px] !px-3.5 text-[13px]`}
                 >
-                  <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                  <Trash2 className="h-4 w-4" strokeWidth={2} />
                   Quitar
                 </button>
               </div>
@@ -535,16 +536,16 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
 
       {/* Tabla de precios vigentes */}
       <div className={FARM_UI.card}>
-        <div className="flex items-center gap-2 border-b border-[#E5D1B3] px-4 py-3 dark:border-[#5C402D]">
-          <Tag className="h-4 w-4 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
-          <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+        <div className="flex items-center gap-2 border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+          <Tag className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+          <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Lista de precios vigente hoy
           </h3>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
+        <HorizontalScrollTable className="pt-2">
+          <table className="w-full border-collapse text-left text-[13px]">
             <thead>
-              <tr className="border-b border-[#E5D1B3] bg-[#FFF8EC] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#DFC5A6]">
+              <tr className="border-b border-[#E8D9B8] bg-[#FFFDF7] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
                 <th className="px-3 py-3 font-bold">Calidad</th>
                 <th className="px-3 py-3 text-right font-bold">Por huevo</th>
                 <th className="px-3 py-3 text-right font-bold">Panal ({huevosPorPanal})</th>
@@ -553,7 +554,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                 <th className="px-3 py-3 text-right font-bold">Cambiar</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
+            <tbody className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
               {CALIDADES_VENTA_HUEVO.map((cat) => {
                 const vig = getPrecioVigentePorCalidad(cat.key, preciosCalidad, hoy, null, huevosPorPanal);
                 return (
@@ -561,25 +562,25 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                     <td className="px-3 py-3">
                       <QualityEggChip calidad={cat.key} />
                     </td>
-                    <td className="px-3 py-3 text-right font-extrabold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+                    <td className="px-3 py-3 text-right font-extrabold text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
                       {formatCOP(vig.precioPorHuevoCOP)}
                     </td>
-                    <td className="px-3 py-3 text-right font-semibold tabular-nums-mono">
+                    <td className="px-3 py-3 text-right font-semibold tabular-nums">
                       {formatCOP(vig.precioBandejaCOP)}
                     </td>
-                    <td className="px-3 py-3 text-right font-semibold tabular-nums-mono">
+                    <td className="px-3 py-3 text-right font-semibold tabular-nums">
                       {formatCOP(vig.precioDocenaCOP)}
                     </td>
-                    <td className="px-3 py-3 text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
+                    <td className="px-3 py-3 text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
                       {vig.fechaVigencia ? formatDateCO(vig.fechaVigencia) : 'Base'}
                     </td>
                     <td className="px-3 py-3 text-right">
                       <button
                         type="button"
                         onClick={() => startEdit(cat.key)}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-full border-2 border-[#6B4A2E] px-3 text-xs font-bold text-[#3B2314] hover:bg-[#F7EBD5] dark:border-[#C9A682] dark:text-[#FFF4E2] dark:hover:bg-[#3F2B20]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#C9B38C] px-3.5 text-[13px] font-bold text-[#2B1D10] hover:bg-[#FFF8EC] dark:border-[#5C4531] dark:text-[#FFF8EC] dark:hover:bg-[#312317]"
                       >
-                        <Edit3 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                        <Edit3 className="h-4 w-4" strokeWidth={2} />
                         Editar
                       </button>
                     </td>
@@ -588,7 +589,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
               })}
             </tbody>
           </table>
-        </div>
+        </HorizontalScrollTable>
       </div>
 
       {/* Precios especiales por cliente (opcional) */}
@@ -596,15 +597,15 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
         <div className={FARM_UI.card + ' p-4'}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
-              <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+              <Users className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+              <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Precios especiales por cliente (opcional)
               </h3>
             </div>
             <select
               value={selectedClientId}
               onChange={(e) => handleSelectClient(e.target.value)}
-              className="min-h-[44px] rounded-2xl border border-[#C9A882] bg-[#FFFDF7] px-3 text-xs font-bold text-[#3B2314] dark:border-[#6B4A2E] dark:bg-[#241710] dark:text-[#FFF4E2]"
+              className="min-h-[48px] rounded-[14px] border border-[#D4C098] bg-[#FFFFFF] px-3 text-[13px] font-bold text-[#2B1D10] dark:border-[#5C4531] dark:bg-[#1A120B] dark:text-[#FFF8EC]"
               aria-label="Seleccionar cliente para precios especiales"
             >
               <option value="">Elegir cliente para configurar...</option>
@@ -618,14 +619,14 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
 
           {selectedClient && (
             <form onSubmit={handleSaveClientSpecials} className="mt-3 space-y-3">
-              <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <p className="text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
                 Escribe el valor por <strong>panal de {huevosPorPanal}</strong> para {selectedClient.nombre}. Déjalo vacío para usar el precio general.
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {CALIDADES_VENTA_HUEVO.slice(0, 8).map((cat) => (
                   <div
                     key={cat.key}
-                    className="rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] p-2.5 dark:border-[#5C402D] dark:bg-[#241710]"
+                    className="rounded-2xl border border-[#E8D9B8] bg-[#FFF8EC] p-2.5 dark:border-[#4A3625] dark:bg-[#1A120B]"
                   >
                     <QualityEggChip calidad={cat.key} compact />
                     <input
@@ -637,14 +638,14 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                       onChange={(e) =>
                         setClientDrafts((prev) => ({ ...prev, [cat.key]: e.target.value }))
                       }
-                      className={`mt-2 tabular-nums-mono ${FARM_UI.input}`}
+                      className={`mt-2 tabular-nums ${FARM_UI.input}`}
                     />
                   </div>
                 ))}
               </div>
               <div className="flex justify-end">
                 <button type="submit" className={FARM_UI.btnPrimary}>
-                  <Check className="h-4 w-4" strokeWidth={2.5} />
+                  <Check className="h-4 w-4" strokeWidth={2} />
                   Guardar precios de cliente
                 </button>
               </div>
@@ -655,18 +656,18 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
 
       {/* Historial de cambios */}
       <div className={FARM_UI.card}>
-        <div className="flex items-center gap-2 border-b border-[#E5D1B3] px-4 py-3 dark:border-[#5C402D]">
-          <History className="h-4 w-4 text-[#6B4A2E] dark:text-[#DFC5A6]" strokeWidth={2.25} />
-          <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+        <div className="flex items-center gap-2 border-b border-[#E8D9B8] px-4 py-3 dark:border-[#4A3625]">
+          <History className="h-4 w-4 text-[#5E4630] dark:text-[#DFCEB4]" strokeWidth={2} />
+          <h3 className="font-display text-sm font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
             Historial de cambios de precio ({historialOrdenado.length})
           </h3>
         </div>
         {historialOrdenado.length === 0 ? (
-          <div className="p-6 text-center text-sm text-[#6B4A2E] dark:text-[#DFC5A6]">
+          <div className="p-6 text-center text-sm text-[#5E4630] dark:text-[#DFCEB4]">
             Aún no se han registrado cambios manuales de precio.
           </div>
         ) : (
-          <div className="divide-y divide-[#E5D1B3] dark:divide-[#5C402D]">
+          <div className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
             {historialOrdenado.slice(0, 60).map((p) => {
               const bandeja =
                 huevosPorPanal === 30
@@ -676,29 +677,29 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
               return (
                 <div
                   key={p.id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]"
                 >
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <QualityEggChip calidad={p.calidad} compact />
                       {p.precioAnteriorPorHuevoCOP != null && (
-                        <span className="text-[#6B4A2E] line-through tabular-nums-mono dark:text-[#DFC5A6]">
+                        <span className="text-[#5E4630] line-through tabular-nums dark:text-[#DFCEB4]">
                           {formatCOP(p.precioAnteriorPorHuevoCOP)}/h
                         </span>
                       )}
-                      <span className="font-extrabold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+                      <span className="font-extrabold text-[#2E7D32] tabular-nums dark:text-[#7CD481]">
                         {formatCOP(p.precioPorHuevoCOP)}/huevo
                       </span>
-                      <span className="text-[#6B4A2E] tabular-nums-mono dark:text-[#DFC5A6]">
+                      <span className="text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
                         ({formatCOP(bandeja)} panal)
                       </span>
                       {esFuturo && (
-                        <span className="rounded-full bg-[#F2A81D] px-2 py-0.5 text-[10px] font-extrabold text-[#3B2314]">
+                        <span className="rounded-full bg-[#F2A81D] px-2.5 py-0.5 text-[13px] font-extrabold text-[#2B1D10]">
                           Programado
                         </span>
                       )}
                     </div>
-                    <p className="text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <p className="text-[#5E4630] dark:text-[#DFCEB4]">
                       Desde {formatDateCO(p.fechaVigencia)}
                       {p.notas ? ` · ${p.notas}` : ''}
                       {p.autor ? ` · ${p.autor}` : ''}
@@ -707,10 +708,10 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setDeleteId(p.id)}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-[#C8372D] px-3 text-xs font-bold text-white hover:bg-[#AE2C23]"
+                    className={`${FARM_UI.btnDanger} !min-h-[44px] !px-3.5 text-[13px]`}
                     aria-label="Eliminar registro de precio"
                   >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                    <Trash2 className="h-4 w-4" strokeWidth={2} />
                     Borrar
                   </button>
                 </div>

@@ -30,19 +30,19 @@ const VIAS: { value: ViaAplicacion; label: string }[] = [
 const BADGE_BY_ESTADO: Record<EstadoManejo, { label: string; cls: string }> = {
   ejecutada: {
     label: 'Ejecutada',
-    cls: 'border-[#5B8C3A]/40 bg-[#EDF5E6] text-[#3F6B23] dark:border-[#82B95C]/40 dark:bg-[#233818] dark:text-[#B9E29A]',
+    cls: 'border-[#2E7D32]/40 bg-[#EAF5EB] text-[#1F4A2A] dark:border-[#7CD481]/40 dark:bg-[#1B341E] dark:text-[#A8E6AC]',
   },
   vencida: {
     label: 'Vencida',
-    cls: 'border-[#C8372D]/40 bg-[#FCE8E6] text-[#8E211A] dark:border-[#E66358]/50 dark:bg-[#4A221F] dark:text-[#FFDAD6]',
+    cls: 'border-[#B3261E]/40 bg-[#FDECEB] text-[#B3261E] dark:border-[#F27C74]/50 dark:bg-[#4A1D19] dark:text-[#FFDAD6]',
   },
   alerta_2dias: {
     label: 'En 2 días o menos',
-    cls: 'border-[#D99110]/50 bg-[#FFF3D6] text-[#6B4200] dark:border-[#F2A81D]/45 dark:bg-[#4A3211] dark:text-[#FCE09A]',
+    cls: 'border-[#E5B85C] bg-[#FFF1D6] text-[#8A5300] dark:border-[#F5B536]/50 dark:bg-[#3D290D] dark:text-[#FFD27D]',
   },
   pendiente: {
     label: 'Pendiente',
-    cls: 'border-[#DCC3A1] bg-[#F7EBD5] text-[#6B4A2E] dark:border-[#5C402D] dark:bg-[#2C1D14] dark:text-[#DFC5A6]',
+    cls: 'border-[#E8D9B8] bg-[#FFF8EC] text-[#5E4630] dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#DFCEB4]',
   },
 };
 
@@ -192,7 +192,7 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
             onClick={startNew}
             className={FARM_UI.btnPrimary}
           >
-            <Plus className="h-4 w-4" strokeWidth={2.25} />
+            <Plus className="h-5 w-5" strokeWidth={2} />
             Agregar
           </button>
         </div>
@@ -200,29 +200,29 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
 
       {/* Resumen de estados */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-[20px] border border-[#C8372D]/35 bg-[#FCE8E6] p-3.5 dark:border-[#E66358]/40 dark:bg-[#4A221F]">
-          <p className="text-xs font-bold text-[#8E211A] dark:text-[#FFDAD6]">Vencidas</p>
-          <p className="mt-1 font-display text-2xl font-extrabold text-[#731812] tabular-nums-mono dark:text-[#FFF4E2]">
+        <div className={`p-3.5 ${FARM_UI.alertDanger}`}>
+          <p className="text-[13px] font-bold">Vencidas</p>
+          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">
             {resumen.vencidas}
           </p>
         </div>
-        <div className="rounded-[20px] border border-[#D99110]/45 bg-[#FFF3D6] p-3.5 dark:border-[#F2A81D]/40 dark:bg-[#4A3211]">
-          <p className="text-xs font-bold text-[#6B4200] dark:text-[#FCE09A]">En ≤ 2 días</p>
-          <p className="mt-1 font-display text-2xl font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+        <div className={`p-3.5 ${FARM_UI.alertWarning}`}>
+          <p className="text-[13px] font-bold">En ≤ 2 días</p>
+          <p className="mt-1 font-display text-2xl font-extrabold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
             {resumen.alerta2}
           </p>
         </div>
-        <div className="rounded-[20px] border border-[#5B8C3A]/35 bg-[#EDF5E6] p-3.5 dark:border-[#82B95C]/40 dark:bg-[#233818]">
-          <p className="text-xs font-bold text-[#3F6B23] dark:text-[#B9E29A]">Ejecutadas</p>
-          <p className="mt-1 font-display text-2xl font-extrabold text-[#2A4B16] tabular-nums-mono dark:text-[#FFF4E2]">
+        <div className={`p-3.5 ${FARM_UI.alertSuccess}`}>
+          <p className="text-[13px] font-bold">Ejecutadas</p>
+          <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">
             {resumen.ejecutadas}
           </p>
         </div>
         <div className={`p-3.5 ${FARM_UI.card}`}>
-          <p className={`text-xs font-bold ${FARM_UI.mutedText}`}>
+          <p className={`text-[13px] font-bold ${FARM_UI.mutedText}`}>
             {isAdmin ? 'Costo acumulado' : 'Pendientes'}
           </p>
-          <p className={`mt-1 text-xl tabular-nums-mono ${FARM_UI.headingText}`}>
+          <p className={`mt-1 text-xl tabular-nums ${FARM_UI.headingText}`}>
             {isAdmin ? formatCOP(resumen.costoTotal) : resumen.pendientes}
           </p>
         </div>
@@ -234,24 +234,24 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
           onSubmit={handleSubmit}
           className={`p-5 ${FARM_UI.card}`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCC3A1] pb-3 dark:border-[#5C402D]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8D9B8] pb-3 dark:border-[#4A3625]">
             <h2 className={`text-base ${FARM_UI.headingText}`}>
-              {editing ? 'Editar manejo sanitario' : 'Nuevo manejo o vacuna'}
+              {editing ? 'Editar manejo sanitario' : 'Agregar manejo o vacuna'}
             </h2>
-            <span className="text-xs font-bold text-[#3F6B23] tabular-nums-mono dark:text-[#82B95C]">
+            <span className="text-[13px] font-bold text-[#1F4A2A] tabular-nums dark:text-[#7CD481]">
               Sem. {semanaPreview} · Fecha prog: {formatDateCO(fechaProgramadaPreview)}
             </span>
           </div>
 
           {errorMsg && (
-            <div className="mt-3 rounded-2xl border border-[#C8372D]/40 bg-[#FCE8E6] px-3.5 py-2 text-sm font-medium text-[#731812] dark:border-[#E66358]/50 dark:bg-[#4A221F] dark:text-[#FFDAD6]">
+            <div className={`mt-3 px-3.5 py-2 text-sm font-medium ${FARM_UI.alertDanger}`}>
               {errorMsg}
             </div>
           )}
 
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block font-semibold ${FARM_UI.helperText}`}>
                 Día de vida *
               </label>
               <input
@@ -260,13 +260,13 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
                 min={1}
                 value={diaVida}
                 onChange={(e) => setDiaVida(e.target.value)}
-                className={`mt-1 ${FARM_UI.input} tabular-nums-mono`}
+                className={`mt-1 ${FARM_UI.input} tabular-nums`}
                 required
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block font-semibold ${FARM_UI.helperText}`}>
                 Vacuna o actividad *
               </label>
               <input
@@ -280,7 +280,7 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block font-semibold ${FARM_UI.helperText}`}>
                 Vía de aplicación
               </label>
               <select
@@ -297,7 +297,7 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block font-semibold ${FARM_UI.helperText}`}>
                 Dosis a pedir
               </label>
               <input
@@ -310,19 +310,19 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block font-semibold ${FARM_UI.helperText}`}>
                 Fecha ejecutada (si ya se aplicó)
               </label>
               <input
                 type="date"
                 value={fechaEjecutada}
                 onChange={(e) => setFechaEjecutada(e.target.value)}
-                className={`mt-1 ${FARM_UI.input} tabular-nums-mono`}
+                className={`mt-1 ${FARM_UI.input} tabular-nums`}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block font-semibold ${FARM_UI.helperText}`}>
                 Proveedor / Ejecutante
               </label>
               <input
@@ -334,7 +334,7 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block font-semibold ${FARM_UI.helperText}`}>
                 Marca y lote del producto
               </label>
               <input
@@ -347,7 +347,7 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block font-semibold ${FARM_UI.helperText}`}>
                 Jornales
               </label>
               <input
@@ -357,13 +357,13 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
                 step="0.5"
                 value={jornales}
                 onChange={(e) => setJornales(e.target.value)}
-                className={`mt-1 ${FARM_UI.input} tabular-nums-mono`}
+                className={`mt-1 ${FARM_UI.input} tabular-nums`}
               />
             </div>
 
             {isAdmin && (
               <div>
-                <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                <label className={`block font-semibold ${FARM_UI.helperText}`}>
                   Costo del lote (COP)
                 </label>
                 <input
@@ -372,13 +372,13 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
                   min={0}
                   value={costoLote}
                   onChange={(e) => setCostoLote(e.target.value)}
-                  className={`mt-1 ${FARM_UI.input} tabular-nums-mono`}
+                  className={`mt-1 ${FARM_UI.input} tabular-nums`}
                 />
               </div>
             )}
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block font-semibold ${FARM_UI.helperText}`}>
                 Observaciones
               </label>
               <input
@@ -409,7 +409,7 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
       )}
 
       {/* Filtros */}
-      <div className="inline-flex rounded-full border border-[#DCC3A1] bg-[#FFFDF7] p-1 dark:border-[#5C402D] dark:bg-[#33231A]">
+      <div className="inline-flex rounded-full border border-[#E8D9B8] bg-[#FFFFFF] p-1 dark:border-[#4A3625] dark:bg-[#261B12]">
         {(['todos', 'pendientes', 'ejecutadas'] as const).map((f) => (
           <button
             key={f}
@@ -417,8 +417,8 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
             onClick={() => setFiltro(f)}
             className={`min-h-[44px] rounded-full px-4 text-sm font-bold capitalize transition-colors ${
               filtro === f
-                ? 'bg-[#C8372D] text-white dark:bg-[#D94B41]'
-                : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
+                : 'text-[#5E4630] dark:text-[#DFCEB4]'
             }`}
           >
             {f === 'todos' ? 'Todos' : f === 'pendientes' ? 'Por hacer' : 'Ejecutadas'}
@@ -449,16 +449,16 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full border border-[#DCC3A1] bg-[#F7EBD5] px-3 py-1 text-xs font-bold text-[#3B2314] tabular-nums-mono dark:border-[#5C402D] dark:bg-[#2C1D14] dark:text-[#FFF4E2]">
+                      <span className="rounded-full border border-[#E8D9B8] bg-[#FFF8EC] px-3 py-1 text-[13px] font-bold text-[#2B1D10] tabular-nums dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#FFF8EC]">
                         Día {m.raw.diaVida} · Sem. {m.semana}
                       </span>
-                      <span className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold ${badge.cls}`}>
+                      <span className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[13px] font-bold ${badge.cls}`}>
                         {m.estado === 'ejecutada' ? (
-                          <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={2.25} />
+                          <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={2} />
                         ) : m.estado === 'vencida' || m.estado === 'alerta_2dias' ? (
-                          <AlertTriangle className="h-3.5 w-3.5" strokeWidth={2.25} />
+                          <AlertTriangle className="h-3.5 w-3.5" strokeWidth={2} />
                         ) : (
-                          <Clock className="h-3.5 w-3.5" strokeWidth={2.25} />
+                          <Clock className="h-3.5 w-3.5" strokeWidth={2} />
                         )}
                         {badge.label}
                       </span>
@@ -467,24 +467,24 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
                       {m.raw.descripcion}
                     </h3>
                     <p className={`mt-0.5 text-sm ${FARM_UI.mutedText}`}>
-                      Prog: <strong className="tabular-nums-mono">{formatDateCO(m.fechaProgramada)}</strong>
+                      Prog: <strong className="tabular-nums">{formatDateCO(m.fechaProgramada)}</strong>
                       {' · '}Vía: <span className="capitalize">{m.raw.via}</span>
                       {m.raw.dosisPedir ? ` · ${m.raw.dosisPedir}` : ''}
                     </p>
                     {(m.raw.identificacionProducto || m.raw.proveedorEjecutante) && (
-                      <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+                      <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
                         {m.raw.identificacionProducto}
                         {m.raw.identificacionProducto && m.raw.proveedorEjecutante ? ' · ' : ''}
                         {m.raw.proveedorEjecutante}
                       </p>
                     )}
                     {m.raw.fechaEjecutada && (
-                      <p className="mt-1 text-xs font-bold text-[#3F6B23] dark:text-[#82B95C]">
+                      <p className="mt-1 text-[13px] font-bold text-[#2E7D32] dark:text-[#7CD481]">
                         Ejecutada el {formatDateCO(m.raw.fechaEjecutada)}
                       </p>
                     )}
                     {isAdmin && m.raw.costoLote > 0 && (
-                      <p className="mt-1 text-xs font-bold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                      <p className="mt-1 text-[13px] font-bold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                         Costo: {formatCOP(m.raw.costoLote)}
                       </p>
                     )}
@@ -496,29 +496,29 @@ export const ManejosView: React.FC<ManejosViewProps> = ({
                       onClick={() => toggleEjecutadaHoy(m)}
                       className={
                         m.raw.fechaEjecutada
-                          ? `${FARM_UI.btnSecondary} !px-4 text-xs`
-                          : `${FARM_UI.btnSuccess} !px-4 text-xs`
+                          ? `${FARM_UI.btnSecondary} !px-4 text-[13px]`
+                          : `${FARM_UI.btnSuccess} !px-4 text-[13px]`
                       }
                     >
-                      <Check className="h-4 w-4" strokeWidth={2.5} />
+                      <Check className="h-4 w-4" strokeWidth={2} />
                       {m.raw.fechaEjecutada ? 'Desmarcar' : 'Marcar aplicada'}
                     </button>
                     <button
                       type="button"
                       onClick={() => startEdit(m.raw)}
-                      className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border-2 border-[#DCC3A1] text-[#3B2314] hover:bg-[#F7EBD5] dark:border-[#5C402D] dark:text-[#FFF4E2] dark:hover:bg-[#3F2B20]"
+                      className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border-2 border-[#E8D9B8] text-[#2B1D10] hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:text-[#FFF8EC] dark:hover:bg-[#312317]"
                       aria-label="Editar manejo"
                     >
-                      <Edit3 className="h-4 w-4" strokeWidth={2.25} />
+                      <Edit3 className="h-4 w-4" strokeWidth={2} />
                     </button>
                     {isAdmin && (
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(m.raw)}
-                        className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border-2 border-[#C8372D]/40 text-[#C8372D] hover:bg-[#FCE8E6] dark:border-[#E66358]/50 dark:text-[#E66358] dark:hover:bg-[#4A221F]"
+                        className="flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full border-2 border-[#B3261E]/40 text-[#B3261E] hover:bg-[#FDECEB] dark:border-[#F27C74]/50 dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
                         aria-label="Eliminar manejo"
                       >
-                        <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                        <Trash2 className="h-4 w-4" strokeWidth={2} />
                       </button>
                     )}
                   </div>

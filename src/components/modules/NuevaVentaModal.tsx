@@ -583,25 +583,25 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#241710]/65 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#1A120B]/70 p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="nueva-venta-title"
     >
       <form
         onSubmit={handleSubmit}
-        className="flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[24px] border border-[#DCC3A1] bg-[#FFFDF7] shadow-2xl dark:border-[#5C402D] dark:bg-[#33231A] sm:rounded-[24px]"
+        className="flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[20px] border border-[#E8D9B8] bg-[#FFFFFF] shadow-2xl dark:border-[#4A3625] dark:bg-[#261B12] sm:rounded-[20px]"
       >
         {/* Cabecera */}
-        <div className="flex items-center justify-between border-b border-[#E5D1B3] bg-[#FFF8EC] px-4 py-3.5 dark:border-[#5C402D] dark:bg-[#2C1D14] sm:px-6">
+        <div className="flex items-center justify-between border-b border-[#E8D9B8] bg-[#FFF8EC] px-4 py-3.5 dark:border-[#4A3625] dark:bg-[#312317] sm:px-6">
           <div>
             <h2
               id="nueva-venta-title"
-              className="font-display text-lg font-extrabold text-[#3B2314] dark:text-[#FFF4E2]"
+              className={`text-lg ${FARM_UI.headingText}`}
             >
-              {isEditingValor ? 'Completar valor de venta' : isAdmin ? 'Nueva venta de huevo' : 'Nuevo despacho de huevo'}
+              {isEditingValor ? 'Completar valor de venta' : 'Vender huevos'}
             </h2>
-            <p className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+            <p className={FARM_UI.helperText}>
               {isEditingValor
                 ? 'Asigna precios y forma de pago al despacho registrado por el operario'
                 : isAdmin
@@ -612,18 +612,18 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#6B4A2E] hover:bg-[#F7EBD5] dark:text-[#DFC5A6] dark:hover:bg-[#3F2B20]"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#5E4630] hover:bg-[#FFF8EC] dark:text-[#DFCEB4] dark:hover:bg-[#261B12]"
             aria-label="Cerrar"
           >
-            <X className="h-5 w-5" strokeWidth={2.25} />
+            <X className="h-5 w-5" strokeWidth={2} />
           </button>
         </div>
 
         {/* Contenido con scroll */}
         <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
           {errorMsg && (
-            <div className="flex items-start gap-2 rounded-2xl border border-[#C8372D] bg-[#FDECEA] p-3 text-sm font-semibold text-[#7A1B14] dark:border-[#E66358] dark:bg-[#4A1C18] dark:text-[#FFDAD6]">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2.25} />
+            <div className={`${FARM_UI.alertDanger} flex items-start gap-2 p-3 text-sm font-semibold`}>
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
               <span>{errorMsg}</span>
             </div>
           )}
@@ -631,7 +631,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
           {/* Fecha, Cliente, Factura */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                 Fecha
               </label>
               <input
@@ -644,22 +644,22 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                   refreshUneditedRows(selectedCliente, f);
                 }}
                 required
-                className={`mt-1 tabular-nums-mono ${FARM_UI.input}`}
+                className={`mt-1 tabular-nums ${FARM_UI.input}`}
               />
             </div>
 
             <div>
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <div className="flex items-center justify-between gap-2">
+                <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                   Cliente
                 </label>
                 <button
                   type="button"
                   onClick={() => setShowNewClient((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-extrabold text-[#C8372D] dark:text-[#F7BC46]"
+                  className="inline-flex min-h-[44px] items-center gap-1 px-1 text-[13px] font-extrabold text-[#1F4A2A] hover:underline dark:text-[#7CD481]"
                 >
-                  <UserPlus className="h-3.5 w-3.5" strokeWidth={2.25} />
-                  {showNewClient ? 'Usar lista' : 'Nuevo cliente'}
+                  <UserPlus className="h-4 w-4" strokeWidth={2} />
+                  {showNewClient ? 'Usar lista' : 'Agregar cliente'}
                 </button>
               </div>
               {!showNewClient && (
@@ -671,7 +671,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                     const nextCli = activeClientes.find((c) => c.id === nextId) ?? null;
                     refreshUneditedRows(nextCli, fecha);
                   }}
-                  className={`mt-1 ${FARM_UI.input}`}
+                  className={FARM_UI.input}
                 >
                   <option value="">Selecciona cliente...</option>
                   {activeClientes.map((c) => (
@@ -688,7 +688,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                 N° Factura consecutivo
               </label>
               {(() => {
@@ -709,9 +709,9 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                       readOnly
                       value={displayFolio}
                       aria-label="Número de factura consecutivo automático"
-                      className={`mt-1 cursor-default bg-[#F7EBD5]/70 font-extrabold text-[#3B2314] tabular-nums-mono dark:bg-[#241710] dark:text-[#F7BC46] ${FARM_UI.input}`}
+                      className={`mt-1 cursor-default bg-[#FFF8EC] font-extrabold text-[#2B1D10] tabular-nums dark:bg-[#312317] dark:text-[#F5B536] ${FARM_UI.input}`}
                     />
-                    <p className="mt-1 text-[11px] text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <p className={`mt-1 ${FARM_UI.helperText}`}>
                       {isEditingValor
                         ? 'Conserva el consecutivo del despacho'
                         : isOfflineNoSeries
@@ -726,8 +726,8 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
 
           {/* Alta rápida de cliente */}
           {showNewClient && (
-            <div className={FARM_UI.cardSoft + ' p-3.5'}>
-              <p className="text-xs font-bold text-[#3B2314] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.cardSoft} p-3.5`}>
+              <p className="text-[13px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                 Alta rápida de cliente
               </p>
               <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -760,7 +760,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
           {/* Filas por calidad */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+              <h3 className={`text-sm ${FARM_UI.headingText}`}>
                 Calidades vendidas
               </h3>
               {remainingQualities.length > 0 && (
@@ -770,15 +770,15 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                     setQualityToAdd(remainingQualities[0].key);
                     setShowAddQualityPicker((v) => !v);
                   }}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border-2 border-[#6B4A2E] px-3.5 text-xs font-bold text-[#3B2314] hover:bg-[#F7EBD5] dark:border-[#C9A682] dark:text-[#FFF4E2] dark:hover:bg-[#3F2B20]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#C9B38C] px-4 text-[13px] font-bold text-[#2B1D10] hover:bg-[#FFF8EC] dark:border-[#5C4531] dark:text-[#FFF8EC] dark:hover:bg-[#312317]"
                 >
-                  <Plus className="h-4 w-4" strokeWidth={2.5} />+ calidad
+                  <Plus className="h-4 w-4" strokeWidth={2} />+ calidad
                 </button>
               )}
             </div>
 
             {showAddQualityPicker && remainingQualities.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#DCC3A1] bg-[#FFF8EC] p-3 dark:border-[#5C402D] dark:bg-[#2C1D14]">
+              <div className={`${FARM_UI.cardSoft} flex flex-wrap items-center gap-2 p-3`}>
                 <select
                   value={qualityToAdd}
                   onChange={(e) => setQualityToAdd(e.target.value as TipoSalidaHuevo)}
@@ -788,21 +788,21 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                     <option key={c.key} value={c.key}>
                       {c.label} (bodega:{' '}
                       {formatPanalesYHuevos(saldoMap.get(c.key) ?? 0, huevosPorPanal, 'panales', false)} ·{' '}
-                      {formatInteger(saldoMap.get(c.key) ?? 0)} h.)
+                      {formatInteger(saldoMap.get(c.key) ?? 0)} huevos)
                     </option>
                   ))}
                 </select>
                 <button
                   type="button"
                   onClick={() => handleAddQuality(qualityToAdd)}
-                  className={FARM_UI.btnYolk}
+                  className={`${FARM_UI.btnMoneyOutline} !min-h-[48px]`}
                 >
                   Agregar fila
                 </button>
               </div>
             )}
 
-            <div className="divide-y divide-[#E5D1B3] rounded-[20px] border border-[#DCC3A1] bg-[#FFFDF7] dark:divide-[#5C402D] dark:border-[#5C402D] dark:bg-[#2C1D14]">
+            <div className="divide-y divide-[#E8D9B8] rounded-[16px] border border-[#E8D9B8] bg-[#FFFFFF] dark:divide-[#4A3625] dark:border-[#4A3625] dark:bg-[#312317]">
               {rows.map((row, idx) => {
                 const saldoDisp = saldoMap.get(row.calidad) ?? 0;
                 const qtyNum = Math.max(0, Number(row.cantidad) || 0);
@@ -831,17 +831,17 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                       <div className="flex flex-wrap items-center gap-2">
                         <QualityEggChip calidad={row.calidad} />
                         <span
-                          className={`text-xs tabular-nums-mono ${
+                          className={`text-[13px] tabular-nums ${
                             superaSaldo
-                              ? 'font-bold text-[#C8372D] dark:text-[#FF8C82]'
-                              : 'text-[#6B4A2E] dark:text-[#DFC5A6]'
+                              ? 'font-bold text-[#B3261E] dark:text-[#F27C74]'
+                              : FARM_UI.mutedText
                           }`}
                         >
                           En bodega: {formatPanalesYHuevos(saldoDisp, huevosPorPanal)}
                         </span>
                         {isAdmin && vigente.esPrecioCliente && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#F2A81D] px-2.5 py-0.5 text-[11px] font-extrabold text-[#3B2314]">
-                            <Tag className="h-3 w-3" strokeWidth={2.5} />
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#F2A81D] px-2.5 py-0.5 text-[13px] font-extrabold text-[#2B1D10]">
+                            <Tag className="h-3.5 w-3.5" strokeWidth={2} />
                             Precio de cliente
                           </span>
                         )}
@@ -850,10 +850,10 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
-                          className="inline-flex min-h-[38px] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-[#C8372D] hover:bg-[#FDECEA] dark:text-[#FF8C82] dark:hover:bg-[#4A1C18]"
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 text-[13px] font-semibold text-[#B3261E] hover:bg-[#FDECEB] dark:text-[#F27C74] dark:hover:bg-[#4A1D19]"
                           aria-label={`Quitar ${getCalidadLabel(row.calidad)}`}
                         >
-                          <Trash2 className="h-4 w-4" strokeWidth={2.25} />
+                          <Trash2 className="h-4 w-4" strokeWidth={2} />
                           Quitar
                         </button>
                       )}
@@ -865,7 +865,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                       }`}
                     >
                       <div>
-                        <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                        <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                           Cantidad
                         </label>
                         <input
@@ -876,13 +876,13 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                           placeholder="0"
                           value={row.cantidad}
                           onChange={(e) => handleRowChange(idx, { cantidad: e.target.value })}
-                          className={`mt-1 font-bold tabular-nums-mono ${FARM_UI.input}`}
+                          className={`mt-1 font-bold tabular-nums ${FARM_UI.input}`}
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
-                          Unidad ({formatInteger(huevosConv)} h.)
+                        <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
+                          Unidad ({formatInteger(huevosConv)} huevos)
                         </label>
                         <select
                           value={row.unidad}
@@ -902,7 +902,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                       {isAdmin && (
                         <>
                           <div>
-                            <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                            <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                               Precio unid. (COP)
                             </label>
                             <input
@@ -916,13 +916,13 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                                   precioEditadoManual: true,
                                 })
                               }
-                              className={`mt-1 font-semibold tabular-nums-mono ${FARM_UI.input} ${
+                              className={`mt-1 font-semibold tabular-nums ${FARM_UI.input} ${
                                 fueModificado
-                                  ? 'border-2 border-[#F2A81D] dark:border-[#F7BC46]'
+                                  ? 'border-2 border-[#F2A81D] dark:border-[#F5B536]'
                                   : ''
                               }`}
                             />
-                            <p className="mt-1 text-[11px] leading-tight text-[#6B4A2E] dark:text-[#DFC5A6]">
+                            <p className={`mt-1 leading-tight ${FARM_UI.helperText}`}>
                               {vigente.fechaVigencia
                                 ? `Precio vigente desde ${formatDateCO(vigente.fechaVigencia)}`
                                 : 'Precio vigente preestablecido'}
@@ -930,10 +930,10 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                           </div>
 
                           <div className="flex flex-col justify-start">
-                            <span className="text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                            <span className={`text-[13px] font-bold ${FARM_UI.mutedText}`}>
                               Subtotal
                             </span>
-                            <div className="mt-1 flex min-h-[48px] items-center justify-end rounded-2xl border border-[#E5D1B3] bg-[#FFF8EC] px-3 text-sm font-extrabold text-[#3B2314] tabular-nums-mono dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]">
+                            <div className="mt-1 flex min-h-[48px] items-center justify-end rounded-[16px] border border-[#E8D9B8] bg-[#FFF8EC] px-3 text-sm font-extrabold text-[#2B1D10] tabular-nums dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC]">
                               {formatCOP(subtotal)}
                             </div>
                           </div>
@@ -948,15 +948,15 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
 
           {/* Interruptor "Solo para esta venta" cuando el Administrador cambia un precio */}
           {isAdmin && changedPricesSummary.length > 0 && (
-            <div className="rounded-[20px] border-2 border-[#F2A81D] bg-[#FFF4D4] p-3.5 text-xs text-[#3B2314] dark:border-[#DDA014] dark:bg-[#423015] dark:text-[#FFF4E2]">
+            <div className={`${FARM_UI.alertWarning} border-2 p-3.5 text-[13px]`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="font-extrabold">
+                  <p className="font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
                     {soloParaEstaVenta
                       ? 'Cambio aplicado solo a esta venta'
                       : 'Al guardar, se actualizará el precio vigente'}
                   </p>
-                  <p className="mt-0.5 text-[11px] opacity-90">
+                  <p className={`mt-0.5 ${FARM_UI.helperText}`}>
                     {changedPricesSummary
                       .map(
                         (c) =>
@@ -968,12 +968,12 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                   </p>
                 </div>
 
-                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-full border border-[#C0810F] bg-[#FFFDF7] px-3.5 py-1.5 font-bold text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]">
+                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-full border border-[#C9B38C] bg-[#FFFFFF] px-4 py-1.5 font-bold text-[#2B1D10] dark:border-[#5C4531] dark:bg-[#261B12] dark:text-[#FFF8EC]">
                   <input
                     type="checkbox"
                     checked={soloParaEstaVenta}
                     onChange={(e) => setSoloParaEstaVenta(e.target.checked)}
-                    className="h-5 w-5 rounded accent-[#C8372D]"
+                    className="h-5 w-5 rounded accent-[#1F4A2A]"
                   />
                   <span>Solo para esta venta</span>
                 </label>
@@ -983,12 +983,12 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
 
           {/* Alerta de saldo excedido */}
           {exceededQualities.length > 0 && (
-            <div className="rounded-[20px] border-2 border-[#F2A81D] bg-[#FFF4D4] p-3.5 text-xs text-[#3B2314] dark:border-[#DDA014] dark:bg-[#423015] dark:text-[#FFF4E2]">
-              <p className="flex items-center gap-1.5 font-extrabold">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#C8372D]" strokeWidth={2.25} />
+            <div className={`${FARM_UI.alertWarning} border-2 p-3.5 text-[13px]`}>
+              <p className="flex items-center gap-1.5 font-extrabold text-[#8A5300] dark:text-[#FFD27D]">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#B3261E] dark:text-[#F27C74]" strokeWidth={2} />
                 Cantidad superior al saldo disponible en granja
               </p>
-              <ul className="mt-1 list-disc pl-5">
+              <ul className="mt-1 list-disc pl-5 text-[#2B1D10] dark:text-[#FFF8EC]">
                 {exceededQualities.map((x) => (
                   <li key={x.calidad}>
                     {x.label}: vendes {formatPanalesYHuevos(x.solicitado, huevosPorPanal)}, en bodega solo hay{' '}
@@ -997,17 +997,17 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                 ))}
               </ul>
               {isAdmin ? (
-                <label className="mt-2.5 flex min-h-[40px] cursor-pointer items-center gap-2 font-bold">
+                <label className="mt-2.5 flex min-h-[44px] cursor-pointer items-center gap-2 font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
                   <input
                     type="checkbox"
                     checked={confirmStockOverride}
                     onChange={(e) => setConfirmStockOverride(e.target.checked)}
-                    className="h-5 w-5 accent-[#C8372D]"
+                    className="h-5 w-5 accent-[#1F4A2A]"
                   />
                   Confirmo como Administrador registrar esta venta aunque supere el saldo
                 </label>
               ) : (
-                <p className="mt-2 font-bold text-[#C8372D] dark:text-[#FF8C82]">
+                <p className="mt-2 font-bold text-[#B3261E] dark:text-[#F27C74]">
                   Solo el Administrador puede confirmar una venta que supera el saldo.
                 </p>
               )}
@@ -1015,12 +1015,12 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
           )}
 
           {/* Totales y Pago (solo Administrador ve dinero) */}
-          <div className={FARM_UI.cardSoft + ' p-4'}>
+          <div className={`${FARM_UI.cardSoft} p-4`}>
             <div className="flex items-center justify-between text-sm">
-              <span className="font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+              <span className={`font-bold ${FARM_UI.mutedText}`}>
                 Total huevos vendidos
               </span>
-              <span className="text-base font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+              <span className="text-base font-extrabold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                 {formatInteger(totales.totalHuevos)} huevos
               </span>
             </div>
@@ -1028,15 +1028,15 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
             {isAdmin && (
               <>
                 <div className="mt-2 flex items-center justify-between text-sm">
-                  <span className="text-[#6B4A2E] dark:text-[#DFC5A6]">Total de la venta</span>
-                  <span className="font-bold tabular-nums-mono">
+                  <span className={FARM_UI.mutedText}>Total de la venta</span>
+                  <span className="font-bold tabular-nums text-[#2B1D10] dark:text-[#FFF8EC]">
                     {formatCOP(totales.subtotalVentaCOP)}
                   </span>
                 </div>
 
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                       Descuento opcional (COP)
                     </label>
                     <input
@@ -1045,12 +1045,12 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                       min={0}
                       value={descuento}
                       onChange={(e) => setDescuento(e.target.value)}
-                      className={`mt-1 tabular-nums-mono ${FARM_UI.input}`}
+                      className={`mt-1 tabular-nums ${FARM_UI.input}`}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                       Forma de pago
                     </label>
                     <select
@@ -1070,7 +1070,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                       Valor pagado hoy (COP)
                     </label>
                     <input
@@ -1083,19 +1083,19 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                         setPagadoEditadoManual(true);
                         setValorPagado(e.target.value);
                       }}
-                      className={`mt-1 font-bold tabular-nums-mono ${FARM_UI.input}`}
+                      className={`mt-1 font-bold tabular-nums ${FARM_UI.input}`}
                     />
                   </div>
                 </div>
 
                 {(formaPago === 'credito' || totales.saldoPorCobrarCOP > 0) && (
-                  <div className="mt-3 rounded-2xl border border-[#DCC3A1] bg-[#FFFDF7] p-3 dark:border-[#5C402D] dark:bg-[#241710]">
+                  <div className="mt-3 rounded-[16px] border border-[#E8D9B8] bg-[#FFFFFF] p-3 dark:border-[#4A3625] dark:bg-[#261B12]">
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-center">
                       <div>
-                        <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+                        <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
                           Fecha límite de pago (opcional)
                         </label>
-                        <p className="text-[11px] text-[#6B4A2E]/85 dark:text-[#DFC5A6]/85">
+                        <p className={FARM_UI.helperText}>
                           La venta queda en Cartera como pendiente hasta completar el pago.
                         </p>
                       </div>
@@ -1104,30 +1104,30 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
                         min={fecha}
                         value={fechaLimitePago}
                         onChange={(e) => setFechaLimitePago(e.target.value)}
-                        className={`tabular-nums-mono ${FARM_UI.input}`}
+                        className={`tabular-nums ${FARM_UI.input}`}
                       />
                     </div>
                   </div>
                 )}
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5D1B3] pt-3 dark:border-[#5C402D]">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E8D9B8] pt-3 dark:border-[#4A3625]">
                   <div>
-                    <span className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <span className={`text-[13px] ${FARM_UI.mutedText}`}>
                       Total a cobrar:{' '}
                     </span>
-                    <strong className="text-lg font-extrabold text-[#3B2314] tabular-nums-mono dark:text-[#FFF4E2]">
+                    <strong className="text-lg font-extrabold text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
                       {formatCOP(totales.totalCobrarCOP)}
                     </strong>
                   </div>
                   <div>
-                    <span className="text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+                    <span className={`text-[13px] ${FARM_UI.mutedText}`}>
                       Saldo por cobrar:{' '}
                     </span>
                     <strong
-                      className={`text-lg font-extrabold tabular-nums-mono ${
+                      className={`text-lg font-extrabold tabular-nums ${
                         totales.saldoPorCobrarCOP > 0
-                          ? 'text-[#B45309] dark:text-[#F7BC46]'
-                          : 'text-[#3F6B23] dark:text-[#82B95C]'
+                          ? 'text-[#8A5300] dark:text-[#F5B536]'
+                          : 'text-[#2E7D32] dark:text-[#7CD481]'
                       }`}
                     >
                       {formatCOP(totales.saldoPorCobrarCOP)}
@@ -1139,7 +1139,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#6B4A2E] dark:text-[#DFC5A6]">
+            <label className={`block text-[13px] font-bold ${FARM_UI.mutedText}`}>
               Notas opcionales
             </label>
             <input
@@ -1153,7 +1153,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
         </div>
 
         {/* Pie */}
-        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E5D1B3] bg-[#FFF8EC] px-4 py-3 dark:border-[#5C402D] dark:bg-[#2C1D14] sm:px-6">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E8D9B8] bg-[#FFF8EC] px-4 py-3 dark:border-[#4A3625] dark:bg-[#312317] sm:px-6">
           <button
             type="button"
             onClick={onClose}
@@ -1166,7 +1166,7 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
             disabled={saving || (exceededQualities.length > 0 && !isAdmin)}
             className={FARM_UI.btnPrimary}
           >
-            <CheckCircle2 className="h-5 w-5" strokeWidth={2.25} />
+            <CheckCircle2 className="h-5 w-5" strokeWidth={2} />
             {saving ? 'Guardando...' : isEditingValor ? 'Guardar valores' : isAdmin ? 'Guardar venta' : 'Guardar despacho'}
           </button>
         </div>
