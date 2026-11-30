@@ -99,6 +99,7 @@ import {
   isPendienteNumero,
   mergeSyncCollection,
   planMigrationBatches,
+  validateFarmMemberChange,
 } from '../utils/calculations';
 import { todayISO } from '../utils/formatters';
 import { generateFarmCode, generateUUID, nextHlc } from '../utils/hlc';
@@ -285,7 +286,31 @@ export async function signInWithGoogle(): Promise<User> {
   return res.user;
 }
 
+export async function switchGoogleAccount(): Promise<User> {
+  const res = await signInWithPopup(firebaseAuth, googleProvider);
+  await db.appMeta.delete(CLOUD_AUTH_SNAPSHOT_KEY).catch(() => undefined);
+  return res.user;
+}
+
 export async function signOutGoogle(): Promise<void> {
+  stopRealtimeCloudSync();
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+  await db.appMeta.delete(CLOUD_AUTH_SNAPSHOT_KEY).catch(() => undefined);
+  try {
+    const cur = await loadSettings();
+    await saveSettings({
+      ...cur,
+      cachedAuthEmail: null,
+      cachedAuthUid: null,
+      cachedAuthRole: null,
+      cachedAuthName: null,
+    });
+  } catch {
+    // Continuar con cierre de sesión aunque falle lectura local
+  }
   await signOut(firebaseAuth);
 }
 
@@ -1987,25 +2012,95 @@ export async function addOrUpdateFarmMember(params: {
     throw new Error('Escribe un correo de Google válido.');
   }
 
-  const existing = await db.farmMembers.get(cleanEmail);
+  const allMembers = await db.farmMembers.toArray();
+  const nextActivo = params.activo ?? true;
+  const guard = validateFarmMemberChange({
+    members: allMembers,
+    targetEmail: cleanEmail,
+    nextRol: params.rol,
+    nextActivo,
+    currentUserEmail: user.email ?? null,
+  });
+  if (!guard.ok) {
+    throw new Error(guard.error || 'No se puede actualizar esta persona.');
+  }
+
+  let existing = await db.farmMembers.get(cleanEmail);
   const nowIso = new Date().toISOString();
+  let remoteCreadoEn: string | null = null;
+  let remoteUid: string | null = null;
+
+  if (!existing && (typeof navigator === 'undefined' || navigator.onLine)) {
+    try {
+      const snap = await getDoc(doc(firestoreDb, 'farms', params.farmId, 'members', cleanEmail));
+      if (snap.exists()) {
+        const d = snap.data();
+        remoteCreadoEn = deserializeTimestampField(d.creadoEn);
+        remoteUid = d.uid ? String(d.uid) : null;
+      }
+    } catch {
+      // Continuar usando caché local si no se pudo consultar
+    }
+  }
+
   const member: FarmMember = {
     id: cleanEmail,
     granjaId: params.farmId,
     dispositivoId: '',
-    creadoEn: existing?.creadoEn ?? nowIso,
+    creadoEn: existing?.creadoEn ?? remoteCreadoEn ?? nowIso,
     actualizadoEn: nextHlc(params.dispositivoId),
     eliminadoEn: null,
     autor: params.autor,
     email: cleanEmail,
     nombre: nonEmptyStr(params.nombre, 100, cleanEmail.split('@')[0]),
     rol: params.rol,
-    uid: existing?.uid ?? null,
-    activo: params.activo ?? true,
+    uid: existing?.uid ?? remoteUid ?? null,
+    activo: nextActivo,
   };
 
   await db.farmMembers.put(member);
-  await queueCloudSyncMutation('members', member.id, params.farmId, 'upsert', true);
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await queueCloudSyncMutation('members', member.id, params.farmId, 'upsert', false);
+    return member;
+  }
+
+  try {
+    const settings = await loadSettings();
+    const rol: RolUsuario = settings.cachedAuthRole ?? 'Administrador';
+    const autorNombre = settings.cachedAuthName || user.displayName || user.email || 'Administrador';
+    const targets = buildFirestoreTargetsForRecord({
+      tableName: 'members',
+      rawRecord: member as unknown as Record<string, unknown>,
+      settings: { ...settings, granjaId: params.farmId },
+      rol,
+      autorUid: user.uid,
+      autorNombre,
+    });
+    if (targets.length > 0) {
+      const batch = writeBatch(firestoreDb);
+      for (const t of targets) {
+        const segs = t.path.split('/');
+        batch.set(doc(firestoreDb, 'farms', params.farmId, ...segs), t.data);
+      }
+      await batch.commit();
+      await trackCloudUsage({ writes: targets.length });
+    }
+    await db.syncOutbox.delete(`members::${member.id}`).catch(() => undefined);
+    await notifySyncStatus(false);
+  } catch (err) {
+    if (isOfflineFirestoreError(err) || isQuotaExceededError(err)) {
+      await queueCloudSyncMutation('members', member.id, params.farmId, 'upsert', false);
+      return member;
+    }
+    if (isPermissionDeniedError(err)) {
+      throw new Error(
+        'No tienes permisos en la nube para guardar personas. Verifica que tu cuenta esté activa como Administrador.'
+      );
+    }
+    throw err;
+  }
+
   return member;
 }
 

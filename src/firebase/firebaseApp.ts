@@ -136,23 +136,29 @@ export async function testConnection(): Promise<void> {
   }
 }
 
+interface ErrorBoundaryProps {
+  children: React.ReactNode;
+  onGoHome?: () => void;
+  title?: string;
+}
+
 interface ErrorBoundaryState {
   hasError: boolean;
   message: string;
 }
 
 export class FirebaseErrorBoundary extends React.Component<
-  { children: React.ReactNode },
+  ErrorBoundaryProps,
   ErrorBoundaryState
 > {
-  constructor(props: { children: React.ReactNode }) {
+  constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = { hasError: false, message: '' };
   }
 
   static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
     const rawMsg = error instanceof Error ? error.message : String(error);
-    let friendly = 'Ocurrió un problema inesperado con la conexión a la nube.';
+    let friendly = 'Ocurrió un problema inesperado al mostrar esta pantalla.';
     if (rawMsg.includes('permission') || rawMsg.includes('Missing or insufficient permissions')) {
       friendly =
         'No tienes permiso para realizar esta acción o leer estos datos. Si cambiaron tu rol, recarga la aplicación.';
@@ -163,13 +169,17 @@ export class FirebaseErrorBoundary extends React.Component<
     return { hasError: true, message: friendly };
   }
 
+  componentDidCatch(error: unknown, info: React.ErrorInfo): void {
+    console.error('UI ErrorBoundary captured error:', error, info.componentStack);
+  }
+
   render() {
     if (this.state.hasError) {
       return React.createElement(
         'div',
         {
           className:
-            'flex min-h-screen items-center justify-center bg-[#FFF8EC] p-6 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]',
+            'flex min-h-[60vh] items-center justify-center bg-[#FFF8EC] p-4 text-[#3B2314] dark:bg-[#241710] dark:text-[#FFF4E2]',
         },
         React.createElement(
           'div',
@@ -183,7 +193,7 @@ export class FirebaseErrorBoundary extends React.Component<
               className:
                 'font-display text-xl font-extrabold text-[#C8372D] dark:text-[#FF8A80]',
             },
-            'Aviso de sincronización'
+            this.props.title ?? 'Algo salió mal en esta pantalla'
           ),
           React.createElement(
             'p',
@@ -200,17 +210,39 @@ export class FirebaseErrorBoundary extends React.Component<
             'Tus registros guardados en este teléfono permanecen intactos.'
           ),
           React.createElement(
-            'button',
+            'div',
             {
-              type: 'button',
-              onClick: () => {
-                this.setState({ hasError: false, message: '' });
-                window.location.reload();
-              },
-              className:
-                'mt-5 inline-flex min-h-[48px] items-center justify-center rounded-full bg-[#C8372D] px-6 text-sm font-extrabold text-white shadow-[0_3px_0_#8E211A]',
+              className: 'mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-center',
             },
-            'Reintentar'
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () => {
+                  this.setState({ hasError: false, message: '' });
+                },
+                className:
+                  'inline-flex min-h-[48px] items-center justify-center rounded-full bg-[#C8372D] px-6 text-sm font-extrabold text-white shadow-[0_3px_0_#8E211A]',
+              },
+              'Reintentar'
+            ),
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                onClick: () => {
+                  this.setState({ hasError: false, message: '' });
+                  if (this.props.onGoHome) {
+                    this.props.onGoHome();
+                  } else {
+                    window.location.href = '/';
+                  }
+                },
+                className:
+                  'inline-flex min-h-[48px] items-center justify-center rounded-full border-2 border-[#C9A682] bg-[#FFF8EC] px-6 text-sm font-extrabold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]',
+              },
+              'Volver al inicio'
+            )
           )
         )
       );

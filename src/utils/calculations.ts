@@ -29,6 +29,7 @@ import {
   EstadoFacturaVenta,
   FacturacionConfig,
   FASE_CONCENTRADO_LABELS,
+  FarmMember,
   FrecuenciaGastoRecurrente,
   GastoGeneral,
   GastoRecurrente,
@@ -50,6 +51,7 @@ import {
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
   ResumenSemanaDoc,
+  RolUsuario,
   RUBROS_PRODUCCION_KEYS,
   RUBROS_PRODUCCION_LABELS,
   RubroProduccionKey,
@@ -5751,6 +5753,59 @@ export function formatRemoteChangeNotice(
   }
   return `${nombre} compartió una actualización en la granja`;
 }
+
+export function countActiveAdmins(members: FarmMember[]): number {
+  return members.filter((m) => !m.eliminadoEn && m.activo && m.rol === 'Administrador').length;
+}
+
+export function validateFarmMemberChange(params: {
+  members: FarmMember[];
+  targetEmail: string;
+  nextRol: RolUsuario;
+  nextActivo: boolean;
+  currentUserEmail?: string | null;
+}): { ok: boolean; error?: string } {
+  const cleanTarget = params.targetEmail.trim().toLowerCase();
+  const cleanSelf = (params.currentUserEmail ?? '').trim().toLowerCase();
+  const isSelf = Boolean(cleanSelf) && cleanTarget === cleanSelf;
+
+  const activeMembers = params.members.filter((m) => !m.eliminadoEn);
+  const target = activeMembers.find((m) => m.email.trim().toLowerCase() === cleanTarget);
+  const wasActiveAdmin = Boolean(target && target.activo && target.rol === 'Administrador');
+  const staysActiveAdmin = params.nextRol === 'Administrador' && params.nextActivo;
+
+  if (wasActiveAdmin && !staysActiveAdmin) {
+    const otherActiveAdmins = activeMembers.filter(
+      (m) =>
+        m.email.trim().toLowerCase() !== cleanTarget &&
+        m.activo &&
+        m.rol === 'Administrador'
+    );
+    if (otherActiveAdmins.length === 0) {
+      if (isSelf && params.nextRol !== 'Administrador') {
+        return {
+          ok: false,
+          error:
+            'No puedes quitarte el rol de Administrador porque eres el único administrador activo de la granja.',
+        };
+      }
+      if (isSelf && !params.nextActivo) {
+        return {
+          ok: false,
+          error:
+            'No puedes desactivar tu propia cuenta porque eres el único administrador activo de la granja.',
+        };
+      }
+      return {
+        ok: false,
+        error: 'Debe quedar al menos un Administrador activo en la granja.',
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
 
 
 

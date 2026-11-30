@@ -3,6 +3,7 @@ import {
   BarChart3,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Cloud,
   CloudOff,
   Coins,
@@ -13,6 +14,7 @@ import {
   RotateCcw,
   ShieldCheck,
   UserCheck,
+  Users,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { BodegaConcentradoView } from './components/modules/BodegaConcentradoView';
@@ -81,6 +83,7 @@ import {
   startRealtimeCloudSync,
   stopRealtimeCloudSync,
   subscribeFirebaseAuth,
+  switchGoogleAccount,
   syncResumenesSemanaForLote,
 } from './services/firebaseSync';
 import { countUnsyncedChanges } from './services/syncService';
@@ -272,6 +275,7 @@ function AppContent() {
 
   const [activeTab, setActiveTab] = useState<NavTabPrincipal>('inicio');
   const [subVistaMas, setSubVistaMas] = useState<SubVistaMas>('menu');
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [moneyInitialTab, setMoneyInitialTab] = useState<
     'ventas' | 'cobros' | 'precios' | 'gastos' | 'costos_prod' | 'costos_lev' | 'parametros' | undefined
   >(undefined);
@@ -2474,7 +2478,8 @@ function AppContent() {
     ? true
     : (Date.now() - new Date(settings.ultimoRespaldoAt).getTime()) / (1000 * 60 * 60 * 24) >= 7;
 
-  const goToTab = (tab: NavTabPrincipal, subMas?: SubVistaMas) => {
+  const goToTab = useCallback((tab: NavTabPrincipal, subMas?: SubVistaMas) => {
+    setIsAccountMenuOpen(false);
     setActiveTab(tab);
     if (tab !== 'dinero') {
       setMoneyInitialTab(undefined);
@@ -2482,7 +2487,73 @@ function AppContent() {
     if (tab === 'mas') {
       setSubVistaMas(subMas ?? 'menu');
     }
-  };
+  }, []);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    setIsAccountMenuOpen(false);
+    setAuthError(null);
+    try {
+      await signOutGoogle();
+      const freshCfg = await loadSettings();
+      setSettings(freshCfg);
+      setActiveTab('inicio');
+      setSubVistaMas('menu');
+      setAuthMember(null);
+      setAuthReason(null);
+      setAuthStatus('signed_out');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo cerrar la sesión de Google.'
+      );
+    }
+  }, [showToast]);
+
+  const handleSwitchGoogleAccount = useCallback(async () => {
+    setIsAccountMenuOpen(false);
+    setAuthError(null);
+    try {
+      const nextUser = await switchGoogleAccount();
+      setFirebaseUser(nextUser);
+      setAuthStatus('loading');
+      const res = await resolveUserFarmMembership(nextUser);
+      if (res.status === 'signed_out') {
+        setAuthStatus('signed_out');
+      } else if (res.status === 'no_farm_yet') {
+        stopRealtimeCloudSync();
+        setAuthMember(null);
+        setAuthStatus('no_farm_yet');
+      } else if (res.status === 'no_access') {
+        stopRealtimeCloudSync();
+        setAuthMember(null);
+        setAuthReason(res.reason);
+        setAuthStatus('no_access');
+      } else {
+        await activateFarmRealtimeSession({
+          farmId: res.farmId,
+          farmName: res.farmName,
+          member: res.member,
+          user: res.user,
+        });
+        setActiveTab('inicio');
+        setSubVistaMas('menu');
+        showToast(`Sesión iniciada con ${res.member.email}`);
+      }
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (
+        code.includes('popup-closed-by-user') ||
+        code.includes('cancelled-popup-request')
+      ) {
+        return;
+      }
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo cambiar la cuenta de Google.'
+      );
+    }
+  }, [activateFarmRealtimeSession, showToast]);
 
   const openNuevaEntradaConcentrado = (productoId?: string | null) => {
     setConcentradoModal({
@@ -2642,7 +2713,7 @@ function AppContent() {
 
           <button
             type="button"
-            onClick={() => void signOutGoogle()}
+            onClick={() => void handleSignOutGoogle()}
             className={`${FARM_UI.btnSecondary} mt-3 w-full`}
           >
             <LogOut className="h-4 w-4" strokeWidth={2.25} />
@@ -2700,11 +2771,11 @@ function AppContent() {
             </button>
             <button
               type="button"
-              onClick={() => void signOutGoogle()}
+              onClick={() => void handleSignOutGoogle()}
               className={`${FARM_UI.btnSecondary} w-full`}
             >
               <LogOut className="h-4 w-4" strokeWidth={2.25} />
-              Cerrar sesión de Google
+              Cerrar sesión
             </button>
           </div>
         </div>
@@ -2751,11 +2822,11 @@ function AppContent() {
             type="button"
             onClick={() => {
               setIsPhoneLocked(false);
-              void signOutGoogle();
+              void handleSignOutGoogle();
             }}
             className="mt-3 text-xs font-semibold text-[#6B4A2E] underline dark:text-[#DFC5A6]"
           >
-            Cerrar sesión de Google
+            Cerrar sesión
           </button>
         </form>
       </div>
@@ -2769,6 +2840,302 @@ function AppContent() {
     { id: 'dinero', label: 'Dinero', icon: <Coins className="h-5 w-5" strokeWidth={2.25} /> },
     { id: 'mas', label: 'Más', icon: <Menu className="h-5 w-5" strokeWidth={2.25} /> },
   ];
+
+  const renderMoreSubVista = (): React.ReactNode => {
+    if (
+      subVistaMas === 'menu' ||
+      subVistaMas === 'usuarios' ||
+      subVistaMas === 'ajustes' ||
+      subVistaMas === 'exportar' ||
+      subVistaMas === 'respaldo' ||
+      subVistaMas === 'nube'
+    ) {
+      return null;
+    }
+
+    if (subVistaMas === 'bodega') {
+      return (
+        <BodegaHuevoView
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          lotes={lotes}
+          clasificaciones={clasificacionesHuevo}
+          recogidasHuevo={recogidasHuevo}
+          ventasHuevo={ventasHuevo}
+          otrasSalidas={otrasSalidasHuevo}
+          ajustesBodega={ajustesBodega}
+          legacySalidas={salidasHuevo}
+          cobrosAbono={cobrosAbono}
+          huevosPorPanal={huevosPorPanal}
+          diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
+          modoVista={settings.modoVistaBodega}
+          onChangeModoVista={(modo) => handleUpdateSettings({ modoVistaBodega: modo })}
+          onSaveAjuste={(ajuste) =>
+            putSyncRecord('ajustesBodega', ajuste, 'Ajuste de inventario en bodega guardado.')
+          }
+          onDeleteAjuste={(id) =>
+            softDeleteSyncRecord('ajustesBodega', id, 'Ajuste de bodega eliminado.')
+          }
+          onOpenNuevaVenta={() => setShowNuevaVenta(true)}
+          onOpenOtraSalida={() => setShowOtraSalida(true)}
+          onOpenCierreDia={() => setSubVistaMas('cierre')}
+        />
+      );
+    }
+
+    if (subVistaMas === 'cierre') {
+      return (
+        <CierreDiaView
+          granjaId={settings.granjaId}
+          granjaNombre={settings.granjaNombre}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          lotes={lotes}
+          registrosLevante={registrosLevante}
+          registrosProduccion={registrosProduccion}
+          clasificaciones={clasificacionesHuevo}
+          recogidasHuevo={recogidasHuevo}
+          ventasHuevo={ventasHuevo}
+          otrasSalidas={otrasSalidasHuevo}
+          ajustesBodega={ajustesBodega}
+          legacySalidas={salidasHuevo}
+          cobrosAbono={cobrosAbono}
+          cierresDia={cierresDia}
+          pedidosHuevo={pedidosHuevo}
+          guiasCustom={guiasCustom}
+          productosConcentrado={productosConcentrado}
+          movimientosConcentrado={movimientosConcentrado}
+          registrosAlimentoDia={registrosAlimentoDia}
+          huevosPorPanal={huevosPorPanal}
+          diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
+          metodoProyeccionManana={settings.metodoProyeccionManana}
+          onSaveCierre={async (cierre) => {
+            await putSyncRecord(
+              'cierresDia',
+              cierre,
+              `Cierre del día ${cierre.fecha} confirmado.`
+            );
+            triggerEggDrop('¡Cierre del día confirmado!');
+          }}
+          onGoToRegister={() => goToTab('registrar')}
+          onGoToBodega={() => setSubVistaMas('bodega')}
+        />
+      );
+    }
+
+    if (subVistaMas === 'lotes') {
+      return (
+        <LotsView
+          lotes={lotes}
+          activeLoteId={activeLote?.id ?? null}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          avesEncasetadasByLote={avesEncasetadasByLote}
+          onSelectLote={async (id) => {
+            await handleUpdateSettings({ activeLoteId: id });
+          }}
+          onSaveLote={async (lote, isNew) => {
+            await putSyncRecord(
+              'lotes',
+              lote,
+              isNew ? `Lote ${lote.numeroLote} creado.` : `Lote ${lote.numeroLote} actualizado.`
+            );
+            if (isNew) await handleUpdateSettings({ activeLoteId: lote.id });
+          }}
+          onDeleteLote={async (id) => {
+            await softDeleteSyncRecord('lotes', id, 'Lote eliminado.');
+          }}
+          onLoadExample={handleLoadExample}
+        />
+      );
+    }
+
+    if (subVistaMas === 'concentrado') {
+      return (
+        <BodegaConcentradoView
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          lotes={lotes}
+          productos={productosConcentrado}
+          movimientos={movimientosConcentrado}
+          registrosLevante={registrosLevante}
+          registrosProduccion={registrosProduccion}
+          registrosAlimentoDia={registrosAlimentoDia}
+          onSaveProducto={(prod) =>
+            putSyncRecord(
+              'productosConcentrado',
+              prod,
+              `Producto de concentrado "${prod.nombre}" guardado.`
+            )
+          }
+          onDeleteMovimiento={(id) =>
+            softDeleteSyncRecord(
+              'movimientosConcentrado',
+              id,
+              'Movimiento de concentrado eliminado.'
+            )
+          }
+          onOpenMovModal={(mode, prodId, editingMov) =>
+            setConcentradoModal({
+              mode,
+              productoId: prodId ?? null,
+              editingMov: editingMov ?? null,
+            })
+          }
+        />
+      );
+    }
+
+    if (subVistaMas === 'sincronizar' || subVistaMas === 'conflictos') {
+      return (
+        <SyncView
+          initialSection={subVistaMas === 'conflictos' ? 'conflictos' : 'sincronizar'}
+          settings={settings}
+          activeUser={activeUser}
+          unsyncedCount={unsyncedCount}
+          conflictos={conflictos}
+          linkedDevices={linkedDevices}
+          onJoinFarmCode={handleJoinFarmCode}
+          onSyncExported={async (maxHlc) => {
+            await handleUpdateSettings({ lastExportedSyncHlc: maxHlc });
+            setUnsyncedCount(await countUnsyncedChanges({ ...settings, lastExportedSyncHlc: maxHlc }));
+          }}
+          onDataChanged={async () => {
+            await migrateRegistrosDiariosSeparados(settings, true);
+            await reloadAllFromDexie(settings);
+          }}
+          onOpenBodega={() => setSubVistaMas('bodega')}
+          onOpenConcentrado={() => setSubVistaMas('concentrado')}
+          onOpenDinero={() => {
+            setMoneyInitialTab('ventas');
+            setActiveTab('dinero');
+          }}
+          cloudSyncState={cloudSyncState}
+          cloudUsageStats={cloudUsageStats}
+          cloudHistoryLoaded={Boolean(settings.cloudHistoryLoaded)}
+          onFlushCloudNow={async () => {
+            await flushOutboxNow();
+            await reloadAllFromDexie(settings);
+            showToast('Sincronización en la nube ejecutada.');
+          }}
+          onLoadFullHistory={handleLoadFullHistory}
+          onRunCloudMigration={() =>
+            migrateAllLocalDataToCloud({
+              settings,
+              rol: activeUser.rol,
+            })
+          }
+        />
+      );
+    }
+
+    if (!activeLote || !activeAnalytics) {
+      return (
+        <div className={`p-5 text-center ${FARM_UI.card}`}>
+          <p className={`text-base ${FARM_UI.headingText}`}>Primero crea o selecciona un lote</p>
+          <p className={`mt-1 text-xs ${FARM_UI.mutedText}`}>
+            Esta herramienta usa los datos de un lote activo para calcular indicadores o guías.
+          </p>
+          <button
+            type="button"
+            onClick={() => setSubVistaMas('lotes')}
+            className={`${FARM_UI.btnPrimary} mt-4`}
+          >
+            Ir a Lotes y galpones
+          </button>
+        </div>
+      );
+    }
+
+    if (subVistaMas === 'manejos') {
+      return (
+        <ManejosView
+          lote={activeLote}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          manejosCalculados={activeAnalytics.manejosCalculados}
+          onSaveManejo={(rec) => putSyncRecord('manejosSanitarios', rec, `Manejo guardado.`)}
+          onDeleteManejo={(id) =>
+            softDeleteSyncRecord('manejosSanitarios', id, 'Manejo eliminado.')
+          }
+        />
+      );
+    }
+
+    if (subVistaMas === 'inventarios') {
+      return (
+        <InventariosView
+          lote={activeLote}
+          lotes={lotes}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          inventarioResumen={activeAnalytics.inventarioResumen}
+          movimientos={movimientosInventario}
+          config={settings.inventarioConfig}
+          productosConcentrado={productosConcentrado}
+          movimientosConcentrado={movimientosConcentrado}
+          registrosLevante={registrosLevante}
+          registrosProduccion={registrosProduccion}
+          onSaveMovimiento={(rec) =>
+            putSyncRecord('movimientosInventario', rec, 'Movimiento de inventario guardado.')
+          }
+          onDeleteMovimiento={(id) =>
+            softDeleteSyncRecord('movimientosInventario', id, 'Movimiento eliminado.')
+          }
+          onUpdateConfig={(next: InventarioConfig) =>
+            handleUpdateSettings({ inventarioConfig: next })
+          }
+          onSaveProductoConcentrado={(prod) =>
+            putSyncRecord(
+              'productosConcentrado',
+              prod,
+              `Producto de concentrado "${prod.nombre}" guardado.`
+            )
+          }
+          onDeleteMovimientoConcentrado={(id) =>
+            softDeleteSyncRecord(
+              'movimientosConcentrado',
+              id,
+              'Movimiento de concentrado eliminado.'
+            )
+          }
+          onOpenConcentradoModal={(mode, prodId, editingMov) =>
+            setConcentradoModal({
+              mode,
+              productoId: prodId ?? null,
+              editingMov: editingMov ?? null,
+            })
+          }
+          onOpenBodega={() => setSubVistaMas('bodega')}
+        />
+      );
+    }
+
+    if (subVistaMas === 'guias') {
+      return (
+        <GuiasView
+          lote={activeLote}
+          granjaId={settings.granjaId}
+          dispositivoId={settings.dispositivoId}
+          activeUser={activeUser}
+          guiasCustom={guiasCustom}
+          onSaveGuiasBulk={async (rows) => {
+            await db.guiasGeneticas.bulkPut(rows);
+            void queueCloudSyncMutation('guiasGeneticas', 'all', settings.granjaId, 'upsert');
+            await reloadAllFromDexie(settings);
+            showToast('Guía genética actualizada.');
+          }}
+        />
+      );
+    }
+
+    return null;
+  };
 
   const renderMainContent = () => {
     if (activeTab === 'mas') {
@@ -2800,7 +3167,8 @@ function AppContent() {
           authEmail={firebaseUser?.email ?? settings.cachedAuthEmail ?? null}
           cloudUsageStats={cloudUsageStats}
           cloudSyncState={cloudSyncState}
-          onSignOutGoogle={signOutGoogle}
+          onSignOutGoogle={handleSignOutGoogle}
+          onSwitchGoogleAccount={handleSwitchGoogleAccount}
           onSaveFarmMember={async ({ email, nombre, rol, activo }) => {
             await addOrUpdateFarmMember({
               farmId: settings.granjaId,
@@ -2825,252 +3193,7 @@ function AppContent() {
           onLoadExample={handleLoadExample}
           onOpenTutorial={() => setShowTutorial(true)}
         >
-          {subVistaMas === 'bodega' && (
-            <BodegaHuevoView
-              granjaId={settings.granjaId}
-              dispositivoId={settings.dispositivoId}
-              activeUser={activeUser}
-              lotes={lotes}
-              clasificaciones={clasificacionesHuevo}
-              recogidasHuevo={recogidasHuevo}
-              ventasHuevo={ventasHuevo}
-              otrasSalidas={otrasSalidasHuevo}
-              ajustesBodega={ajustesBodega}
-              legacySalidas={salidasHuevo}
-              cobrosAbono={cobrosAbono}
-              huevosPorPanal={huevosPorPanal}
-              diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
-              modoVista={settings.modoVistaBodega}
-              onChangeModoVista={(modo) => handleUpdateSettings({ modoVistaBodega: modo })}
-              onSaveAjuste={(ajuste) =>
-                putSyncRecord('ajustesBodega', ajuste, 'Ajuste de inventario en bodega guardado.')
-              }
-              onDeleteAjuste={(id) =>
-                softDeleteSyncRecord('ajustesBodega', id, 'Ajuste de bodega eliminado.')
-              }
-              onOpenNuevaVenta={() => setShowNuevaVenta(true)}
-              onOpenOtraSalida={() => setShowOtraSalida(true)}
-              onOpenCierreDia={() => setSubVistaMas('cierre')}
-            />
-          )}
-
-          {subVistaMas === 'cierre' && (
-            <CierreDiaView
-              granjaId={settings.granjaId}
-              granjaNombre={settings.granjaNombre}
-              dispositivoId={settings.dispositivoId}
-              activeUser={activeUser}
-              lotes={lotes}
-              registrosLevante={registrosLevante}
-              registrosProduccion={registrosProduccion}
-              clasificaciones={clasificacionesHuevo}
-              recogidasHuevo={recogidasHuevo}
-              ventasHuevo={ventasHuevo}
-              otrasSalidas={otrasSalidasHuevo}
-              ajustesBodega={ajustesBodega}
-              legacySalidas={salidasHuevo}
-              cobrosAbono={cobrosAbono}
-              cierresDia={cierresDia}
-              pedidosHuevo={pedidosHuevo}
-              guiasCustom={guiasCustom}
-              productosConcentrado={productosConcentrado}
-              movimientosConcentrado={movimientosConcentrado}
-              registrosAlimentoDia={registrosAlimentoDia}
-              huevosPorPanal={huevosPorPanal}
-              diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
-              metodoProyeccionManana={settings.metodoProyeccionManana}
-              onSaveCierre={async (cierre) => {
-                await putSyncRecord(
-                  'cierresDia',
-                  cierre,
-                  `Cierre del día ${cierre.fecha} confirmado.`
-                );
-                triggerEggDrop('¡Cierre del día confirmado!');
-              }}
-              onGoToRegister={() => goToTab('registrar')}
-              onGoToBodega={() => setSubVistaMas('bodega')}
-            />
-          )}
-
-          {subVistaMas === 'lotes' && (
-            <LotsView
-              lotes={lotes}
-              activeLoteId={activeLote?.id ?? null}
-              granjaId={settings.granjaId}
-              dispositivoId={settings.dispositivoId}
-              activeUser={activeUser}
-              avesEncasetadasByLote={avesEncasetadasByLote}
-              onSelectLote={async (id) => {
-                await handleUpdateSettings({ activeLoteId: id });
-              }}
-              onSaveLote={async (lote, isNew) => {
-                await putSyncRecord(
-                  'lotes',
-                  lote,
-                  isNew ? `Lote ${lote.numeroLote} creado.` : `Lote ${lote.numeroLote} actualizado.`
-                );
-                if (isNew) await handleUpdateSettings({ activeLoteId: lote.id });
-              }}
-              onDeleteLote={async (id) => {
-                await softDeleteSyncRecord('lotes', id, 'Lote eliminado.');
-              }}
-              onLoadExample={handleLoadExample}
-            />
-          )}
-
-          {subVistaMas === 'manejos' && activeLote && activeAnalytics && (
-            <ManejosView
-              lote={activeLote}
-              granjaId={settings.granjaId}
-              dispositivoId={settings.dispositivoId}
-              activeUser={activeUser}
-              manejosCalculados={activeAnalytics.manejosCalculados}
-              onSaveManejo={(rec) => putSyncRecord('manejosSanitarios', rec, `Manejo guardado.`)}
-              onDeleteManejo={(id) =>
-                softDeleteSyncRecord('manejosSanitarios', id, 'Manejo eliminado.')
-              }
-            />
-          )}
-
-          {subVistaMas === 'concentrado' && (
-            <BodegaConcentradoView
-              granjaId={settings.granjaId}
-              dispositivoId={settings.dispositivoId}
-              activeUser={activeUser}
-              lotes={lotes}
-              productos={productosConcentrado}
-              movimientos={movimientosConcentrado}
-              registrosLevante={registrosLevante}
-              registrosProduccion={registrosProduccion}
-              registrosAlimentoDia={registrosAlimentoDia}
-              onSaveProducto={(prod) =>
-                putSyncRecord(
-                  'productosConcentrado',
-                  prod,
-                  `Producto de concentrado "${prod.nombre}" guardado.`
-                )
-              }
-              onDeleteMovimiento={(id) =>
-                softDeleteSyncRecord(
-                  'movimientosConcentrado',
-                  id,
-                  'Movimiento de concentrado eliminado.'
-                )
-              }
-              onOpenMovModal={(mode, prodId, editingMov) =>
-                setConcentradoModal({
-                  mode,
-                  productoId: prodId ?? null,
-                  editingMov: editingMov ?? null,
-                })
-              }
-            />
-          )}
-
-          {subVistaMas === 'inventarios' && activeLote && activeAnalytics && (
-            <InventariosView
-              lote={activeLote}
-              lotes={lotes}
-              granjaId={settings.granjaId}
-              dispositivoId={settings.dispositivoId}
-              activeUser={activeUser}
-              inventarioResumen={activeAnalytics.inventarioResumen}
-              movimientos={movimientosInventario}
-              config={settings.inventarioConfig}
-              productosConcentrado={productosConcentrado}
-              movimientosConcentrado={movimientosConcentrado}
-              registrosLevante={registrosLevante}
-              registrosProduccion={registrosProduccion}
-              onSaveMovimiento={(rec) =>
-                putSyncRecord('movimientosInventario', rec, 'Movimiento de inventario guardado.')
-              }
-              onDeleteMovimiento={(id) =>
-                softDeleteSyncRecord('movimientosInventario', id, 'Movimiento eliminado.')
-              }
-              onUpdateConfig={(next: InventarioConfig) =>
-                handleUpdateSettings({ inventarioConfig: next })
-              }
-              onSaveProductoConcentrado={(prod) =>
-                putSyncRecord(
-                  'productosConcentrado',
-                  prod,
-                  `Producto de concentrado "${prod.nombre}" guardado.`
-                )
-              }
-              onDeleteMovimientoConcentrado={(id) =>
-                softDeleteSyncRecord(
-                  'movimientosConcentrado',
-                  id,
-                  'Movimiento de concentrado eliminado.'
-                )
-              }
-              onOpenConcentradoModal={(mode, prodId, editingMov) =>
-                setConcentradoModal({
-                  mode,
-                  productoId: prodId ?? null,
-                  editingMov: editingMov ?? null,
-                })
-              }
-              onOpenBodega={() => setSubVistaMas('bodega')}
-            />
-          )}
-
-          {subVistaMas === 'guias' && activeLote && (
-            <GuiasView
-              lote={activeLote}
-              granjaId={settings.granjaId}
-              dispositivoId={settings.dispositivoId}
-              activeUser={activeUser}
-              guiasCustom={guiasCustom}
-              onSaveGuiasBulk={async (rows) => {
-                await db.guiasGeneticas.bulkPut(rows);
-                void queueCloudSyncMutation('guiasGeneticas', 'all', settings.granjaId, 'upsert');
-                await reloadAllFromDexie(settings);
-                showToast('Guía genética actualizada.');
-              }}
-            />
-          )}
-
-          {(subVistaMas === 'sincronizar' || subVistaMas === 'conflictos') && (
-            <SyncView
-              initialSection={subVistaMas === 'conflictos' ? 'conflictos' : 'sincronizar'}
-              settings={settings}
-              activeUser={activeUser}
-              unsyncedCount={unsyncedCount}
-              conflictos={conflictos}
-              linkedDevices={linkedDevices}
-              onJoinFarmCode={handleJoinFarmCode}
-              onSyncExported={async (maxHlc) => {
-                await handleUpdateSettings({ lastExportedSyncHlc: maxHlc });
-                setUnsyncedCount(await countUnsyncedChanges({ ...settings, lastExportedSyncHlc: maxHlc }));
-              }}
-              onDataChanged={async () => {
-                await migrateRegistrosDiariosSeparados(settings, true);
-                await reloadAllFromDexie(settings);
-              }}
-              onOpenBodega={() => setSubVistaMas('bodega')}
-              onOpenConcentrado={() => setSubVistaMas('concentrado')}
-              onOpenDinero={() => {
-                setMoneyInitialTab('ventas');
-                setActiveTab('dinero');
-              }}
-              cloudSyncState={cloudSyncState}
-              cloudUsageStats={cloudUsageStats}
-              cloudHistoryLoaded={Boolean(settings.cloudHistoryLoaded)}
-              onFlushCloudNow={async () => {
-                await flushOutboxNow();
-                await reloadAllFromDexie(settings);
-                showToast('Sincronización en la nube ejecutada.');
-              }}
-              onLoadFullHistory={handleLoadFullHistory}
-              onRunCloudMigration={() =>
-                migrateAllLocalDataToCloud({
-                  settings,
-                  rol: activeUser.rol,
-                })
-              }
-            />
-          )}
+          {renderMoreSubVista()}
         </MoreHubView>
       );
     }
@@ -3478,8 +3601,10 @@ function AppContent() {
       {/* Columna principal */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Encabezado compacto superior (móvil + escritorio) */}
-        <header className="sticky top-0 z-20 overflow-hidden border-b border-[#DCC3A1] bg-[#FFFDF7]/95 px-4 py-2.5 text-[#6B4A2E] backdrop-blur dark:border-[#5C402D] dark:bg-[#33231A]/95 dark:text-[#DFC5A6]">
-          <HeaderFeatherPattern />
+        <header className="sticky top-0 z-30 border-b border-[#DCC3A1] bg-[#FFFDF7]/95 px-4 py-2.5 text-[#6B4A2E] backdrop-blur dark:border-[#5C402D] dark:bg-[#33231A]/95 dark:text-[#DFC5A6]">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <HeaderFeatherPattern />
+          </div>
           <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F2A81D] p-1 shadow-sm lg:hidden">
@@ -3490,7 +3615,7 @@ function AppContent() {
                   aria-label="Lote activo"
                   value={activeLote?.id ?? ''}
                   onChange={(e) => handleUpdateSettings({ activeLoteId: e.target.value })}
-                  className="min-h-[42px] max-w-[175px] truncate rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-3 text-xs font-extrabold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2] sm:max-w-[230px]"
+                  className="min-h-[42px] max-w-[160px] truncate rounded-full border border-[#DCC3A1] bg-[#FFF8EC] px-3 text-xs font-extrabold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2] sm:max-w-[230px]"
                 >
                   {lotes.map((l) => (
                     <option key={l.id} value={l.id}>
@@ -3508,11 +3633,11 @@ function AppContent() {
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="relative flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => goToTab('mas', 'sincronizar')}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3 text-[11px] font-bold ${
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-bold sm:px-3 ${
                   cloudSyncState.status === 'quota_exceeded'
                     ? 'border-[#C8372D] bg-[#FDECEB] text-[#C8372D] dark:bg-[#42201D] dark:text-[#FF8A80]'
                     : cloudSyncState.status === 'offline_pending'
@@ -3528,47 +3653,110 @@ function AppContent() {
                 ) : (
                   <Cloud className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} />
                 )}
-                <span>
+                <span className="max-w-[110px] truncate sm:max-w-none">
                   {cloudSyncState.status === 'quota_exceeded'
                     ? 'Límite hoy · Local'
                     : cloudSyncState.status === 'syncing'
                     ? 'Enviando...'
                     : cloudSyncState.status === 'offline_pending'
                     ? cloudSyncState.pendingCount > 0
-                      ? `Sin conexión: ${cloudSyncState.pendingCount} por enviar`
+                      ? `Sin conexión: ${cloudSyncState.pendingCount}`
                       : 'Sin conexión'
                     : 'Conectado'}
                 </span>
               </button>
 
-              {settings.pinLockEnabled ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPinLockInput('');
-                    setPinLockError(null);
-                    setIsPhoneLocked(true);
-                  }}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-xs font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
-                  title="Bloquear pantalla con PIN"
-                >
-                  <Lock className="h-3.5 w-3.5 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
-                  <span className="max-w-[74px] truncate">
-                    {activeUser.rol === 'Administrador' ? 'Admin' : 'Operario'}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => goToTab('mas', 'usuarios')}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-3 text-xs font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2]"
-                  title="Personas y sesión de Google"
-                >
-                  <UserCheck className="h-3.5 w-3.5 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
-                  <span className="max-w-[74px] truncate">
-                    {activeUser.rol === 'Administrador' ? 'Admin' : 'Operario'}
-                  </span>
-                </button>
+              <button
+                type="button"
+                aria-expanded={isAccountMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setIsAccountMenuOpen((prev) => !prev)}
+                className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#DCC3A1] bg-[#FFFDF7] px-2.5 text-xs font-bold text-[#3B2314] dark:border-[#5C402D] dark:bg-[#241710] dark:text-[#FFF4E2] sm:px-3"
+                title="Menú de cuenta"
+              >
+                <UserCheck className="h-3.5 w-3.5 shrink-0 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                <span className="max-w-[74px] truncate">
+                  {activeUser.rol === 'Administrador' ? 'Admin' : 'Operario'}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-70" strokeWidth={2.25} />
+              </button>
+
+              {isAccountMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setIsAccountMenuOpen(false)}
+                    aria-hidden="true"
+                  />
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-[calc(100%+8px)] z-40 w-72 max-w-[calc(100vw-1.5rem)] rounded-3xl border-2 border-[#DCC3A1] bg-[#FFFDF7] p-4 shadow-2xl dark:border-[#5C402D] dark:bg-[#33231A]"
+                  >
+                    <div className="border-b border-[#E5D1B3] pb-3 dark:border-[#5C402D]">
+                      <p className="truncate font-display text-sm font-extrabold text-[#3B2314] dark:text-[#FFF4E2]">
+                        {activeUser.nombre}
+                      </p>
+                      <p className="mt-0.5 break-all text-xs text-[#6B4A2E] dark:text-[#DFC5A6]">
+                        {firebaseUser?.email ?? settings.cachedAuthEmail ?? 'Sesión local en caché'}
+                      </p>
+                      <span
+                        className={`mt-2 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                          activeUser.rol === 'Administrador'
+                            ? 'bg-[#EDF5E6] text-[#3F6B23] dark:bg-[#233818] dark:text-[#B9E29A]'
+                            : 'bg-[#FFF3D6] text-[#6B4200] dark:bg-[#4A3211] dark:text-[#FCE09A]'
+                        }`}
+                      >
+                        {activeUser.rol}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 flex flex-col gap-2">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => goToTab('mas', 'usuarios')}
+                        className={`${FARM_UI.btnSecondary} !min-h-[42px] w-full justify-start !px-3.5 text-xs`}
+                      >
+                        <Users className="h-4 w-4 text-[#6B4A2E] dark:text-[#F2A81D]" strokeWidth={2.25} />
+                        Personas
+                      </button>
+                      {settings.pinLockEnabled && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setIsAccountMenuOpen(false);
+                            setPinLockInput('');
+                            setPinLockError(null);
+                            setIsPhoneLocked(true);
+                          }}
+                          className={`${FARM_UI.btnSecondary} !min-h-[42px] w-full justify-start !px-3.5 text-xs`}
+                        >
+                          <Lock className="h-4 w-4 text-[#C8372D] dark:text-[#F7BC46]" strokeWidth={2.25} />
+                          Bloquear pantalla (PIN)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void handleSwitchGoogleAccount()}
+                        className={`${FARM_UI.btnSecondary} !min-h-[42px] w-full justify-start !px-3.5 text-xs`}
+                      >
+                        <UserCheck className="h-4 w-4 text-[#3F6B23] dark:text-[#82B95C]" strokeWidth={2.25} />
+                        Cambiar de cuenta
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void handleSignOutGoogle()}
+                        className={`${FARM_UI.btnSecondary} !min-h-[42px] w-full justify-start !px-3.5 text-xs text-[#C8372D] dark:text-[#FF8A80]`}
+                      >
+                        <LogOut className="h-4 w-4 text-[#C8372D] dark:text-[#E66358]" strokeWidth={2.25} />
+                        Cerrar sesión
+                      </button>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -3578,7 +3766,12 @@ function AppContent() {
           <div className="mb-3">
             <OfflineStatusBanner />
           </div>
-          {renderMainContent()}
+          <FirebaseErrorBoundary
+            key={`${activeTab}-${subVistaMas}`}
+            onGoHome={() => goToTab('inicio')}
+          >
+            {renderMainContent()}
+          </FirebaseErrorBoundary>
         </main>
       </div>
 

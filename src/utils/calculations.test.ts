@@ -8,6 +8,7 @@ import {
   DEFAULT_COSTOS_PARAMETROS,
   DEFAULT_EGG_WEIGHTS,
   DEFAULT_INVENTARIO_CONFIG,
+  FarmMember,
   GastoGeneral,
   GastoRecurrente,
   Lote,
@@ -62,6 +63,7 @@ import {
   computeVentasEstado,
   convertirPrecioEntreUnidades,
   convertirUnidadAHuevos,
+  countActiveAdmins,
   detectFacturacionConflicts,
   detectaPalabraConcentrado,
   evaluateAlertasProductivasForLote,
@@ -81,6 +83,7 @@ import {
   PENDIENTE_NUMERO_LABEL,
   planMigrationBatches,
   resolveDeviceSeriesLetter,
+  validateFarmMemberChange,
   validateNuevoAbono,
   validateRecogidaVsAvesVivas,
   validateSalidaConcentrado,
@@ -3029,7 +3032,78 @@ describe('Utilidades de sincronización en la nube (Firebase Spark)', () => {
     expect(parity.ok).toBe(true);
     expect(parity.preEggs).toBe(850);
   });
+
+  it('impide quitarse a sí mismo el rol de Administrador o desactivarse cuando es el único administrador activo', () => {
+    const admin1: FarmMember = {
+      ...baseMeta('admin1@gmail.com'),
+      email: 'admin1@gmail.com',
+      nombre: 'Admin Uno',
+      rol: 'Administrador',
+      uid: 'u1',
+      activo: true,
+    };
+    const operario1: FarmMember = {
+      ...baseMeta('op1@gmail.com'),
+      email: 'op1@gmail.com',
+      nombre: 'Operario Uno',
+      rol: 'Operario',
+      uid: 'u2',
+      activo: true,
+    };
+    const admin2Inactivo: FarmMember = {
+      ...baseMeta('admin2@gmail.com'),
+      email: 'admin2@gmail.com',
+      nombre: 'Admin Inactivo',
+      rol: 'Administrador',
+      uid: 'u3',
+      activo: false,
+    };
+
+    expect(countActiveAdmins([admin1, operario1, admin2Inactivo])).toBe(1);
+
+    const selfDemote = validateFarmMemberChange({
+      members: [admin1, operario1, admin2Inactivo],
+      targetEmail: 'admin1@gmail.com',
+      nextRol: 'Operario',
+      nextActivo: true,
+      currentUserEmail: 'admin1@gmail.com',
+    });
+    expect(selfDemote.ok).toBe(false);
+    expect(selfDemote.error).toContain('único administrador activo');
+
+    const selfDeactivate = validateFarmMemberChange({
+      members: [admin1, operario1],
+      targetEmail: 'admin1@gmail.com',
+      nextRol: 'Administrador',
+      nextActivo: false,
+      currentUserEmail: 'admin1@gmail.com',
+    });
+    expect(selfDeactivate.ok).toBe(false);
+
+    // Si existe otro administrador activo, sí permite cambiar el rol o desactivar
+    const admin2Activo: FarmMember = { ...admin2Inactivo, activo: true };
+    expect(countActiveAdmins([admin1, admin2Activo])).toBe(2);
+    const allowedWhenTwoAdmins = validateFarmMemberChange({
+      members: [admin1, admin2Activo, operario1],
+      targetEmail: 'admin1@gmail.com',
+      nextRol: 'Operario',
+      nextActivo: true,
+      currentUserEmail: 'admin1@gmail.com',
+    });
+    expect(allowedWhenTwoAdmins.ok).toBe(true);
+
+    // Permite promover o desactivar a un operario
+    const opChange = validateFarmMemberChange({
+      members: [admin1, operario1],
+      targetEmail: 'op1@gmail.com',
+      nextRol: 'Operario',
+      nextActivo: false,
+      currentUserEmail: 'admin1@gmail.com',
+    });
+    expect(opChange.ok).toBe(true);
+  });
 });
+
 
 
 

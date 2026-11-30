@@ -550,7 +550,7 @@ service cloud.firestore {
           && isFarmMember(farmId)
           && (memberId == authEmail() || isFarmAdmin(farmId));
         allow list: if isValidId(farmId)
-          && (isFarmAdmin(farmId) || resource.data.email == authEmail());
+          && (isFarmAdmin(farmId) || (isVerifiedEmail() && resource.data.email == authEmail()));
         allow create: if isVerifiedEmail()
           && isValidId(farmId)
           && isValidMember(incoming(), farmId, memberId)

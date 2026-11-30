@@ -927,6 +927,8 @@ export type SubVistaMas =
   | 'sincronizar'
   | 'conflictos'
   | 'exportar'
+  | 'respaldo'
+  | 'nube'
   | 'ajustes'
   | 'usuarios';
 
