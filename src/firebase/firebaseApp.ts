@@ -5,7 +5,9 @@ import {
   Firestore,
   doc,
   getDocFromServer,
+  getFirestore,
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
@@ -37,6 +39,95 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export interface CloudTechnicalError {
+  code: string;
+  message: string;
+  operation: string;
+  path: string | null;
+  timestamp: string;
+}
+
+const LAST_CLOUD_ERROR_STORAGE_KEY = 'ecohuevos_last_cloud_error_v1';
+const LAST_SYNC_AT_STORAGE_KEY = 'ecohuevos_last_sync_at_v1';
+
+let lastCloudErrorState: CloudTechnicalError | null = null;
+try {
+  const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LAST_CLOUD_ERROR_STORAGE_KEY) : null;
+  if (raw) {
+    lastCloudErrorState = JSON.parse(raw) as CloudTechnicalError;
+  }
+} catch {
+  lastCloudErrorState = null;
+}
+
+let lastSuccessfulSyncState: string | null = null;
+try {
+  lastSuccessfulSyncState =
+    typeof localStorage !== 'undefined' ? localStorage.getItem(LAST_SYNC_AT_STORAGE_KEY) : null;
+} catch {
+  lastSuccessfulSyncState = null;
+}
+
+const cloudErrorListeners = new Set<(err: CloudTechnicalError | null) => void>();
+const lastSyncListeners = new Set<(iso: string | null) => void>();
+
+export function getLastCloudError(): CloudTechnicalError | null {
+  return lastCloudErrorState;
+}
+
+export function subscribeLastCloudError(
+  cb: (err: CloudTechnicalError | null) => void
+): () => void {
+  cloudErrorListeners.add(cb);
+  return () => {
+    cloudErrorListeners.delete(cb);
+  };
+}
+
+export function clearLastCloudError(): void {
+  lastCloudErrorState = null;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LAST_CLOUD_ERROR_STORAGE_KEY);
+    }
+  } catch {
+    // Ignorar en navegadores restringidos
+  }
+  cloudErrorListeners.forEach((cb) => cb(null));
+}
+
+export function getLastSuccessfulSync(): string | null {
+  return lastSuccessfulSyncState;
+}
+
+export function subscribeLastSuccessfulSync(cb: (iso: string | null) => void): () => void {
+  lastSyncListeners.add(cb);
+  return () => {
+    lastSyncListeners.delete(cb);
+  };
+}
+
+export function recordLastSuccessfulSync(iso?: string): string {
+  const next = iso || new Date().toISOString();
+  lastSuccessfulSyncState = next;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(LAST_SYNC_AT_STORAGE_KEY, next);
+    }
+  } catch {
+    // Ignorar en navegadores restringidos
+  }
+  lastSyncListeners.forEach((cb) => cb(next));
+  return next;
+}
+
+export function formatTechnicalErrorText(err: CloudTechnicalError | null): string {
+  if (!err) return 'Ningún error técnico registrado';
+  const codePart = err.code ? `[${err.code}] ` : '';
+  const pathPart = err.path ? ` (${err.operation} en ${err.path})` : '';
+  return `${codePart}${err.message}${pathPart}`;
+}
+
 export const firebaseApp = initializeApp({
   apiKey: firebaseConfig.apiKey,
   authDomain: firebaseConfig.authDomain,
@@ -50,22 +141,90 @@ export const firebaseAuth = getAuth(firebaseApp);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export const firestoreDb: Firestore = initializeFirestore(
-  firebaseApp,
-  {
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
-    }),
-  },
-  firebaseConfig.firestoreDatabaseId
-);
-
 export function getFirebaseErrorCode(error: unknown): string {
   if (error && typeof error === 'object' && 'code' in error) {
     return String((error as { code?: unknown }).code ?? '');
   }
   return '';
 }
+
+export function recordLastCloudError(
+  error: unknown,
+  operation: OperationType | string,
+  path: string | null
+): CloudTechnicalError {
+  const code = getFirebaseErrorCode(error);
+  const rawMessage = error instanceof Error ? error.message : String(error || 'Error desconocido');
+  const entry: CloudTechnicalError = {
+    code: code || (rawMessage.toLowerCase().includes('permission') ? 'permission-denied' : ''),
+    message: rawMessage,
+    operation: String(operation),
+    path,
+    timestamp: new Date().toISOString(),
+  };
+  lastCloudErrorState = entry;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(LAST_CLOUD_ERROR_STORAGE_KEY, JSON.stringify(entry));
+    }
+  } catch {
+    // Ignorar si localStorage está bloqueado
+  }
+  cloudErrorListeners.forEach((cb) => cb(entry));
+  return entry;
+}
+
+let firestoreMemoryFallback = false;
+
+export function isFirestoreUsingMemoryCache(): boolean {
+  return firestoreMemoryFallback;
+}
+
+function canUseIndexedDBSync(): boolean {
+  try {
+    return typeof indexedDB !== 'undefined' && indexedDB !== null;
+  } catch {
+    return false;
+  }
+}
+
+function createFirestoreInstance(): Firestore {
+  if (canUseIndexedDBSync()) {
+    try {
+      return initializeFirestore(
+        firebaseApp,
+        {
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
+          experimentalAutoDetectLongPolling: true,
+        },
+        firebaseConfig.firestoreDatabaseId
+      );
+    } catch (err) {
+      firestoreMemoryFallback = true;
+      recordLastCloudError(err, 'init_persistent_cache', null);
+    }
+  } else {
+    firestoreMemoryFallback = true;
+  }
+
+  try {
+    return initializeFirestore(
+      firebaseApp,
+      {
+        localCache: memoryLocalCache(),
+        experimentalAutoDetectLongPolling: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch (err) {
+    recordLastCloudError(err, 'init_memory_cache', null);
+    return getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const firestoreDb: Firestore = createFirestoreInstance();
 
 export function isQuotaExceededError(error: unknown): boolean {
   const code = getFirebaseErrorCode(error).toLowerCase();
@@ -90,6 +249,7 @@ export function isOfflineFirestoreError(error: unknown): boolean {
     code.includes('unavailable') ||
     code.includes('failed-precondition') ||
     msg.includes('the client is offline') ||
+    msg.includes('failed to get document from server') ||
     msg.includes('network')
   );
 }
@@ -99,6 +259,7 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  recordLastCloudError(error, operationType, path);
   const user = firebaseAuth.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),

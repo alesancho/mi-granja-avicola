@@ -308,6 +308,22 @@ export class GranjaContableDB extends Dexie {
 
 export const db = new GranjaContableDB();
 
+let dexieMemoryFallback = false;
+let inMemorySettingsFallback: AppSettings | null = null;
+const inMemoryMetaFallback = new Map<string, unknown>();
+
+export function isDexieMemoryFallback(): boolean {
+  return dexieMemoryFallback;
+}
+
+export function getInMemoryMeta(key: string): unknown {
+  return inMemoryMetaFallback.get(key);
+}
+
+export function setInMemoryMeta(key: string, value: unknown): void {
+  inMemoryMetaFallback.set(key, value);
+}
+
 export function createDefaultSettings(): AppSettings {
   const dispositivoId = `tel-${generateUUID().slice(0, 8)}`;
   return {
@@ -355,32 +371,52 @@ export function createDefaultSettings(): AppSettings {
 
 export async function loadSettings(): Promise<AppSettings> {
   const defaults = createDefaultSettings();
-  const row = await db.appMeta.get('settings');
-  if (row && row.value) {
-    const partial = row.value as Partial<AppSettings>;
-    return {
-      ...defaults,
-      ...partial,
-      facturacionConfig: {
-        ...DEFAULT_FACTURACION_CONFIG,
-        adminDispositivoId: partial.dispositivoId || defaults.dispositivoId,
-        ...(partial.facturacionConfig ?? {}),
-        seriesPorDispositivo: {
-          ...(partial.facturacionConfig?.seriesPorDispositivo ?? {}),
-        },
-      },
-      alertasConfig: {
-        ...DEFAULT_ALERTAS_CONFIG,
-        ...(partial.alertasConfig ?? {}),
-      },
-    };
+  if (dexieMemoryFallback && inMemorySettingsFallback) {
+    return inMemorySettingsFallback;
   }
-  await db.appMeta.put({ key: 'settings', value: defaults });
-  return defaults;
+  try {
+    const row = await db.appMeta.get('settings');
+    if (row && row.value) {
+      const partial = row.value as Partial<AppSettings>;
+      const merged: AppSettings = {
+        ...defaults,
+        ...partial,
+        facturacionConfig: {
+          ...DEFAULT_FACTURACION_CONFIG,
+          adminDispositivoId: partial.dispositivoId || defaults.dispositivoId,
+          ...(partial.facturacionConfig ?? {}),
+          seriesPorDispositivo: {
+            ...(partial.facturacionConfig?.seriesPorDispositivo ?? {}),
+          },
+        },
+        alertasConfig: {
+          ...DEFAULT_ALERTAS_CONFIG,
+          ...(partial.alertasConfig ?? {}),
+        },
+      };
+      inMemorySettingsFallback = merged;
+      return merged;
+    }
+    await db.appMeta.put({ key: 'settings', value: defaults });
+    inMemorySettingsFallback = defaults;
+    return defaults;
+  } catch {
+    dexieMemoryFallback = true;
+    if (!inMemorySettingsFallback) {
+      inMemorySettingsFallback = defaults;
+    }
+    return inMemorySettingsFallback;
+  }
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
-  await db.appMeta.put({ key: 'settings', value: settings });
+  inMemorySettingsFallback = settings;
+  if (dexieMemoryFallback) return;
+  try {
+    await db.appMeta.put({ key: 'settings', value: settings });
+  } catch {
+    dexieMemoryFallback = true;
+  }
 }
 
 export async function requestPersistentStorage(): Promise<boolean> {
@@ -929,6 +965,32 @@ export async function purgeLocalOperationalTables(granjaId?: string): Promise<vo
       }
     }
   });
+}
+
+export async function resetAndDeleteLocalDatabase(): Promise<void> {
+  inMemorySettingsFallback = null;
+  inMemoryMetaFallback.clear();
+  try {
+    await purgeLocalOperationalTables();
+    await Promise.all([
+      db.guiasGeneticas.clear(),
+      db.preciosCalidad.clear(),
+      db.productosConcentrado.clear(),
+      db.farmMembers.clear(),
+      db.bitacoraBorrados.clear(),
+      db.conflictos.clear(),
+      db.dispositivosVinculados.clear(),
+      db.appMeta.clear(),
+    ]);
+  } catch {
+    // Si falla el borrado por tabla, intentar borrar toda la base local
+  }
+  try {
+    db.close();
+    await db.delete();
+  } catch {
+    // Ignorar si algún navegador bloquea delete() con pestañas abiertas
+  }
 }
 
 

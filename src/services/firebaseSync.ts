@@ -14,13 +14,14 @@ import {
   collectionGroup,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
-  limit,
+  getDocsFromServer,
   onSnapshot,
-  orderBy,
   query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -35,12 +36,16 @@ import {
   OperationType,
   firebaseAuth,
   firestoreDb,
+  getLastSuccessfulSync,
   googleProvider,
   handleFirestoreError,
   isOfflineFirestoreError,
   isPermissionDeniedError,
   isQuotaExceededError,
+  recordLastCloudError,
+  recordLastSuccessfulSync,
 } from '../firebase/firebaseApp';
+import { canRoleQueueOutboxTable } from '../utils/browserCompat';
 import {
   AjusteBodegaHuevo,
   AlertaProductiva,
@@ -343,6 +348,40 @@ export function subscribeFirebaseAuth(cb: (user: User | null) => void): Unsubscr
   return onAuthStateChanged(firebaseAuth, cb);
 }
 
+export const SERVER_RESPONSE_TIMEOUT_MS = 15000;
+
+export class ServerTimeoutError extends Error {
+  code = 'deadline-exceeded';
+  constructor(message = 'Tiempo de espera agotado (15 s) sin respuesta del servidor.') {
+    super(message);
+    this.name = 'ServerTimeoutError';
+  }
+}
+
+export async function withServerTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs = SERVER_RESPONSE_TIMEOUT_MS,
+  operationLabel = 'consulta al servidor'
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new ServerTimeoutError(
+              `Tiempo de espera agotado (${Math.round(timeoutMs / 1000)} s) sin respuesta del servidor en ${operationLabel}.`
+            )
+          );
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function resolveUserFarmMembership(user: User | null): Promise<MembershipResolution> {
   if (!user) return { status: 'signed_out' };
   const email = (user.email ?? '').trim().toLowerCase();
@@ -352,7 +391,7 @@ export async function resolveUserFarmMembership(user: User | null): Promise<Memb
 
   // Verificar si está sin internet usando caché local de membresía
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    const cached = await db.appMeta.get(CLOUD_AUTH_SNAPSHOT_KEY);
+    const cached = await db.appMeta.get(CLOUD_AUTH_SNAPSHOT_KEY).catch(() => undefined);
     const snap = cached?.value as
       | { farmId: string; farmName: string; member: FarmMember }
       | undefined;
@@ -368,13 +407,17 @@ export async function resolveUserFarmMembership(user: User | null): Promise<Memb
   }
 
   try {
-    // 1. Buscar membresía por correo mediante collectionGroup('members')
+    // 1. Buscar membresía activa por correo directamente en el servidor mediante collectionGroup('members')
     const membersQuery = query(
       collectionGroup(firestoreDb, 'members'),
       where('email', '==', email)
     );
-    const snap = await getDocs(membersQuery);
-    await trackCloudUsage({ reads: Math.max(1, snap.size) });
+    const snap = await withServerTimeout(
+      getDocsFromServer(membersQuery),
+      SERVER_RESPONSE_TIMEOUT_MS,
+      'búsqueda de granja activa'
+    );
+    await trackCloudUsage({ reads: Math.max(1, snap.size) }).catch(() => undefined);
 
     const validDocs = snap.docs.filter((d) => {
       const data = d.data();
@@ -388,13 +431,17 @@ export async function resolveUserFarmMembership(user: User | null): Promise<Memb
       let farmName = 'Mi Granja Avícola';
       try {
         const farmRef = doc(firestoreDb, 'farms', farmId);
-        const farmSnap = await getDoc(farmRef);
-        await trackCloudUsage({ reads: 1 });
+        const farmSnap = await withServerTimeout(
+          getDocFromServer(farmRef),
+          SERVER_RESPONSE_TIMEOUT_MS,
+          `farms/${farmId}`
+        );
+        await trackCloudUsage({ reads: 1 }).catch(() => undefined);
         if (farmSnap.exists()) {
           farmName = String(farmSnap.data().nombre || farmName);
         }
-      } catch {
-        // Ignorar si offline
+      } catch (farmErr) {
+        recordLastCloudError(farmErr, OperationType.GET, `farms/${farmId}`);
       }
 
       const member: FarmMember = {
@@ -412,43 +459,63 @@ export async function resolveUserFarmMembership(user: User | null): Promise<Memb
         activo: Boolean(d.activo),
       };
 
-      // Vincular UID de Google Auth si el admin lo agregó por correo previamente
+      // Vincular UID de Google Auth si el admin lo agregó por correo previamente (no bloqueante si falla)
       if (member.uid !== user.uid) {
-        const memberRef = doc(firestoreDb, 'farms', farmId, 'members', email);
-        const batch = writeBatch(firestoreDb);
-        batch.set(memberRef, {
-          id: email,
-          granjaId: farmId,
-          email,
-          nombre: user.displayName?.trim() || member.nombre,
-          rol: member.rol,
-          uid: user.uid,
-          activo: member.activo,
-          creadoEn: member.creadoEn,
-          actualizadoEn: nextHlc('auth'),
-          eliminadoEn: member.eliminadoEn,
-          autor: user.displayName?.trim() || member.nombre,
-          autorUid: user.uid,
-          serverUpdatedAt: serverTimestamp(),
-        });
-        await batch.commit();
-        await trackCloudUsage({ writes: 1 });
-        member.uid = user.uid;
+        try {
+          const memberRef = doc(firestoreDb, 'farms', farmId, 'members', email);
+          const cleanNombre = nonEmptyStr(user.displayName || member.nombre, 100, member.nombre);
+          await updateDoc(memberRef, {
+            uid: user.uid,
+            nombre: cleanNombre,
+            actualizadoEn: nextHlc('auth'),
+            autor: cleanNombre,
+            autorUid: user.uid,
+            serverUpdatedAt: serverTimestamp(),
+          });
+          await trackCloudUsage({ writes: 1 }).catch(() => undefined);
+          member.uid = user.uid;
+          member.nombre = cleanNombre;
+        } catch (uidLinkErr) {
+          // Registrar error técnico sin impedir el ingreso del Operario activo
+          recordLastCloudError(uidLinkErr, OperationType.UPDATE, `farms/${farmId}/members/${email}`);
+        }
       }
 
-      await db.farmMembers.put(member);
-      await db.appMeta.put({
-        key: CLOUD_AUTH_SNAPSHOT_KEY,
-        value: { farmId, farmName, member },
-      });
+      // Guardar farmId inmediatamente en ajustes locales
+      try {
+        const curSettings = await loadSettings();
+        await saveSettings({
+          ...curSettings,
+          granjaId: farmId,
+          granjaNombre: farmName || curSettings.granjaNombre,
+          cachedAuthEmail: member.email,
+          cachedAuthUid: user.uid,
+          cachedAuthRole: member.rol,
+          cachedAuthName: member.nombre,
+        });
+      } catch {
+        // Ignorar si falla persistencia local
+      }
+
+      await db.farmMembers.put(member).catch(() => undefined);
+      await db.appMeta
+        .put({
+          key: CLOUD_AUTH_SNAPSHOT_KEY,
+          value: { farmId, farmName, member },
+        })
+        .catch(() => undefined);
 
       return { status: 'member', user, farmId, farmName, member };
     }
 
     // 2. Si no pertenece a ninguna granja aún, verificar si /meta/bootstrap ya existe
     const bootRef = doc(firestoreDb, 'meta', 'bootstrap');
-    const bootSnap = await getDoc(bootRef);
-    await trackCloudUsage({ reads: 1 });
+    const bootSnap = await withServerTimeout(
+      getDocFromServer(bootRef),
+      SERVER_RESPONSE_TIMEOUT_MS,
+      'meta/bootstrap'
+    );
+    await trackCloudUsage({ reads: 1 }).catch(() => undefined);
 
     if (!bootSnap.exists()) {
       return { status: 'no_farm_yet', user };
@@ -460,8 +527,9 @@ export async function resolveUserFarmMembership(user: User | null): Promise<Memb
       reason: 'No tienes acceso a esta granja',
     };
   } catch (err) {
-    if (isOfflineFirestoreError(err)) {
-      const cached = await db.appMeta.get(CLOUD_AUTH_SNAPSHOT_KEY);
+    recordLastCloudError(err, OperationType.LIST, 'collectionGroup/members');
+    if (isOfflineFirestoreError(err) || err instanceof ServerTimeoutError) {
+      const cached = await db.appMeta.get(CLOUD_AUTH_SNAPSHOT_KEY).catch(() => undefined);
       const snap = cached?.value as
         | { farmId: string; farmName: string; member: FarmMember }
         | undefined;
@@ -473,6 +541,9 @@ export async function resolveUserFarmMembership(user: User | null): Promise<Memb
           farmName: snap.farmName,
           member: snap.member,
         };
+      }
+      if (err instanceof ServerTimeoutError) {
+        throw err;
       }
       return {
         status: 'no_access',
@@ -1501,12 +1572,21 @@ let outboxFlushInFlight = false;
 let activeCallbacks: FirestoreSyncCallbacks | null = null;
 
 async function notifySyncStatus(syncing = false): Promise<void> {
-  const [count, usage] = await Promise.all([db.syncOutbox.count(), getCloudUsageStats()]);
+  const [count, usage] = await Promise.all([
+    db.syncOutbox.count().catch(() => 0),
+    getCloudUsageStats().catch(() => ({
+      dateISO: todayISO(),
+      readsToday: 0,
+      writesToday: 0,
+      quotaExceededFlag: false,
+      lastUpdatedAt: new Date().toISOString(),
+    })),
+  ]);
   activeCallbacks?.onSyncStatusChanged?.({
     pendingCount: count,
     syncing,
     quotaPausedUntil: usage.quotaExceededFlag ? usage.dateISO : null,
-    lastSyncedAt: usage.lastUpdatedAt,
+    lastSyncedAt: getLastSuccessfulSync() || usage.lastUpdatedAt,
   });
 }
 
@@ -1519,6 +1599,12 @@ export async function queueCloudSyncMutation(
 ): Promise<void> {
   const user = firebaseAuth.currentUser;
   if (!user || localCleanupInFlight) return;
+  const settings = await loadSettings();
+  const rol: RolUsuario = settings.cachedAuthRole ?? 'Operario';
+  // Un usuario que NO es dueño (Operario) nunca debe encolar tablas administrativas ni config
+  if (!canRoleQueueOutboxTable(rol, tableName)) return;
+  if (settings.granjaId && granjaId && granjaId !== settings.granjaId) return;
+
   const item: SyncOutboxItem = {
     id: `${tableName}::${docId}`,
     tableName,
@@ -1583,6 +1669,11 @@ export async function flushOutboxNow(): Promise<void> {
     const handledOutboxIds: string[] = [];
 
     for (const item of items) {
+      // Un Operario nunca sube datos de otra granja previa ni tablas administrativas
+      if (rol !== 'Administrador' && (item.granjaId !== farmId || !canRoleQueueOutboxTable(rol, item.tableName))) {
+        handledOutboxIds.push(item.id);
+        continue;
+      }
       if (item.tableName === 'guiasGeneticas') {
         handledOutboxIds.push(item.id);
         continue;
@@ -1664,6 +1755,7 @@ export async function flushOutboxNow(): Promise<void> {
         try {
           await batch.commit();
           await trackCloudUsage({ writes: chunk.length });
+          recordLastSuccessfulSync();
           const doneIds = Array.from(new Set(chunk.map((c) => c.outboxId))).filter(
             (id) => id !== 'guiasGeneticas'
           );
@@ -1671,6 +1763,8 @@ export async function flushOutboxNow(): Promise<void> {
             await db.syncOutbox.bulkDelete(doneIds);
           }
         } catch (err) {
+          const firstPath = chunk[0]?.target.path ?? '';
+          recordLastCloudError(err, OperationType.WRITE, `farms/${farmId}/${firstPath}`);
           if (isQuotaExceededError(err)) {
             await trackCloudUsage({ quotaExceeded: true });
             activeCallbacks?.onRemoteError?.(
@@ -1684,7 +1778,6 @@ export async function flushOutboxNow(): Promise<void> {
           }
           if (isPermissionDeniedError(err)) {
             // Re-verificar reglas pero no bloquear toda la cola por un doc rechazado por rol
-            const firstPath = chunk[0]?.target.path ?? '';
             await db.syncOutbox.bulkDelete(Array.from(new Set(chunk.map((c) => c.outboxId))));
             handleFirestoreError(err, OperationType.WRITE, `farms/${farmId}/${firstPath}`);
           }
@@ -1957,6 +2050,7 @@ export async function resolvePendingConsecutivosOnReconnect(
   settings: AppSettings,
   autor: string
 ): Promise<number> {
+  if (settings.cachedAuthRole !== 'Administrador') return 0;
   if (!firebaseAuth.currentUser || (typeof navigator !== 'undefined' && !navigator.onLine)) return 0;
   let resolvedCount = 0;
 
@@ -2211,19 +2305,34 @@ export function startRealtimeCloudSync(params: {
       (snapshot) => {
         const isFromCache = snapshot.metadata.fromCache;
         const rows = snapshot.docs.map((d) => ({ id: d.id, data: d.data() as DocumentData }));
-        if (!isFromCache && snapshot.docChanges().length > 0) {
-          void trackCloudUsage({ reads: snapshot.docChanges().length });
+        if (!isFromCache) {
+          recordLastSuccessfulSync();
+          void notifySyncStatus(false);
+          if (snapshot.docChanges().length > 0) {
+            void trackCloudUsage({ reads: snapshot.docChanges().length });
+          }
         }
         void handler(rows, isFromCache);
       },
       (error) => {
+        recordLastCloudError(error, OperationType.LIST, subPath(name));
         if (isQuotaExceededError(error)) {
           void trackCloudUsage({ quotaExceeded: true });
           callbacks.onRemoteError?.('Límite diario gratuito de la nube alcanzado.', false);
           return;
         }
         if (isOfflineFirestoreError(error)) return;
-        handleFirestoreError(error, OperationType.GET, subPath(name));
+        if (isPermissionDeniedError(error)) {
+          callbacks.onRemoteError?.(
+            `Sin permisos para leer ${name}. Verifica tu rol en la granja.`,
+            false
+          );
+          return;
+        }
+        callbacks.onRemoteError?.(
+          error instanceof Error ? error.message : `Error sincronizando ${name}.`,
+          false
+        );
       }
     );
     activeUnsubs.push(unsub);
@@ -2264,6 +2373,7 @@ export function startRealtimeCloudSync(params: {
       })();
     },
     (error) => {
+      recordLastCloudError(error, OperationType.GET, `farms/${farmId}`);
       if (isOfflineFirestoreError(error) || isQuotaExceededError(error)) return;
     }
   );
@@ -2795,6 +2905,644 @@ export function startRealtimeCloudSync(params: {
   return stopRealtimeCloudSync;
 }
 
+export interface DownloadFarmProgress {
+  stepIndex: number;
+  totalSteps: number;
+  label: string;
+  pct: number;
+}
+
+export async function fetchCloudLotesCountFromServer(farmId: string): Promise<number> {
+  if (!farmId) return 0;
+  try {
+    const snap = await withServerTimeout(
+      getDocsFromServer(collection(firestoreDb, 'farms', farmId, 'lotes')),
+      SERVER_RESPONSE_TIMEOUT_MS,
+      `farms/${farmId}/lotes`
+    );
+    await trackCloudUsage({ reads: Math.max(1, snap.size) }).catch(() => undefined);
+    return snap.docs.filter((d) => d.data().eliminadoEn == null).length;
+  } catch (err) {
+    recordLastCloudError(err, OperationType.LIST, `farms/${farmId}/lotes`);
+    throw err;
+  }
+}
+
+export async function downloadFarmDataFromServer(params: {
+  farmId: string;
+  rol: RolUsuario;
+  settings: AppSettings;
+  replaceLocal?: boolean;
+  fullHistory?: boolean;
+  timeoutMs?: number;
+  onProgress?: (progress: DownloadFarmProgress) => void;
+}): Promise<{ totalDocs: number; lotesCount: number; nextSettings: AppSettings }> {
+  const {
+    farmId,
+    rol,
+    settings,
+    replaceLocal = false,
+    fullHistory = true,
+    timeoutMs = SERVER_RESPONSE_TIMEOUT_MS,
+    onProgress,
+  } = params;
+  const isAdmin = rol === 'Administrador';
+  const userEmail = (firebaseAuth.currentUser?.email ?? settings.cachedAuthEmail ?? '')
+    .trim()
+    .toLowerCase();
+  const windowStart = getSyncWindowStartDate(todayISO(), SYNC_WINDOW_DAYS);
+  const totalSteps = isAdmin ? 15 : 10;
+  let stepIndex = 0;
+
+  const report = (label: string) => {
+    stepIndex += 1;
+    onProgress?.({
+      stepIndex,
+      totalSteps,
+      label,
+      pct: Math.min(95, Math.round((stepIndex / totalSteps) * 95)),
+    });
+  };
+
+  let nextSettings: AppSettings = {
+    ...settings,
+    granjaId: farmId,
+  };
+  let totalDocs = 0;
+
+  const fetchServerQuery = async (
+    subName: string,
+    qRef: ReturnType<typeof collection> | ReturnType<typeof query>
+  ) => {
+    try {
+      const snap = await withServerTimeout(
+        getDocsFromServer(qRef),
+        timeoutMs,
+        `farms/${farmId}/${subName}`
+      );
+      await trackCloudUsage({ reads: Math.max(1, snap.size) }).catch(() => undefined);
+      totalDocs += snap.size;
+      return snap.docs.map((d) => ({ id: d.id, data: d.data() as DocumentData }));
+    } catch (err) {
+      recordLastCloudError(err, OperationType.LIST, `farms/${farmId}/${subName}`);
+      throw err;
+    }
+  };
+
+  // 1. Documento raíz de la granja y configuración
+  report('Descargando configuración de la granja…');
+  try {
+    const farmSnap = await withServerTimeout(
+      getDocFromServer(doc(firestoreDb, 'farms', farmId)),
+      timeoutMs,
+      `farms/${farmId}`
+    );
+    await trackCloudUsage({ reads: 1 }).catch(() => undefined);
+    if (farmSnap.exists()) {
+      const fd = farmSnap.data() as DocumentData;
+      nextSettings = {
+        ...nextSettings,
+        granjaNombre: String(fd.nombre || nextSettings.granjaNombre),
+        cleanupVersion: Math.max(1, Number(fd.cleanupVersion ?? nextSettings.cleanupVersion ?? 1)),
+        lastCleanupAt: fd.lastCleanupAt ? String(fd.lastCleanupAt) : nextSettings.lastCleanupAt,
+      };
+    }
+  } catch (err) {
+    recordLastCloudError(err, OperationType.GET, `farms/${farmId}`);
+    throw err;
+  }
+
+  const configRows = await fetchServerQuery(
+    'config',
+    collection(firestoreDb, 'farms', farmId, 'config')
+  );
+  const mainCfg = configRows.find((r) => r.id === 'main');
+  if (mainCfg) {
+    const d = mainCfg.data;
+    nextSettings = {
+      ...nextSettings,
+      granjaNombre: String(d.granjaNombre || nextSettings.granjaNombre),
+      diasAlertaCobro: Number(d.diasAlertaCobro || nextSettings.diasAlertaCobro),
+      horaRecordatorioCierre: String(d.horaRecordatorioCierre || nextSettings.horaRecordatorioCierre),
+      diasAlertaVejezHuevo: Number(d.diasAlertaVejezHuevo || nextSettings.diasAlertaVejezHuevo),
+      metodoProyeccionManana:
+        d.metodoProyeccionManana === 'promedio_7_dias' ? 'promedio_7_dias' : 'guia',
+      modoVistaBodega:
+        d.modoVistaBodega === 'huevos' || d.modoVistaBodega === 'docenas'
+          ? d.modoVistaBodega
+          : 'panales',
+      inventarioConfig: { ...DEFAULT_INVENTARIO_CONFIG, ...(d.inventarioConfig ?? {}) },
+      alertasConfig: { ...DEFAULT_ALERTAS_CONFIG, ...(d.alertasConfig ?? {}) },
+      facturacionConfig: { ...DEFAULT_FACTURACION_CONFIG, ...(d.facturacionConfig ?? {}) },
+      facturarSinInternet: Boolean(d.facturarSinInternet),
+    };
+  }
+
+  // 2. Personas / Miembros
+  report('Verificando permisos de la granja…');
+  const membersQ = isAdmin
+    ? collection(firestoreDb, 'farms', farmId, 'members')
+    : query(collection(firestoreDb, 'farms', farmId, 'members'), where('email', '==', userEmail));
+  const membersRows = await fetchServerQuery('members', membersQ);
+  const mappedMembers: FarmMember[] = membersRows.map((r) => ({
+    ...baseFromSnapshotData(r.data, r.id, farmId),
+    email: String(r.data.email || r.id).toLowerCase(),
+    nombre: String(r.data.nombre || r.id),
+    rol: r.data.rol === 'Administrador' ? 'Administrador' : 'Operario',
+    uid: r.data.uid ? String(r.data.uid) : null,
+    activo: Boolean(r.data.activo),
+  }));
+
+  // 3. Lotes
+  report('Descargando lotes y galpones…');
+  const lotesRows = await fetchServerQuery('lotes', collection(firestoreDb, 'farms', farmId, 'lotes'));
+  const mappedLotes = lotesRows.map((r) => ({
+    ...baseFromSnapshotData(r.data, r.id, farmId),
+    ...r.data,
+  })) as Lote[];
+
+  // 4. Recogidas de huevo
+  report('Descargando recogidas de huevo…');
+  const recogidasRows = await fetchServerQuery(
+    'recogidas',
+    fullHistory
+      ? collection(firestoreDb, 'farms', farmId, 'recogidas')
+      : query(collection(firestoreDb, 'farms', farmId, 'recogidas'), where('fecha', '>=', windowStart))
+  );
+  const mappedRecogidas = recogidasRows.map((r) => ({
+    ...baseFromSnapshotData(r.data, r.id, farmId),
+    ...r.data,
+  })) as RecogidaHuevo[];
+
+  // 5. Alimento del día
+  report('Descargando consumo de alimento…');
+  const alimentoRows = await fetchServerQuery(
+    'alimento_dia',
+    fullHistory
+      ? collection(firestoreDb, 'farms', farmId, 'alimento_dia')
+      : query(collection(firestoreDb, 'farms', farmId, 'alimento_dia'), where('fecha', '>=', windowStart))
+  );
+  const mappedAlimento = alimentoRows.map((r) => ({
+    ...baseFromSnapshotData(r.data, r.id, farmId),
+    ...r.data,
+  })) as RegistroAlimentoDia[];
+
+  // 6. Aves del día, manejos e inventarios
+  report('Descargando registros de aves y manejos…');
+  const avesRows = await fetchServerQuery(
+    'aves_dia',
+    collection(firestoreDb, 'farms', farmId, 'aves_dia')
+  );
+  const mappedLev: RegistroDiarioLevante[] = [];
+  const mappedProd: RegistroDiarioProduccion[] = [];
+  const mappedManejos: ManejoSanitario[] = [];
+  const mappedInv: MovimientoInventario[] = [];
+  for (const r of avesRows) {
+    const base = baseFromSnapshotData(r.data, r.id, farmId);
+    const tipo = r.data.tipoRegistro;
+    if (tipo === 'levante') mappedLev.push({ valorPorBulto: 0, ...r.data, ...base } as RegistroDiarioLevante);
+    else if (tipo === 'produccion')
+      mappedProd.push({ valorPorBulto: 0, descartePrecioPromedio: 0, ...r.data, ...base } as RegistroDiarioProduccion);
+    else if (tipo === 'manejo') mappedManejos.push({ costoLote: 0, ...r.data, ...base } as ManejoSanitario);
+    else if (tipo === 'movimiento_inventario')
+      mappedInv.push({ valorVentaSacosCOP: 0, ...r.data, ...base } as MovimientoInventario);
+  }
+
+  // 7. Movimientos de huevo y concentrado
+  report('Descargando bodegas de huevo y concentrado…');
+  const movHuevoRows = await fetchServerQuery(
+    'movimientos_huevo',
+    collection(firestoreDb, 'farms', farmId, 'movimientos_huevo')
+  );
+  const mappedClasif: ClasificacionHuevoDiaria[] = [];
+  const mappedOtras: OtraSalidaHuevo[] = [];
+  const mappedAjustes: AjusteBodegaHuevo[] = [];
+  const mappedPedidos: PedidoHuevo[] = [];
+  const mappedLegacy: SalidaHuevo[] = [];
+  for (const r of movHuevoRows) {
+    const base = baseFromSnapshotData(r.data, r.id, farmId);
+    const tm = r.data.tipoMovimiento;
+    if (tm === 'clasificacion') mappedClasif.push({ ...r.data, ...base } as ClasificacionHuevoDiaria);
+    else if (tm === 'otra_salida') mappedOtras.push({ ...r.data, ...base } as OtraSalidaHuevo);
+    else if (tm === 'ajuste') mappedAjustes.push({ ...r.data, ...base } as AjusteBodegaHuevo);
+    else if (tm === 'pedido') mappedPedidos.push({ ...r.data, ...base } as PedidoHuevo);
+    else if (tm === 'legacy_salida') mappedLegacy.push({ precioTotal: 0, ...r.data, ...base } as SalidaHuevo);
+  }
+
+  const movConcRows = await fetchServerQuery(
+    'movimientos_concentrado',
+    collection(firestoreDb, 'farms', farmId, 'movimientos_concentrado')
+  );
+  const mappedProdConc: ProductoConcentrado[] = [];
+  const mappedMovConc: MovimientoConcentrado[] = [];
+  for (const r of movConcRows) {
+    const base = baseFromSnapshotData(r.data, r.id, farmId);
+    if (r.data.tipoRegistro === 'producto') {
+      mappedProdConc.push({ ...r.data, ...base } as ProductoConcentrado);
+    } else {
+      mappedMovConc.push({
+        precioPorBultoCOP: 0,
+        totalCOP: 0,
+        formaPago: 'efectivo',
+        ...r.data,
+        ...base,
+      } as MovimientoConcentrado);
+    }
+  }
+
+  // 8. Cierres, clientes, alertas, resúmenes y guías
+  report('Descargando cierres, clientes y guías…');
+  const cierresRows = await fetchServerQuery(
+    'cierres_dia',
+    fullHistory
+      ? collection(firestoreDb, 'farms', farmId, 'cierres_dia')
+      : query(collection(firestoreDb, 'farms', farmId, 'cierres_dia'), where('fecha', '>=', windowStart))
+  );
+  const mappedCierresDia: CierreDiaBodega[] = [];
+  const mappedCierresRec: CierreRecogidaLote[] = [];
+  for (const r of cierresRows) {
+    const base = baseFromSnapshotData(r.data, r.id, farmId);
+    if (r.data.tipoCierre === 'recogida_lote') {
+      mappedCierresRec.push({ ...r.data, ...base } as CierreRecogidaLote);
+    } else {
+      mappedCierresDia.push({
+        vendidoCOP: 0,
+        ingresadoCOP: 0,
+        porCobrarCOP: 0,
+        ...r.data,
+        ...base,
+      } as CierreDiaBodega);
+    }
+  }
+
+  const clientesRows = await fetchServerQuery(
+    'clientes',
+    collection(firestoreDb, 'farms', farmId, 'clientes')
+  );
+  const existingClientes = replaceLocal ? [] : await db.clientesHuevo.toArray();
+  const existingCliMap = new Map(existingClientes.map((c) => [c.id, c]));
+  const mappedClientes: ClienteHuevo[] = clientesRows.map((r) => ({
+    ...baseFromSnapshotData(r.data, r.id, farmId),
+    ...r.data,
+    preciosEspeciales: existingCliMap.get(r.id)?.preciosEspeciales,
+  })) as ClienteHuevo[];
+
+  const alertasRows = await fetchServerQuery(
+    'alertas',
+    fullHistory
+      ? collection(firestoreDb, 'farms', farmId, 'alertas')
+      : query(collection(firestoreDb, 'farms', farmId, 'alertas'), where('fecha', '>=', windowStart))
+  );
+  const mappedAlertas = alertasRows.map((r) => ({
+    ...baseFromSnapshotData(r.data, r.id, farmId),
+    ...r.data,
+  })) as AlertaProductiva[];
+
+  const resumenesRows = await fetchServerQuery(
+    'resumenes_semana',
+    collection(firestoreDb, 'farms', farmId, 'resumenes_semana')
+  );
+  const mappedResumenes = resumenesRows.map((r) => ({
+    ...baseFromSnapshotData(r.data, r.id, farmId),
+    ...r.data,
+  })) as ResumenSemanaDoc[];
+
+  const guiasRows = await fetchServerQuery(
+    'guias',
+    collection(firestoreDb, 'farms', farmId, 'guias')
+  );
+  const mappedGuias: GuiaGeneticaCustom[] = [];
+  for (const r of guiasRows) {
+    if (Array.isArray(r.data.levante)) mappedGuias.push(...(r.data.levante as GuiaGeneticaCustom[]));
+    if (Array.isArray(r.data.produccion)) mappedGuias.push(...(r.data.produccion as GuiaGeneticaCustom[]));
+  }
+
+  // 9. Ventas (cantidades)
+  report('Descargando despachos y ventas…');
+  const ventasRows = await fetchServerQuery(
+    'ventas',
+    fullHistory
+      ? collection(firestoreDb, 'farms', farmId, 'ventas')
+      : query(collection(firestoreDb, 'farms', farmId, 'ventas'), where('fecha', '>=', windowStart))
+  );
+  const existingVentas = replaceLocal ? [] : await db.ventasHuevo.toArray();
+  const existingVentasMap = new Map(existingVentas.map((v) => [v.id, v]));
+  const mappedVentas: VentaHuevo[] = ventasRows.map((r) => {
+    const d = r.data;
+    const prev = existingVentasMap.get(r.id);
+    const rawItems = (Array.isArray(d.items) ? d.items : []) as Partial<VentaHuevoDetalle>[];
+    const items: VentaHuevoDetalle[] = rawItems.map((it, idx) => ({
+      calidad: it.calidad!,
+      cantidad: Number(it.cantidad) || 0,
+      unidad: it.unidad || 'bandejas_30',
+      cantidadHuevos: Number(it.cantidadHuevos) || 0,
+      precioPorUnidadCOP: prev?.items[idx]?.precioPorUnidadCOP ?? 0,
+      subtotalCOP: prev?.items[idx]?.subtotalCOP ?? 0,
+    }));
+    return {
+      ...baseFromSnapshotData(d, r.id, farmId),
+      loteId: d.loteId ? String(d.loteId) : undefined,
+      fecha: String(d.fecha),
+      horaCreacion: d.horaCreacion ? String(d.horaCreacion) : undefined,
+      clienteId: String(d.clienteId),
+      clienteNombre: String(d.clienteNombre),
+      numeroFactura: String(d.numeroFactura),
+      serieDispositivo: String(d.serieDispositivo ?? ''),
+      numeroPendiente: Boolean(d.numeroPendiente),
+      items,
+      totalHuevos: Number(d.totalHuevos) || 0,
+      subtotalVentaCOP: prev?.subtotalVentaCOP ?? 0,
+      descuentoCOP: prev?.descuentoCOP ?? 0,
+      totalCobrarCOP: prev?.totalCobrarCOP ?? 0,
+      formaPago: prev?.formaPago ?? 'efectivo',
+      valorPagadoInicialCOP: prev?.valorPagadoInicialCOP ?? 0,
+      fechaLimitePago: prev?.fechaLimitePago ?? null,
+      fechaCancelacion: prev?.fechaCancelacion ?? null,
+      estado: d.estado,
+      valorPendiente: Boolean(d.valorPendiente),
+      motivoAnulacion: d.motivoAnulacion ?? null,
+      anuladaEn: d.anuladaEn ?? null,
+      anuladaPor: d.anuladaPor ?? null,
+      reabiertaEn: d.reabiertaEn ?? null,
+      reabiertaPor: d.reabiertaPor ?? null,
+      motivoReapertura: d.motivoReapertura ?? null,
+      notas: String(d.notas ?? ''),
+      asignacionesLote: d.asignacionesLote ?? [],
+    };
+  });
+
+  // 10. Colecciones financieras exclusivas para Administrador
+  let mappedAbonos: CobroAbono[] = [];
+  let mappedPrecios: PrecioCalidadHuevo[] = [];
+  let mappedGastosGen: GastoGeneral[] = [];
+  let mappedGastosRec: GastoRecurrente[] = [];
+  let mappedCostosLev: CostoLevanteSemana[] = [];
+  let mappedCostosProd: CostoProduccionSemana[] = [];
+  let mappedVentasSem: VentaSemanal[] = [];
+  let mappedBitacora: BitacoraBorrado[] = [];
+
+  if (isAdmin) {
+    report('Descargando valores de ventas y cartera…');
+    const vvRows = await fetchServerQuery(
+      'ventas_valores',
+      collection(firestoreDb, 'farms', farmId, 'ventas_valores')
+    );
+    const vvById = new Map(vvRows.map((r) => [r.id, r.data]));
+    for (let i = 0; i < mappedVentas.length; i++) {
+      const v = mappedVentas[i];
+      const d = vvById.get(v.id);
+      if (!d) continue;
+      const preciosArr = Array.isArray(d.itemsPrecios)
+        ? (d.itemsPrecios as { precioPorUnidadCOP?: number; subtotalCOP?: number }[])
+        : [];
+      mappedVentas[i] = {
+        ...v,
+        items: v.items.map((it, idx) => ({
+          ...it,
+          precioPorUnidadCOP: Number(preciosArr[idx]?.precioPorUnidadCOP ?? it.precioPorUnidadCOP) || 0,
+          subtotalCOP: Number(preciosArr[idx]?.subtotalCOP ?? it.subtotalCOP) || 0,
+        })),
+        subtotalVentaCOP: Number(d.subtotalVentaCOP) || 0,
+        descuentoCOP: Number(d.descuentoCOP) || 0,
+        totalCobrarCOP: Number(d.totalCobrarCOP) || 0,
+        formaPago: d.formaPago || v.formaPago,
+        valorPagadoInicialCOP: Number(d.valorPagadoInicialCOP) || 0,
+        fechaLimitePago: d.fechaLimitePago ?? null,
+        fechaCancelacion: d.fechaCancelacion ?? null,
+        estado: d.estado ?? v.estado,
+        valorPendiente: false,
+      };
+    }
+
+    report('Descargando abonos y precios…');
+    const abonosRows = await fetchServerQuery(
+      'abonos',
+      collection(firestoreDb, 'farms', farmId, 'abonos')
+    );
+    mappedAbonos = abonosRows.map((r) => ({
+      ...baseFromSnapshotData(r.data, r.id, farmId),
+      ...r.data,
+    })) as CobroAbono[];
+
+    const preciosRows = await fetchServerQuery(
+      'precios',
+      collection(firestoreDb, 'farms', farmId, 'precios')
+    );
+    const cliMap = new Map(mappedClientes.map((c) => [c.id, c]));
+    for (const r of preciosRows) {
+      const tp = r.data.tipoPrecio;
+      if (tp === 'general') {
+        mappedPrecios.push({
+          ...baseFromSnapshotData(r.data, r.id, farmId),
+          ...r.data,
+        } as PrecioCalidadHuevo);
+      } else if (tp === 'cliente_especial' && r.data.clienteId) {
+        const cli = cliMap.get(String(r.data.clienteId));
+        if (cli) {
+          cli.preciosEspeciales = r.data.preciosEspeciales;
+        }
+      } else if (tp === 'parametros_costos') {
+        nextSettings.costosParametros = {
+          valorResidualPct: Number(
+            r.data.valorResidualPct ?? DEFAULT_COSTOS_PARAMETROS.valorResidualPct
+          ),
+          semanasAmortizacion: Number(
+            r.data.semanasAmortizacion ?? DEFAULT_COSTOS_PARAMETROS.semanasAmortizacion
+          ),
+          precioBandejaCOP: Number(
+            r.data.precioBandejaCostosCOP ?? DEFAULT_COSTOS_PARAMETROS.precioBandejaCOP
+          ),
+          precioKgAlimentoDefectoCOP: Number(
+            r.data.precioKgAlimentoDefectoCOP ?? DEFAULT_COSTOS_PARAMETROS.precioKgAlimentoDefectoCOP
+          ),
+        };
+        if (r.data.metodoCosteoHuevo) {
+          nextSettings.metodoCosteoHuevo = r.data.metodoCosteoHuevo;
+        }
+      }
+    }
+
+    report('Descargando gastos y costos…');
+    const gastosRows = await fetchServerQuery(
+      'gastos',
+      collection(firestoreDb, 'farms', farmId, 'gastos')
+    );
+    const existingGastos = await db.gastosGenerales.toArray();
+    const fotoById = new Map(existingGastos.map((g) => [g.id, g.fotoComprobanteDataUrl]));
+    const movConcMap = new Map(mappedMovConc.map((m) => [m.id, m]));
+    for (const r of gastosRows) {
+      const base = baseFromSnapshotData(r.data, r.id, farmId);
+      const t = r.data.tipoGastoDoc;
+      if (t === 'general') {
+        mappedGastosGen.push({
+          ...r.data,
+          ...base,
+          fotoComprobanteDataUrl: fotoById.get(r.id) ?? null,
+        } as GastoGeneral);
+      } else if (t === 'recurrente') {
+        mappedGastosRec.push({ ...r.data, ...base } as GastoRecurrente);
+      } else if (t === 'costo_levante') {
+        mappedCostosLev.push({ ...r.data, ...base } as CostoLevanteSemana);
+      } else if (t === 'costo_produccion') {
+        mappedCostosProd.push({ ...r.data, ...base } as CostoProduccionSemana);
+      } else if (t === 'venta_semanal') {
+        mappedVentasSem.push({ ...r.data, ...base } as VentaSemanal);
+      } else if (t === 'concentrado_valor' && r.data.movimientoId) {
+        const mv = movConcMap.get(String(r.data.movimientoId));
+        if (mv) {
+          movConcMap.set(mv.id, {
+            ...mv,
+            precioPorBultoCOP: Number(r.data.precioPorBultoCOP) || mv.precioPorBultoCOP,
+            totalCOP: Number(r.data.totalCOP) || mv.totalCOP,
+            valorVentaCOP: Number(r.data.valorVentaCOP) || mv.valorVentaCOP,
+            formaPago: r.data.formaPago || mv.formaPago,
+          });
+        }
+      } else if (t === 'categorias_config') {
+        nextSettings = {
+          ...nextSettings,
+          categoriasGastoConfig: r.data.categoriasGastoConfig ?? nextSettings.categoriasGastoConfig,
+          sugerenciasGastoOtro: r.data.sugerenciasGastoOtro ?? nextSettings.sugerenciasGastoOtro,
+        };
+      }
+    }
+    for (let i = 0; i < mappedMovConc.length; i++) {
+      const updated = movConcMap.get(mappedMovConc[i].id);
+      if (updated) mappedMovConc[i] = updated;
+    }
+
+    report('Descargando bitácora de auditoría…');
+    const bitRows = await fetchServerQuery(
+      'bitacora_borrados',
+      collection(firestoreDb, 'farms', farmId, 'bitacora_borrados')
+    );
+    mappedBitacora = bitRows.map((r) => ({
+      id: String(r.data.id || r.id),
+      granjaId: String(r.data.granjaId || farmId),
+      creadoEn: deserializeTimestampField(r.data.creadoEn),
+      autor: String(r.data.autor || 'Administrador'),
+      autorEmail: String(r.data.autorEmail || ''),
+      scope: (r.data.scope || 'registro_unico') as DeletionScope,
+      resumen: String(r.data.resumen || r.data.descripcion || ''),
+      cantidadRegistros: Number(r.data.cantidadRegistros ?? r.data.totalRegistros ?? 0),
+    }));
+  }
+
+  // Guardar en Dexie SOLO después de completar las descargas del servidor
+  report('Guardando datos en el teléfono…');
+  if (replaceLocal) {
+    await purgeLocalOperationalTables();
+    await Promise.all([
+      db.productosConcentrado.clear(),
+      db.guiasGeneticas.clear(),
+      db.farmMembers.clear(),
+      ...(isAdmin ? [db.preciosCalidad.clear(), db.bitacoraBorrados.clear()] : []),
+    ]);
+
+    if (mappedMembers.length > 0) await db.farmMembers.bulkPut(mappedMembers);
+    if (mappedLotes.length > 0) await db.lotes.bulkPut(mappedLotes);
+    if (mappedRecogidas.length > 0) await db.recogidasHuevo.bulkPut(mappedRecogidas);
+    if (mappedAlimento.length > 0) await db.registrosAlimentoDia.bulkPut(mappedAlimento);
+    if (mappedLev.length > 0) await db.registrosLevante.bulkPut(mappedLev);
+    if (mappedProd.length > 0) await db.registrosProduccion.bulkPut(mappedProd);
+    if (mappedManejos.length > 0) await db.manejosSanitarios.bulkPut(mappedManejos);
+    if (mappedInv.length > 0) await db.movimientosInventario.bulkPut(mappedInv);
+    if (mappedClasif.length > 0) await db.clasificacionesHuevo.bulkPut(mappedClasif);
+    if (mappedOtras.length > 0) await db.otrasSalidasHuevo.bulkPut(mappedOtras);
+    if (mappedAjustes.length > 0) await db.ajustesBodega.bulkPut(mappedAjustes);
+    if (mappedPedidos.length > 0) await db.pedidosHuevo.bulkPut(mappedPedidos);
+    if (mappedLegacy.length > 0) await db.salidasHuevo.bulkPut(mappedLegacy);
+    if (mappedProdConc.length > 0) await db.productosConcentrado.bulkPut(mappedProdConc);
+    if (mappedMovConc.length > 0) await db.movimientosConcentrado.bulkPut(mappedMovConc);
+    if (mappedCierresDia.length > 0) await db.cierresDia.bulkPut(mappedCierresDia);
+    if (mappedCierresRec.length > 0) await db.cierresRecogida.bulkPut(mappedCierresRec);
+    if (mappedClientes.length > 0) await db.clientesHuevo.bulkPut(mappedClientes);
+    if (mappedAlertas.length > 0) await db.alertasProductivas.bulkPut(mappedAlertas);
+    if (mappedResumenes.length > 0) await db.resumenesSemana.bulkPut(mappedResumenes);
+    if (mappedGuias.length > 0) await db.guiasGeneticas.bulkPut(mappedGuias);
+    if (mappedVentas.length > 0) await db.ventasHuevo.bulkPut(mappedVentas);
+
+    if (isAdmin) {
+      if (mappedAbonos.length > 0) await db.cobrosAbono.bulkPut(mappedAbonos);
+      if (mappedPrecios.length > 0) await db.preciosCalidad.bulkPut(mappedPrecios);
+      if (mappedGastosGen.length > 0) await db.gastosGenerales.bulkPut(mappedGastosGen);
+      if (mappedGastosRec.length > 0) await db.gastosRecurrentes.bulkPut(mappedGastosRec);
+      if (mappedCostosLev.length > 0) await db.costosLevante.bulkPut(mappedCostosLev);
+      if (mappedCostosProd.length > 0) await db.costosProduccion.bulkPut(mappedCostosProd);
+      if (mappedVentasSem.length > 0) await db.ventasSemanales.bulkPut(mappedVentasSem);
+      if (mappedBitacora.length > 0) await db.bitacoraBorrados.bulkPut(mappedBitacora);
+    }
+  } else {
+    if (mappedMembers.length > 0) await db.farmMembers.bulkPut(mappedMembers);
+    await Promise.all([
+      mergeIncomingIntoDexie('lotes', mappedLotes, nextSettings, false),
+      mergeIncomingIntoDexie('recogidasHuevo', mappedRecogidas, nextSettings, false),
+      mergeIncomingIntoDexie('registrosAlimentoDia', mappedAlimento, nextSettings, false),
+      mergeIncomingIntoDexie('registrosLevante', mappedLev, nextSettings, false),
+      mergeIncomingIntoDexie('registrosProduccion', mappedProd, nextSettings, false),
+      mergeIncomingIntoDexie('manejosSanitarios', mappedManejos, nextSettings, false),
+      mergeIncomingIntoDexie('movimientosInventario', mappedInv, nextSettings, false),
+      mergeIncomingIntoDexie('clasificacionesHuevo', mappedClasif, nextSettings, false),
+      mergeIncomingIntoDexie('otrasSalidasHuevo', mappedOtras, nextSettings, false),
+      mergeIncomingIntoDexie('ajustesBodega', mappedAjustes, nextSettings, false),
+      mergeIncomingIntoDexie('pedidosHuevo', mappedPedidos, nextSettings, false),
+      mergeIncomingIntoDexie('salidasHuevo', mappedLegacy, nextSettings, false),
+      mergeIncomingIntoDexie('productosConcentrado', mappedProdConc, nextSettings, false),
+      mergeIncomingIntoDexie('movimientosConcentrado', mappedMovConc, nextSettings, false),
+      mergeIncomingIntoDexie('cierresDia', mappedCierresDia, nextSettings, false),
+      mergeIncomingIntoDexie('cierresRecogida', mappedCierresRec, nextSettings, false),
+      mergeIncomingIntoDexie('clientesHuevo', mappedClientes, nextSettings, false),
+      mergeIncomingIntoDexie('alertasProductivas', mappedAlertas, nextSettings, false),
+      mergeIncomingIntoDexie('guiasGeneticas', mappedGuias, nextSettings, false),
+      mergeIncomingIntoDexie('ventasHuevo', mappedVentas, nextSettings, false),
+    ]);
+    if (mappedResumenes.length > 0) {
+      await db.resumenesSemana.bulkPut(mappedResumenes);
+    }
+    if (isAdmin) {
+      await Promise.all([
+        mergeIncomingIntoDexie('cobrosAbono', mappedAbonos, nextSettings, false),
+        mergeIncomingIntoDexie('preciosCalidad', mappedPrecios, nextSettings, false),
+        mergeIncomingIntoDexie('gastosGenerales', mappedGastosGen, nextSettings, false),
+        mergeIncomingIntoDexie('gastosRecurrentes', mappedGastosRec, nextSettings, false),
+        mergeIncomingIntoDexie('costosLevante', mappedCostosLev, nextSettings, false),
+        mergeIncomingIntoDexie('costosProduccion', mappedCostosProd, nextSettings, false),
+        mergeIncomingIntoDexie('ventasSemanales', mappedVentasSem, nextSettings, false),
+      ]);
+      if (mappedBitacora.length > 0) {
+        await db.bitacoraBorrados.bulkPut(mappedBitacora);
+      }
+    }
+  }
+
+  const activeLotes = mappedLotes.filter((l) => !l.eliminadoEn);
+  if (
+    activeLotes.length > 0 &&
+    (!nextSettings.activeLoteId || !activeLotes.some((l) => l.id === nextSettings.activeLoteId))
+  ) {
+    nextSettings = { ...nextSettings, activeLoteId: activeLotes[0].id };
+  }
+  if (fullHistory) {
+    nextSettings = { ...nextSettings, cloudHistoryLoaded: true };
+  }
+  await saveSettings(nextSettings);
+  recordLastSuccessfulSync();
+  await notifySyncStatus(false);
+
+  onProgress?.({
+    stepIndex: totalSteps,
+    totalSteps,
+    label: 'Descarga completada',
+    pct: 100,
+  });
+
+  return {
+    totalDocs,
+    lotesCount: activeLotes.length,
+    nextSettings,
+  };
+}
+
 // --- Carga bajo demanda del historial completo ("Ver historial completo") ---
 
 export async function loadFullFarmHistoryFromCloud(
@@ -2802,48 +3550,14 @@ export async function loadFullFarmHistoryFromCloud(
   rol: RolUsuario,
   settings: AppSettings
 ): Promise<number> {
-  let loaded = 0;
-  const subcollections: { fs: string; dexie?: SyncTableName }[] = [
-    { fs: 'recogidas', dexie: 'recogidasHuevo' },
-    { fs: 'alimento_dia', dexie: 'registrosAlimentoDia' },
-    { fs: 'alertas', dexie: 'alertasProductivas' },
-  ];
-  for (const sc of subcollections) {
-    const snap = await getDocs(
-      query(collection(firestoreDb, 'farms', farmId, sc.fs), orderBy('fecha', 'desc'), limit(2000))
-    );
-    await trackCloudUsage({ reads: Math.max(1, snap.size) });
-    if (sc.dexie && snap.docs.length > 0) {
-      const mapped = snap.docs.map((d) => ({
-        ...baseFromSnapshotData(d.data(), d.id, farmId),
-        ...d.data(),
-      })) as SyncMeta[];
-      await mergeIncomingIntoDexie(sc.dexie, mapped, settings, false);
-      loaded += snap.docs.length;
-    }
-  }
-
-  const ventasSnap = await getDocs(
-    query(collection(firestoreDb, 'farms', farmId, 'ventas'), orderBy('fecha', 'desc'), limit(2000))
-  );
-  await trackCloudUsage({ reads: Math.max(1, ventasSnap.size) });
-  loaded += ventasSnap.size;
-
-  const cierresSnap = await getDocs(
-    query(collection(firestoreDb, 'farms', farmId, 'cierres_dia'), orderBy('fecha', 'desc'), limit(2000))
-  );
-  await trackCloudUsage({ reads: Math.max(1, cierresSnap.size) });
-  loaded += cierresSnap.size;
-
-  if (rol === 'Administrador') {
-    const vvSnap = await getDocs(collection(firestoreDb, 'farms', farmId, 'ventas_valores'));
-    await trackCloudUsage({ reads: Math.max(1, vvSnap.size) });
-    loaded += vvSnap.size;
-  }
-
-  const next = { ...settings, cloudHistoryLoaded: true };
-  await saveSettings(next);
-  return loaded;
+  const res = await downloadFarmDataFromServer({
+    farmId,
+    rol,
+    settings,
+    replaceLocal: false,
+    fullHistory: true,
+  });
+  return res.totalDocs;
 }
 
 // --- Migración asistida de datos locales hacia la nube (Parte D.1) ---

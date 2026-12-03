@@ -38,6 +38,7 @@ import { getSavedMigrationState } from '../../services/firebaseSync';
 import { db } from '../../db/dexieDb';
 import { formatCOP, formatDateTimeCO, formatInteger, formatNumber } from '../../utils/formatters';
 import { nextHlc } from '../../utils/hlc';
+import { filterConflictsForRole } from '../../utils/roleAccess';
 import { FARM_UI } from '../../theme/farmTheme';
 import { HenNestIllustration } from '../ui/FarmIllustrations';
 import { QrScannerModal } from '../ui/QrScannerModal';
@@ -166,7 +167,10 @@ export const SyncView: React.FC<SyncViewProps> = ({
     };
   }, [rtcPc]);
 
-  const activeConflicts = conflictos.filter((c) => !c.resueltoEn);
+  const activeConflicts = filterConflictsForRole(
+    conflictos.filter((c) => !c.resueltoEn),
+    activeUser.rol
+  );
   const qrPayload = JSON.stringify({
     app: 'granja-contable',
     granjaId: settings.granjaId,

@@ -466,7 +466,9 @@ export const InventariosView: React.FC<InventariosViewProps> = ({
 
               <div>
                 <label className={`block font-semibold ${FARM_UI.helperText}`}>
-                  N° documento / factura
+                  {activeUser.rol === 'Administrador'
+                    ? 'N° documento / factura'
+                    : 'N° documento / remisión'}
                 </label>
                 <input
                   type="text"
