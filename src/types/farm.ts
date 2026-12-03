@@ -928,6 +928,7 @@ export type SubVistaMas =
   | 'cierre'
   | 'guias'
   | 'sincronizar'
+  | 'estado_sincronizacion'
   | 'conflictos'
   | 'exportar'
   | 'respaldo'

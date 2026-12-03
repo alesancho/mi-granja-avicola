@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
   BookOpen,
@@ -510,14 +511,24 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           Volver a Más
         </button>
         {renderCloudUsageSection()}
-        <button
-          type="button"
-          onClick={() => onChangeSubVista('sincronizar')}
-          className={`${FARM_UI.btnSecondary} w-full sm:w-auto`}
-        >
-          <RefreshCw className="h-4 w-4" strokeWidth={2} />
-          Abrir estado de sincronización y copias
-        </button>
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={() => onChangeSubVista('estado_sincronizacion')}
+            className={`${FARM_UI.btnPrimary} w-full sm:w-auto`}
+          >
+            <Activity className="h-4 w-4" strokeWidth={2} />
+            Estado de sincronización
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeSubVista('sincronizar')}
+            className={`${FARM_UI.btnSecondary} w-full sm:w-auto`}
+          >
+            <RefreshCw className="h-4 w-4" strokeWidth={2} />
+            Sincronización y copias
+          </button>
+        </div>
       </div>
     );
   }
@@ -2092,8 +2103,31 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
 
         <button
           type="button"
+          onClick={() => onChangeSubVista('estado_sincronizacion')}
+          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317] ${FARM_UI.card}`}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
+              <Activity className="h-5 w-5 text-[#0B5D73] dark:text-[#66C7E0]" strokeWidth={2} />
+            </div>
+            <div className="min-w-0">
+              <p className="font-display text-base font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
+                Estado de sincronización
+              </p>
+              <p className={`truncate text-[13px] ${FARM_UI.mutedText}`}>
+                {cloudSyncState?.status === 'offline_pending'
+                  ? 'Sin conexión · Diagnóstico y descarga'
+                  : 'Conectado · Lotes, errores y descarga'}
+              </p>
+            </div>
+          </div>
+          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2} />
+        </button>
+
+        <button
+          type="button"
           onClick={() => onChangeSubVista('nube')}
-          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317] sm:col-span-2 ${FARM_UI.card}`}
+          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317] ${FARM_UI.card}`}
         >
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">

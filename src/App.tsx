@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   BarChart3,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
   Cloud,
+  CloudDownload,
   CloudOff,
   Coins,
   Egg,
   Lock,
   LogOut,
   Menu,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   UserCheck,
@@ -35,6 +39,7 @@ import { NuevaVentaModal } from './components/modules/NuevaVentaModal';
 import { NuevoGastoModal } from './components/modules/NuevoGastoModal';
 import { OtraSalidaModal } from './components/modules/OtraSalidaModal';
 import { RegisterTodayView } from './components/modules/RegisterTodayView';
+import { SyncStatusView } from './components/modules/SyncStatusView';
 import { SyncView } from './components/modules/SyncView';
 import { WeekAndHistoryView } from './components/modules/WeekAndHistoryView';
 import {
@@ -49,15 +54,25 @@ import {
   createDefaultSettings,
   db,
   ensureBasePreciosCalidad,
+  isDexieMemoryFallback,
   loadSettings,
   migrateLegacySalidasHuevo,
   migrateRegistrosDiariosSeparados,
+  purgeLocalOperationalTables,
   requestPersistentStorage,
+  resetAndDeleteLocalDatabase,
   saveSettings,
   verifyAndMigrateBodegaConcentrado,
   verifyAndMigrateBodegaUnica,
 } from './db/dexieDb';
-import { FirebaseErrorBoundary, testConnection } from './firebase/firebaseApp';
+import {
+  FirebaseErrorBoundary,
+  formatTechnicalErrorText,
+  getLastCloudError,
+  isFirestoreUsingMemoryCache,
+  recordLastCloudError,
+  testConnection,
+} from './firebase/firebaseApp';
 import {
   ExcelExportOptions,
   buildExcelWorkbook,
@@ -65,11 +80,13 @@ import {
   workbookToBlob,
 } from './services/excelService';
 import {
+  ServerTimeoutError,
   addOrUpdateFarmMember,
   assignFacturaNumberTransactional,
   assignReciboNumberTransactional,
   bootstrapFirstFarm,
   buildCloudDocPathsFromDeletionPlan,
+  downloadFarmDataFromServer,
   executeCloudDeletionPlan,
   flushOutboxNow,
   getCloudUsageStats,
@@ -168,6 +185,7 @@ import {
   validateNuevoAbono,
   validateRecogidaVsAvesVivas,
 } from './utils/calculations';
+import { checkBrowserCompatibility, probeIndexedDBSupport } from './utils/browserCompat';
 import { addDaysISO, formatCOP, formatNumber, formatPanalesYHuevos, todayISO } from './utils/formatters';
 import { generateUUID, nextHlc } from './utils/hlc';
 import {
@@ -262,7 +280,7 @@ function AppContent() {
 
   // Estado de autenticación Google, granja y sincronización en la nube
   const [authStatus, setAuthStatus] = useState<
-    'loading' | 'signed_out' | 'no_farm_yet' | 'no_access' | 'member'
+    'loading' | 'signed_out' | 'no_farm_yet' | 'no_access' | 'download_error' | 'member'
   >('loading');
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authMember, setAuthMember] = useState<FarmMember | null>(null);
@@ -281,6 +299,25 @@ function AppContent() {
     fullHistoryLoaded: false,
   });
   const [loadingFullHistory, setLoadingFullHistory] = useState(false);
+  const [compatWarning, setCompatWarning] = useState<string | null>(null);
+  const [initialDownloadState, setInitialDownloadState] = useState<{
+    status: 'idle' | 'downloading' | 'ready' | 'error';
+    label: string;
+    pct: number;
+    errorMsg: string | null;
+  }>({
+    status: 'idle',
+    label: 'Descargando datos de la granja…',
+    pct: 0,
+    errorMsg: null,
+  });
+  const [showDiagnosticsFromError, setShowDiagnosticsFromError] = useState(false);
+  const [lastSessionParams, setLastSessionParams] = useState<{
+    farmId: string;
+    farmName: string;
+    member: FarmMember;
+    user: User;
+  } | null>(null);
 
   // Bloqueo local del teléfono con PIN de 4 dígitos
   const [isPhoneLocked, setIsPhoneLocked] = useState(false);
@@ -455,19 +492,30 @@ function AppContent() {
     }));
   }, []);
 
-  // Arranque inicial desde Dexie + almacenamiento persistente + precios base + migraciones Bodega Única, Concentrado y Registros separados
+  // Arranque inicial desde Dexie + verificación de compatibilidad + precios base + migraciones
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const cfg = await loadSettings();
-      await requestPersistentStorage();
-      await migrateLegacySalidasHuevo(cfg);
-      await verifyAndMigrateBodegaUnica(cfg);
-      await verifyAndMigrateBodegaConcentrado(cfg);
-      await migrateRegistrosDiariosSeparados(cfg);
-      await ensureBasePreciosCalidad(cfg);
+      const idbProbeOk = await probeIndexedDBSupport().catch(() => false);
+      let cfg = createDefaultSettings();
+      try {
+        cfg = await loadSettings();
+        await requestPersistentStorage();
+        await migrateLegacySalidasHuevo(cfg).catch(() => undefined);
+        await verifyAndMigrateBodegaUnica(cfg).catch(() => undefined);
+        await verifyAndMigrateBodegaConcentrado(cfg).catch(() => undefined);
+        await migrateRegistrosDiariosSeparados(cfg).catch(() => undefined);
+        await ensureBasePreciosCalidad(cfg).catch(() => undefined);
+        if (!mounted) return;
+        await reloadAllFromDexie(cfg);
+      } catch (initErr) {
+        recordLastCloudError(initErr, 'init_local_db', null);
+      }
       if (!mounted) return;
-      await reloadAllFromDexie(cfg);
+      const compat = checkBrowserCompatibility({
+        indexedDbFailed: !idbProbeOk || isDexieMemoryFallback() || isFirestoreUsingMemoryCache(),
+      });
+      setCompatWarning(compat.message);
       if (cfg.pinLockEnabled && (cfg.pinLockCode || '').length === 4) {
         setIsPhoneLocked(true);
       }
@@ -542,10 +590,39 @@ function AppContent() {
     [settings]
   );
 
-  // Autenticación Google + escucha en tiempo real de Cloud Firestore + cola offline
+  // Autenticación Google + descarga inicial garantizada desde servidor + escucha en tiempo real
   const activateFarmRealtimeSession = useCallback(
-    async (params: { farmId: string; farmName: string; member: FarmMember; user: User }) => {
+    async (params: {
+      farmId: string;
+      farmName: string;
+      member: FarmMember;
+      user: User;
+      skipInitialServerDownload?: boolean;
+    }) => {
       const cur = await loadSettings();
+      const switchedFarm = Boolean(cur.granjaId && cur.granjaId !== params.farmId);
+      const isNonOwner = params.member.rol !== 'Administrador';
+
+      // Un usuario que NO es dueño nunca sube datos locales vacíos/huérfanos ni pisa los de la nube
+      if (isNonOwner && switchedFarm) {
+        await purgeLocalOperationalTables().catch(() => undefined);
+        await Promise.all([
+          db.preciosCalidad.clear().catch(() => undefined),
+          db.productosConcentrado.clear().catch(() => undefined),
+          db.guiasGeneticas.clear().catch(() => undefined),
+          db.syncOutbox.clear().catch(() => undefined),
+        ]);
+      } else if (isNonOwner) {
+        // Limpiar cualquier elemento de outbox de granjas previas o colecciones restringidas
+        const outboxRows = await db.syncOutbox.toArray().catch(() => []);
+        const staleIds = outboxRows
+          .filter((item) => item.granjaId !== params.farmId)
+          .map((item) => item.id);
+        if (staleIds.length > 0) {
+          await db.syncOutbox.bulkDelete(staleIds).catch(() => undefined);
+        }
+      }
+
       const updatedCfg: AppSettings = {
         ...cur,
         granjaId: params.farmId,
@@ -554,23 +631,128 @@ function AppContent() {
         cachedAuthUid: params.user.uid,
         cachedAuthRole: params.member.rol,
         cachedAuthName: params.member.nombre,
+        ...(isNonOwner && switchedFarm ? { activeLoteId: null, cloudHistoryLoaded: false } : {}),
       };
       await saveSettings(updatedCfg);
       setSettings(updatedCfg);
       setAuthMember(params.member);
       setAuthReason(null);
+      setAuthError(null);
+      setLastSessionParams({
+        farmId: params.farmId,
+        farmName: params.farmName,
+        member: params.member,
+        user: params.user,
+      });
+      setShowDiagnosticsFromError(false);
       setAuthStatus('member');
+
       const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+      const localLotesCount = await db.lotes
+        .filter((l) => !l.eliminadoEn && l.granjaId === params.farmId)
+        .count()
+        .catch(() => 0);
+
+      // Si el dueño ya tiene datos locales en su teléfono, sigue sincronizando igual sin bloquearlo;
+      // si es operario nuevo / sin datos descargados aún, esperar la descarga inicial del servidor.
+      const needsServerDownload =
+        !params.skipInitialServerDownload &&
+        ((isNonOwner && (switchedFarm || !updatedCfg.cloudHistoryLoaded || localLotesCount === 0)) ||
+          (!isNonOwner && localLotesCount === 0 && !updatedCfg.cloudHistoryLoaded));
+
+      let effectiveSettings = updatedCfg;
+
+      if (needsServerDownload) {
+        if (!online) {
+          setInitialDownloadState({
+            status: 'error',
+            label: 'Sin conexión a internet',
+            pct: 0,
+            errorMsg:
+              'Este teléfono aún no ha descargado los datos de la granja y está sin conexión a internet.',
+          });
+          setCloudSyncState((prev) => ({
+            ...prev,
+            status: 'offline_pending',
+            fullHistoryLoaded: Boolean(updatedCfg.cloudHistoryLoaded),
+          }));
+          return;
+        }
+
+        setInitialDownloadState({
+          status: 'downloading',
+          label: 'Descargando datos de la granja…',
+          pct: 8,
+          errorMsg: null,
+        });
+
+        const prevErrTs = getLastCloudError()?.timestamp ?? null;
+        try {
+          const dl = await downloadFarmDataFromServer({
+            farmId: params.farmId,
+            rol: params.member.rol,
+            settings: updatedCfg,
+            replaceLocal: isNonOwner && (switchedFarm || localLotesCount === 0),
+            fullHistory: true,
+            timeoutMs: 15000,
+            onProgress: (p) => {
+              setInitialDownloadState({
+                status: 'downloading',
+                label: p.label,
+                pct: p.pct,
+                errorMsg: null,
+              });
+            },
+          });
+          effectiveSettings = dl.nextSettings;
+          setSettings(effectiveSettings);
+          await reloadAllFromDexie(effectiveSettings);
+          setInitialDownloadState({
+            status: 'ready',
+            label: 'Descarga completada',
+            pct: 100,
+            errorMsg: null,
+          });
+        } catch (err) {
+          const latestErr = getLastCloudError();
+          const recorded =
+            latestErr && latestErr.timestamp !== prevErrTs
+              ? latestErr
+              : recordLastCloudError(err, 'initial_download', `farms/${params.farmId}`);
+          const techMsg = formatTechnicalErrorText(recorded);
+          setInitialDownloadState({
+            status: 'error',
+            label: 'Error descargando datos de la granja',
+            pct: 0,
+            errorMsg: techMsg,
+          });
+          setCloudSyncState((prev) => ({
+            ...prev,
+            status: 'offline_pending',
+            fullHistoryLoaded: Boolean(updatedCfg.cloudHistoryLoaded),
+          }));
+          return;
+        }
+      } else {
+        await reloadAllFromDexie(effectiveSettings);
+        setInitialDownloadState({
+          status: 'ready',
+          label: 'Datos listos',
+          pct: 100,
+          errorMsg: null,
+        });
+      }
+
       setCloudSyncState((prev) => ({
         ...prev,
         status: !online ? 'offline_pending' : prev.pendingCount > 0 ? 'syncing' : 'connected',
-        fullHistoryLoaded: Boolean(updatedCfg.cloudHistoryLoaded),
+        fullHistoryLoaded: Boolean(effectiveSettings.cloudHistoryLoaded),
       }));
 
       startRealtimeCloudSync({
         farmId: params.farmId,
         rol: params.member.rol,
-        settings: updatedCfg,
+        settings: effectiveSettings,
         callbacks: {
           onDataMerged: async (noticeMsg) => {
             await reloadAllFromDexie();
@@ -614,11 +796,11 @@ function AppContent() {
       if (online) {
         void flushOutboxNow();
         void resolvePendingConsecutivosOnReconnect(
-          updatedCfg,
+          effectiveSettings,
           `${params.member.nombre} (${params.member.rol})`
         ).then((resolved) => {
           if (resolved > 0) {
-            void reloadAllFromDexie(updatedCfg);
+            void reloadAllFromDexie(effectiveSettings);
             setToastMsg(`${resolved} consecutivo(s) pendiente(s) asignado(s) al reconectar.`);
             setUndoEntry(null);
           }
@@ -646,6 +828,12 @@ function AppContent() {
         stopRealtimeCloudSync();
         setAuthMember(null);
         setAuthReason(null);
+        setInitialDownloadState({
+          status: 'idle',
+          label: 'Descargando datos de la granja…',
+          pct: 0,
+          errorMsg: null,
+        });
         setAuthStatus('signed_out');
         setCloudSyncState((prev) => ({ ...prev, status: 'unauthenticated' }));
         return;
@@ -678,12 +866,16 @@ function AppContent() {
         }
       } catch (err) {
         if (!active) return;
-        setAuthError(
+        const msg =
           err instanceof Error
             ? err.message
-            : 'No se pudo verificar tu acceso a la granja. Intenta de nuevo.'
-        );
-        setAuthStatus('no_access');
+            : 'No se pudo verificar tu acceso ni descargar los datos de la granja.';
+        setAuthError(msg);
+        if (err instanceof ServerTimeoutError) {
+          setAuthStatus('download_error');
+        } else {
+          setAuthStatus('no_access');
+        }
       }
     });
 
@@ -2793,6 +2985,48 @@ function AppContent() {
     }
   }, [activeUser.rol, reloadAllFromDexie, settings, showToast]);
 
+  const handleDownloadAllFromCloud = useCallback(async (): Promise<void> => {
+    if (!settings.granjaId) {
+      showToast('No hay una granja configurada.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      showToast('Sin conexión a internet. Conéctate para descargar de la nube.');
+      return;
+    }
+    try {
+      const dl = await downloadFarmDataFromServer({
+        farmId: settings.granjaId,
+        rol: activeUser.rol,
+        settings,
+        replaceLocal: true,
+        fullHistory: true,
+        timeoutMs: 15000,
+      });
+      setSettings(dl.nextSettings);
+      await reloadAllFromDexie(dl.nextSettings);
+      setInitialDownloadState({
+        status: 'ready',
+        label: 'Descarga completada',
+        pct: 100,
+        errorMsg: null,
+      });
+      showToast(
+        `Descarga completa: ${dl.lotesCount} lote(s) y ${dl.totalDocs} documentos actualizados.`
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudieron descargar los datos de la nube.'
+      );
+    }
+  }, [activeUser.rol, reloadAllFromDexie, settings, showToast]);
+
+  const handleClearLocalAndReload = useCallback(async (): Promise<void> => {
+    stopRealtimeCloudSync();
+    await resetAndDeleteLocalDatabase();
+    window.location.reload();
+  }, []);
+
   const handleUnlockPinScreen = (e: React.FormEvent) => {
     e.preventDefault();
     const expected = settings.pinLockCode || '1234';
@@ -2893,6 +3127,13 @@ function AppContent() {
   const handleSignOutGoogle = useCallback(async () => {
     setIsAccountMenuOpen(false);
     setAuthError(null);
+    setShowDiagnosticsFromError(false);
+    setInitialDownloadState({
+      status: 'idle',
+      label: 'Descargando datos de la granja…',
+      pct: 0,
+      errorMsg: null,
+    });
     try {
       await signOutGoogle();
       const freshCfg = await loadSettings();
@@ -2950,9 +3191,14 @@ function AppContent() {
       ) {
         return;
       }
-      showToast(
-        err instanceof Error ? err.message : 'No se pudo cambiar la cuenta de Google.'
-      );
+      const msg =
+        err instanceof Error ? err.message : 'No se pudo cambiar la cuenta de Google.';
+      if (err instanceof ServerTimeoutError) {
+        setAuthError(msg);
+        setAuthStatus('download_error');
+        return;
+      }
+      showToast(msg);
     }
   }, [activateFarmRealtimeSession, showToast]);
 
@@ -2983,9 +3229,22 @@ function AppContent() {
     setShowNuevaVenta(true);
   };
 
+  const compatBannerNode = compatWarning ? (
+    <div
+      role="alert"
+      className="mx-auto mb-3 w-full max-w-xl rounded-[16px] border-2 border-[#B3261E] bg-[#FDECEB] p-4 text-left text-sm font-bold text-[#B3261E] shadow-sm dark:border-[#F27C74] dark:bg-[#4A1D19] dark:text-[#FFDAD6]"
+    >
+      <div className="flex items-start gap-2.5">
+        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2} />
+        <span>{compatWarning}</span>
+      </div>
+    </div>
+  ) : null;
+
   if (!ready || authStatus === 'loading') {
     return (
-      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-[#FFF8EC] text-base font-bold text-[#5E4630] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-[#FFF8EC] p-4 text-base font-bold text-[#5E4630] dark:bg-[#1A120B] dark:text-[#DFCEB4]">
+        {compatBannerNode}
         <img
           src="/logo_ecohuevos_sin_fondo.png"
           alt="Ecohuevos"
@@ -3000,7 +3259,8 @@ function AppContent() {
 
   if (authStatus === 'signed_out') {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+        {compatBannerNode}
         <div className={`${FARM_UI.card} w-full max-w-md p-6 text-center shadow-xl sm:p-8`}>
           <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFFFF] p-2 shadow-sm dark:border-[#4A3625] dark:bg-[#1A120B]">
             <img
@@ -3056,7 +3316,8 @@ function AppContent() {
 
   if (authStatus === 'no_farm_yet' && firebaseUser) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+        {compatBannerNode}
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -3073,6 +3334,7 @@ function AppContent() {
                 farmName: boot.nextSettings.granjaNombre,
                 member: boot.member,
                 user: firebaseUser,
+                skipInitialServerDownload: true,
               });
               showToast('¡Granja creada y lista para sincronizar en la nube!');
             } catch (err) {
@@ -3137,9 +3399,79 @@ function AppContent() {
     );
   }
 
+  if (authStatus === 'download_error') {
+    return (
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+        {compatBannerNode}
+        <div className="w-full max-w-md rounded-[16px] border-2 border-[#E5A9A4] bg-[#FDECEB] p-6 text-center text-[#B3261E] shadow-xl dark:border-[#F27C74] dark:bg-[#4A1D19] dark:text-[#FFDAD6] sm:p-8">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white/80 text-[#B3261E] dark:bg-[#261B12] dark:text-[#F27C74]">
+            <CloudOff className="h-8 w-8" strokeWidth={2} />
+          </div>
+          <h1 className="mt-4 font-display text-xl font-extrabold">
+            No pudimos descargar los datos de la granja
+          </h1>
+          <p className="mt-2 text-sm font-medium text-[#5E4630] dark:text-[#FFDAD6]/90">
+            Sesión: <strong>{firebaseUser?.email}</strong>
+          </p>
+          <pre className="mt-3 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl border border-[#E5A9A4] bg-white/90 p-3 text-left font-mono text-xs text-[#2B1D10] select-all dark:border-[#F27C74]/40 dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+            {authError || formatTechnicalErrorText(getLastCloudError())}
+          </pre>
+          <div className="mt-5 flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={async () => {
+                if (!firebaseUser) return;
+                setAuthStatus('loading');
+                setAuthError(null);
+                try {
+                  const res = await resolveUserFarmMembership(firebaseUser);
+                  if (res.status === 'member') {
+                    await activateFarmRealtimeSession({
+                      farmId: res.farmId,
+                      farmName: res.farmName,
+                      member: res.member,
+                      user: res.user,
+                    });
+                  } else if (res.status === 'no_farm_yet') {
+                    setAuthStatus('no_farm_yet');
+                  } else if (res.status === 'signed_out') {
+                    setAuthStatus('signed_out');
+                  } else {
+                    setAuthReason(res.reason);
+                    setAuthStatus('no_access');
+                  }
+                } catch (err) {
+                  setAuthError(
+                    err instanceof Error
+                      ? err.message
+                      : 'No pudimos descargar los datos de la granja.'
+                  );
+                  setAuthStatus('download_error');
+                }
+              }}
+              className={`${FARM_UI.btnPrimary} min-h-[52px] w-full`}
+            >
+              <RefreshCw className="h-5 w-5" strokeWidth={2} />
+              Reintentar
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSignOutGoogle()}
+              className={`${FARM_UI.btnSecondary} w-full`}
+            >
+              <LogOut className="h-4 w-4" strokeWidth={2} />
+              Cerrar sesión
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (authStatus === 'no_access') {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+        {compatBannerNode}
         <div className={`${FARM_UI.card} w-full max-w-md p-6 text-center shadow-xl sm:p-8`}>
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#FDECEB] text-[#B3261E] dark:bg-[#4A1D19] dark:text-[#F27C74]">
             <Lock className="h-8 w-8" strokeWidth={2} />
@@ -3165,22 +3497,160 @@ function AppContent() {
               onClick={async () => {
                 if (!firebaseUser) return;
                 setAuthStatus('loading');
-                const res = await resolveUserFarmMembership(firebaseUser);
-                if (res.status === 'member') {
-                  await activateFarmRealtimeSession({
-                    farmId: res.farmId,
-                    farmName: res.farmName,
-                    member: res.member,
-                    user: res.user,
-                  });
-                } else {
-                  setAuthReason(res.status === 'no_access' ? res.reason : 'No tienes acceso a esta granja');
-                  setAuthStatus(res.status === 'signed_out' ? 'signed_out' : 'no_access');
+                setAuthError(null);
+                try {
+                  const res = await resolveUserFarmMembership(firebaseUser);
+                  if (res.status === 'member') {
+                    await activateFarmRealtimeSession({
+                      farmId: res.farmId,
+                      farmName: res.farmName,
+                      member: res.member,
+                      user: res.user,
+                    });
+                  } else if (res.status === 'no_farm_yet') {
+                    setAuthStatus('no_farm_yet');
+                  } else {
+                    setAuthReason(res.status === 'no_access' ? res.reason : 'No tienes acceso a esta granja');
+                    setAuthStatus(res.status === 'signed_out' ? 'signed_out' : 'no_access');
+                  }
+                } catch (err) {
+                  setAuthError(
+                    err instanceof Error
+                      ? err.message
+                      : 'No se pudo verificar tu acceso a la granja.'
+                  );
+                  setAuthStatus(err instanceof ServerTimeoutError ? 'download_error' : 'no_access');
                 }
               }}
               className={`${FARM_UI.btnPrimary} w-full`}
             >
               Volver a verificar acceso
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSignOutGoogle()}
+              className={`${FARM_UI.btnSecondary} w-full`}
+            >
+              <LogOut className="h-4 w-4" strokeWidth={2} />
+              Cerrar sesión
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (authStatus === 'member' && initialDownloadState.status === 'downloading') {
+    return (
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+        {compatBannerNode}
+        <div className={`${FARM_UI.card} w-full max-w-md p-6 text-center shadow-xl sm:p-8`}>
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#EAF5EB] text-[#1F4A2A] dark:bg-[#1B341E] dark:text-[#7CD481]">
+            <CloudDownload className="h-8 w-8 animate-bounce" strokeWidth={2} />
+          </div>
+          <h1 className="mt-4 font-display text-xl font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+            Descargando datos de la granja…
+          </h1>
+          <p className="mt-2 text-sm font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
+            {initialDownloadState.label}
+          </p>
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={initialDownloadState.pct}
+            className="mt-4 h-3 w-full overflow-hidden rounded-full bg-[#E8D9B8] dark:bg-[#312317]"
+          >
+            <div
+              className="h-full bg-[#1F4A2A] transition-all duration-300 dark:bg-[#7CD481]"
+              style={{ width: `${Math.max(8, initialDownloadState.pct)}%` }}
+            />
+          </div>
+          <p className="mt-2 text-xs font-bold tabular-nums text-[#5E4630] dark:text-[#DFCEB4]">
+            {initialDownloadState.pct} % · {settings.granjaNombre}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (authStatus === 'member' && initialDownloadState.status === 'error') {
+    if (showDiagnosticsFromError) {
+      return (
+        <div className="min-h-[100dvh] bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+          <div className="mx-auto max-w-2xl space-y-4">
+            {compatBannerNode}
+            <button
+              type="button"
+              onClick={() => setShowDiagnosticsFromError(false)}
+              className={`${FARM_UI.btnSecondary} !min-h-[48px]`}
+            >
+              Volver al aviso de descarga
+            </button>
+            <SyncStatusView
+              settings={settings}
+              activeUser={activeUser}
+              authEmail={firebaseUser?.email ?? settings.cachedAuthEmail ?? null}
+              cloudSyncState={cloudSyncState}
+              unsyncedCount={unsyncedCount}
+              localLotesCount={lotes.length}
+              compatWarning={compatWarning}
+              onDownloadAllFromCloud={handleDownloadAllFromCloud}
+              onClearLocalAndReload={handleClearLocalAndReload}
+              onToast={(m) => showToast(m)}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-[#FFF8EC] p-4 text-[#2B1D10] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+        {compatBannerNode}
+        <div className="w-full max-w-md rounded-[16px] border-2 border-[#E5A9A4] bg-[#FDECEB] p-6 text-center text-[#B3261E] shadow-xl dark:border-[#F27C74] dark:bg-[#4A1D19] dark:text-[#FFDAD6] sm:p-8">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white/80 text-[#B3261E] dark:bg-[#261B12] dark:text-[#F27C74]">
+            <CloudOff className="h-8 w-8" strokeWidth={2} />
+          </div>
+          <h1 className="mt-4 font-display text-xl font-extrabold">
+            No pudimos descargar los datos de la granja
+          </h1>
+          <p className="mt-2 text-sm font-medium text-[#5E4630] dark:text-[#FFDAD6]/90">
+            {settings.granjaNombre} ({settings.granjaId}) · {activeUser.rol}
+          </p>
+          <pre className="mt-3 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl border border-[#E5A9A4] bg-white/90 p-3 text-left font-mono text-xs text-[#2B1D10] select-all dark:border-[#F27C74]/40 dark:bg-[#1A120B] dark:text-[#FFF8EC]">
+            {initialDownloadState.errorMsg || formatTechnicalErrorText(getLastCloudError())}
+          </pre>
+          <div className="mt-5 flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (lastSessionParams) {
+                  void activateFarmRealtimeSession(lastSessionParams);
+                } else if (firebaseUser) {
+                  void resolveUserFarmMembership(firebaseUser).then((res) => {
+                    if (res.status === 'member') {
+                      void activateFarmRealtimeSession({
+                        farmId: res.farmId,
+                        farmName: res.farmName,
+                        member: res.member,
+                        user: res.user,
+                      });
+                    }
+                  });
+                }
+              }}
+              className={`${FARM_UI.btnPrimary} min-h-[52px] w-full`}
+            >
+              <RefreshCw className="h-5 w-5" strokeWidth={2} />
+              Reintentar
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowDiagnosticsFromError(true)}
+              className={`${FARM_UI.btnSecondary} w-full`}
+            >
+              <Activity className="h-4 w-4 text-[#0B5D73] dark:text-[#66C7E0]" strokeWidth={2} />
+              Estado de sincronización
             </button>
             <button
               type="button"
@@ -3400,6 +3870,23 @@ function AppContent() {
               editingMov: editingMov ?? null,
             })
           }
+        />
+      );
+    }
+
+    if (subVistaMas === 'estado_sincronizacion') {
+      return (
+        <SyncStatusView
+          settings={settings}
+          activeUser={activeUser}
+          authEmail={firebaseUser?.email ?? settings.cachedAuthEmail ?? null}
+          cloudSyncState={cloudSyncState}
+          unsyncedCount={unsyncedCount}
+          localLotesCount={lotes.length}
+          compatWarning={compatWarning}
+          onDownloadAllFromCloud={handleDownloadAllFromCloud}
+          onClearLocalAndReload={handleClearLocalAndReload}
+          onToast={(msg) => showToast(msg)}
         />
       );
     }
@@ -4223,14 +4710,24 @@ function AppContent() {
                           ? 'Todos los cambios están guardados y sincronizados en tiempo real.'
                           : 'Los cambios quedan seguros en este teléfono y se enviarán al recuperar señal.'}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => goToTab('mas', 'sincronizar')}
-                        className={`${FARM_UI.btnSecondary} mt-3 w-full text-sm`}
-                      >
-                        <Cloud className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
-                        Ver sincronización
-                      </button>
+                      <div className="mt-3 flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={() => goToTab('mas', 'estado_sincronizacion')}
+                          className={`${FARM_UI.btnSecondary} w-full text-sm`}
+                        >
+                          <Activity className="h-4 w-4 text-[#0B5D73] dark:text-[#66C7E0]" strokeWidth={2} />
+                          Estado de sincronización
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => goToTab('mas', 'sincronizar')}
+                          className={`${FARM_UI.btnSecondary} w-full text-sm`}
+                        >
+                          <Cloud className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+                          Sincronización y copias
+                        </button>
+                      </div>
                     </div>
                   </>
                 )}
@@ -4318,6 +4815,9 @@ function AppContent() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-3 pb-[calc(88px+env(safe-area-inset-bottom,0px))] pt-0 sm:px-6 lg:pb-8">
+          {compatWarning && (
+            <div className="pt-3">{compatBannerNode}</div>
+          )}
           {!(activeTab === 'registrar' && activeLote && activeAnalytics) && (
             <div className="space-y-3 pt-3">
               <OfflineStatusBanner />
