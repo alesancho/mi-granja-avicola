@@ -983,65 +983,71 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       setAvesError(`Fecha anterior al nacimiento (${formatDateCO(lote.fechaNacimiento)}).`);
       return;
     }
-    const mort = Math.round(Number(avesMort || 0));
-    const sel = Math.round(Number(avesSel || 0));
-    const descCant = Math.round(Number(avesDescarteCant || 0));
-    if (mort < 0 || sel < 0 || descCant < 0) {
-      setAvesError('Los números de aves no pueden ser negativos.');
-      return;
-    }
-    const bajas = mort + sel + (esProduccion ? descCant : 0);
-    if (bajas > saldoPrevioAves) {
-      setAvesError(
-        `Las aves muertas y seleccionadas (${bajas}) superan las aves vivas disponibles (${formatInteger(
-          saldoPrevioAves
-        )}).`
-      );
-      return;
-    }
-
-    setSavingAves(true);
-    try {
-      const nowISO = new Date().toISOString();
-      const hlc = nextHlc(dispositivoId);
-      const autor = `${activeUser.nombre} (${activeUser.rol})`;
-      const peso = avesPeso === '' ? null : Number(avesPeso);
-      const unif = avesUnif === '' ? null : Number(avesUnif);
-
-      if (esProduccion) {
-        const existingProd = allProduccionRaw.find(
-          (p) => !p.eliminadoEn && p.loteId === lote.id && p.fecha === fecha
+      const existingProd = esProduccion
+        ? allProduccionRaw.find((p) => !p.eliminadoEn && p.loteId === lote.id && p.fecha === fecha)
+        : undefined;
+      const mort = Math.round(Number(avesMort || 0));
+      const sel = Math.round(Number(avesSel || 0));
+      const descCant = isAdmin
+        ? Math.round(Number(avesDescarteCant || 0))
+        : existingProd?.descarteCantidad ?? 0;
+      if (mort < 0 || sel < 0 || descCant < 0) {
+        setAvesError('Los números de aves no pueden ser negativos.');
+        return;
+      }
+      const bajas = mort + sel + (esProduccion ? descCant : 0);
+      if (bajas > saldoPrevioAves) {
+        setAvesError(
+          `Las aves muertas y seleccionadas (${bajas}) superan las aves vivas disponibles (${formatInteger(
+            saldoPrevioAves
+          )}).`
         );
-        const rec: RegistroDiarioProduccion = {
-          id: existingProd ? existingProd.id : generateUUID(),
-          granjaId,
-          dispositivoId,
-          creadoEn: existingProd ? existingProd.creadoEn : nowISO,
-          actualizadoEn: hlc,
-          eliminadoEn: null,
-          autor,
-          loteId: lote.id,
-          fecha,
-          mortalidad: mort,
-          seleccion: sel,
-          avesVendidasTrasladadas: existingProd?.avesVendidasTrasladadas ?? 0,
-          litrosAgua: existingProd?.litrosAgua ?? 0,
-          documentoEntradaAlimento: existingProd?.documentoEntradaAlimento ?? '',
-          valorPorBulto: existingProd?.valorPorBulto ?? 0,
-          bultosEntran: existingProd?.bultosEntran ?? 0,
-          productoConcentradoId: existingProd?.productoConcentradoId,
-          consumoModo: existingProd?.consumoModo ?? 'bultos',
-          consumoCantidad: existingProd?.consumoCantidad ?? 0,
-          bultosTrasladados: existingProd?.bultosTrasladados ?? 0,
-          huevosProducidos: existingProd?.huevosProducidos ?? 0,
-          descarteCantidad: descCant,
-          descartePrecioPromedio: Math.round(Number(avesDescartePrecio || 0)),
-          descarteComprador: avesDescarteComprador.trim(),
-          pesoPromedioG: peso,
-          uniformidadPct: unif,
-          observaciones: avesObs.trim(),
-        };
-        await onSaveProduccion(rec, false);
+        return;
+      }
+
+      setSavingAves(true);
+      try {
+        const nowISO = new Date().toISOString();
+        const hlc = nextHlc(dispositivoId);
+        const autor = `${activeUser.nombre} (${activeUser.rol})`;
+        const peso = avesPeso === '' ? null : Number(avesPeso);
+        const unif = avesUnif === '' ? null : Number(avesUnif);
+
+        if (esProduccion) {
+          const rec: RegistroDiarioProduccion = {
+            id: existingProd ? existingProd.id : generateUUID(),
+            granjaId,
+            dispositivoId,
+            creadoEn: existingProd ? existingProd.creadoEn : nowISO,
+            actualizadoEn: hlc,
+            eliminadoEn: null,
+            autor,
+            loteId: lote.id,
+            fecha,
+            mortalidad: mort,
+            seleccion: sel,
+            avesVendidasTrasladadas: existingProd?.avesVendidasTrasladadas ?? 0,
+            litrosAgua: existingProd?.litrosAgua ?? 0,
+            documentoEntradaAlimento: existingProd?.documentoEntradaAlimento ?? '',
+            valorPorBulto: existingProd?.valorPorBulto ?? 0,
+            bultosEntran: existingProd?.bultosEntran ?? 0,
+            productoConcentradoId: existingProd?.productoConcentradoId,
+            consumoModo: existingProd?.consumoModo ?? 'bultos',
+            consumoCantidad: existingProd?.consumoCantidad ?? 0,
+            bultosTrasladados: existingProd?.bultosTrasladados ?? 0,
+            huevosProducidos: existingProd?.huevosProducidos ?? 0,
+            descarteCantidad: descCant,
+            descartePrecioPromedio: isAdmin
+              ? Math.round(Number(avesDescartePrecio || 0))
+              : existingProd?.descartePrecioPromedio ?? 0,
+            descarteComprador: isAdmin
+              ? avesDescarteComprador.trim()
+              : existingProd?.descarteComprador ?? '',
+            pesoPromedioG: peso,
+            uniformidadPct: unif,
+            observaciones: avesObs.trim(),
+          };
+          await onSaveProduccion(rec, false);
       } else {
         const existingLev = allLevanteRaw.find(
           (l) => !l.eliminadoEn && l.loteId === lote.id && l.fecha === fecha
@@ -1826,54 +1832,56 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                   </div>
                 )}
               </div>
-              {/* Salidas de huevo (debajo de Recogidas de huevo) */}
-              <div className="space-y-3 pt-3">
-                <div className="px-0.5">
-                  <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
-                    Salidas de huevo
-                  </h2>
-                  <p className={FARM_UI.helperText}>
-                    Ventas y salidas sin cobro de la bodega de granja
-                  </p>
+              {/* Salidas de huevo (debajo de Recogidas de huevo, solo Admin) */}
+              {isAdmin && (
+                <div className="space-y-3 pt-3">
+                  <div className="px-0.5">
+                    <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                      Salidas de huevo
+                    </h2>
+                    <p className={FARM_UI.helperText}>
+                      Ventas y salidas sin cobro de la bodega de granja
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={onOpenNuevaVenta}
+                      className={`${FARM_UI.btnMoney} min-h-[52px] w-full`}
+                    >
+                      <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
+                      <span>Vender huevos</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onOpenOtraSalida}
+                      className={`${FARM_UI.btnMoneyOutline} min-h-[52px] w-full`}
+                    >
+                      <ArrowUpRight className="h-6 w-6 shrink-0" strokeWidth={2} />
+                      <span>Salida sin venta</span>
+                    </button>
+                  </div>
+
+                  {ventasResumenLinea && (
+                    <button
+                      type="button"
+                      onClick={() => setShowVentasDiaModal(true)}
+                      className={`${FARM_UI.card} flex min-h-[48px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[13px] font-bold text-[#2B1D10] transition-colors hover:bg-[#FFFDF7] dark:text-[#FFF8EC]`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Banknote className="h-5 w-5 shrink-0 text-[#1E5A78] dark:text-[#7CC2E4]" strokeWidth={2} />
+                        <span>{ventasResumenLinea}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 text-[#1E5A78] dark:text-[#7CC2E4]">
+                        Ver detalle
+                        <ChevronRight className="h-4 w-4" strokeWidth={2} />
+                      </span>
+                    </button>
+                  )}
                 </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={onOpenNuevaVenta}
-                    className={`${FARM_UI.btnMoney} min-h-[52px] w-full`}
-                  >
-                    <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
-                    <span>Vender huevos</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onOpenOtraSalida}
-                    className={`${FARM_UI.btnMoneyOutline} min-h-[52px] w-full`}
-                  >
-                    <ArrowUpRight className="h-6 w-6 shrink-0" strokeWidth={2} />
-                    <span>Salida sin venta</span>
-                  </button>
-                </div>
-
-                {ventasResumenLinea && (
-                  <button
-                    type="button"
-                    onClick={() => setShowVentasDiaModal(true)}
-                    className={`${FARM_UI.card} flex min-h-[48px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[13px] font-bold text-[#2B1D10] transition-colors hover:bg-[#FFFDF7] dark:text-[#FFF8EC]`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Banknote className="h-5 w-5 shrink-0 text-[#1E5A78] dark:text-[#7CC2E4]" strokeWidth={2} />
-                      <span>{ventasResumenLinea}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1 text-[#1E5A78] dark:text-[#7CC2E4]">
-                      Ver detalle
-                      <ChevronRight className="h-4 w-4" strokeWidth={2} />
-                    </span>
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -1888,54 +1896,56 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                 </p>
               </section>
 
-              {/* Salidas de huevo de bodega también accesibles sin salir de Huevos */}
-              <div className="space-y-3 pt-2">
-                <div className="px-0.5">
-                  <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
-                    Salidas de huevo
-                  </h2>
-                  <p className={FARM_UI.helperText}>
-                    Ventas y salidas sin cobro de la bodega de granja
-                  </p>
+              {/* Salidas de huevo de bodega también accesibles sin salir de Huevos (solo Admin) */}
+              {isAdmin && (
+                <div className="space-y-3 pt-2">
+                  <div className="px-0.5">
+                    <h2 className="font-display text-lg font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
+                      Salidas de huevo
+                    </h2>
+                    <p className={FARM_UI.helperText}>
+                      Ventas y salidas sin cobro de la bodega de granja
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={onOpenNuevaVenta}
+                      className={`${FARM_UI.btnMoney} min-h-[52px] w-full`}
+                    >
+                      <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
+                      <span>Vender huevos</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onOpenOtraSalida}
+                      className={`${FARM_UI.btnMoneyOutline} min-h-[52px] w-full`}
+                    >
+                      <ArrowUpRight className="h-6 w-6 shrink-0" strokeWidth={2} />
+                      <span>Salida sin venta</span>
+                    </button>
+                  </div>
+
+                  {ventasResumenLinea && (
+                    <button
+                      type="button"
+                      onClick={() => setShowVentasDiaModal(true)}
+                      className={`${FARM_UI.card} flex min-h-[48px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[13px] font-bold text-[#2B1D10] transition-colors hover:bg-[#FFFDF7] dark:text-[#FFF8EC]`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Banknote className="h-5 w-5 shrink-0 text-[#1E5A78] dark:text-[#7CC2E4]" strokeWidth={2} />
+                        <span>{ventasResumenLinea}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 text-[#1E5A78] dark:text-[#7CC2E4]">
+                        Ver detalle
+                        <ChevronRight className="h-4 w-4" strokeWidth={2} />
+                      </span>
+                    </button>
+                  )}
                 </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={onOpenNuevaVenta}
-                    className={`${FARM_UI.btnMoney} min-h-[52px] w-full`}
-                  >
-                    <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
-                    <span>Vender huevos</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onOpenOtraSalida}
-                    className={`${FARM_UI.btnMoneyOutline} min-h-[52px] w-full`}
-                  >
-                    <ArrowUpRight className="h-6 w-6 shrink-0" strokeWidth={2} />
-                    <span>Salida sin venta</span>
-                  </button>
-                </div>
-
-                {ventasResumenLinea && (
-                  <button
-                    type="button"
-                    onClick={() => setShowVentasDiaModal(true)}
-                    className={`${FARM_UI.card} flex min-h-[48px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-[13px] font-bold text-[#2B1D10] transition-colors hover:bg-[#FFFDF7] dark:text-[#FFF8EC]`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Banknote className="h-5 w-5 shrink-0 text-[#1E5A78] dark:text-[#7CC2E4]" strokeWidth={2} />
-                      <span>{ventasResumenLinea}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1 text-[#1E5A78] dark:text-[#7CC2E4]">
-                      Ver detalle
-                      <ChevronRight className="h-4 w-4" strokeWidth={2} />
-                    </span>
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           )}
         </div>
@@ -2297,8 +2307,8 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
               )}
             </div>
 
-            {/* Acordeón 2: Venta de gallina de descarte (etapa de Producción) */}
-            {esProduccion && (
+            {/* Acordeón 2: Venta de gallina de descarte (etapa de Producción, solo Admin) */}
+            {isAdmin && esProduccion && (
               <div className="border-t border-[#E8D9B8] pt-2 dark:border-[#4A3625]">
                 <button
                   type="button"
@@ -2584,7 +2594,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       {/* ========================================================================
           MODAL DETALLE DE VENTAS Y SALIDAS DEL DÍA
       ======================================================================== */}
-      {showVentasDiaModal && (
+      {isAdmin && showVentasDiaModal && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#1A120B]/65 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
           role="dialog"

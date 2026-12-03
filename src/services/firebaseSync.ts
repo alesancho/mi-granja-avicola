@@ -2050,6 +2050,7 @@ export async function resolvePendingConsecutivosOnReconnect(
   settings: AppSettings,
   autor: string
 ): Promise<number> {
+  if (settings.cachedAuthRole !== 'Administrador') return 0;
   if (!firebaseAuth.currentUser || (typeof navigator !== 'undefined' && !navigator.onLine)) return 0;
   let resolvedCount = 0;
 

@@ -240,7 +240,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
     {
       id: 'cierre',
       title: 'Cierre del día',
-      subtitle: 'Cuadre diario de bodega, auto-cierre y resumen WhatsApp',
+      subtitle: isAdmin
+        ? 'Cuadre diario de bodega, auto-cierre y resumen WhatsApp'
+        : 'Cuadre diario de bodega y proyección',
       icon: <CalendarCheck className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />,
       badge:
         diasSinCierreCount > 0
@@ -445,7 +447,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         </p>
         {backupDue && (
           <p className={`${FARM_UI.alertWarning} px-3.5 py-2 text-[13px] font-bold`}>
-            Recordatorio semanal: descarga una copia JSON o Excel para cuidar tu historial.
+            Recordatorio semanal: descarga una copia {isAdmin ? 'JSON o Excel' : 'JSON'} para cuidar tu historial.
           </p>
         )}
       </div>
@@ -459,14 +461,16 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
           <Download className="h-4 w-4" strokeWidth={2} />
           Guardar copia JSON
         </button>
-        <button
-          type="button"
-          onClick={onOpenExcelModal}
-          className={FARM_UI.btnSecondary}
-        >
-          <FileSpreadsheet className="h-4 w-4" strokeWidth={2} />
-          Descargar Excel (.xlsx)
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={onOpenExcelModal}
+            className={FARM_UI.btnSecondary}
+          >
+            <FileSpreadsheet className="h-4 w-4" strokeWidth={2} />
+            Descargar Excel (.xlsx)
+          </button>
+        )}
         {isAdmin && (
           <label className={`cursor-pointer ${FARM_UI.btnSecondary}`}>
             <Upload className="h-4 w-4" strokeWidth={2} />
@@ -995,7 +999,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                       <h2 className={`text-base ${FARM_UI.headingText}`}>Datos de la empresa</h2>
                     </div>
                     <p className={`text-[13px] ${FARM_UI.mutedText}`}>
-                      Identidad oficial de Ecohuevos para pantallas, recibos PNG y reportes.
+                      {isAdmin
+                        ? 'Identidad oficial de Ecohuevos para pantallas, recibos PNG y reportes.'
+                        : 'Identidad oficial de la granja.'}
                     </p>
                   </div>
                 </div>
@@ -1055,19 +1061,21 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                     className={`mt-1 ${FARM_UI.input} !text-sm disabled:opacity-65`}
                   />
                 </div>
-                <div className="sm:col-span-2">
-                  <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
-                    Pie de página en facturas y recibos PNG
-                  </label>
-                  <input
-                    type="text"
-                    disabled={!isAdmin}
-                    value={factCfg.piePagina}
-                    onChange={(e) => updateEmpresaFact({ piePagina: e.target.value })}
-                    placeholder="Comprobante interno de venta. No es factura electrónica."
-                    className={`mt-1 ${FARM_UI.input} !text-sm disabled:opacity-65`}
-                  />
-                </div>
+                {isAdmin && (
+                  <div className="sm:col-span-2">
+                    <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
+                      Pie de página en facturas y recibos PNG
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!isAdmin}
+                      value={factCfg.piePagina}
+                      onChange={(e) => updateEmpresaFact({ piePagina: e.target.value })}
+                      placeholder="Comprobante interno de venta. No es factura electrónica."
+                      className={`mt-1 ${FARM_UI.input} !text-sm disabled:opacity-65`}
+                    />
+                  </div>
+                )}
               </div>
               {!isAdmin && (
                 <p className={`mt-2 text-[13px] ${FARM_UI.mutedText}`}>
@@ -1158,29 +1166,33 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         {/* Configuración de Bodega única, Costeo y Cierre del día */}
         <div className={`p-5 ${FARM_UI.card}`}>
           <h2 className={`text-base ${FARM_UI.headingText}`}>
-            Bodega de huevo, costeo y cierre del día
+            {isAdmin ? 'Bodega de huevo, costeo y cierre del día' : 'Bodega de huevo y cierre del día'}
           </h2>
           <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
-            Controla cómo se asigna el costo por huevo vendido, la proyección para mañana y las alertas de bodega.
+            {isAdmin
+              ? 'Controla cómo se asigna el costo por huevo vendido, la proyección para mañana y las alertas de bodega.'
+              : 'Configura las alertas de bodega, panales y recordatorios del día.'}
           </p>
 
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
-                Método de costeo en ventas desde Bodega
-              </label>
-              <select
-                disabled={!isAdmin}
-                value={settings.metodoCosteoHuevo}
-                onChange={(e) =>
-                  onUpdateSettings({ metodoCosteoHuevo: e.target.value as MetodoCosteoHuevo })
-                }
-                className={`mt-1 ${FARM_UI.input} !text-sm disabled:opacity-60`}
-              >
-                <option value="peps_lote">PEPS por lote (más antiguo primero)</option>
-                <option value="promedio_granja">Costo promedio ponderado de la granja</option>
-              </select>
-            </div>
+            {isAdmin && (
+              <div>
+                <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
+                  Método de costeo en ventas desde Bodega
+                </label>
+                <select
+                  disabled={!isAdmin}
+                  value={settings.metodoCosteoHuevo}
+                  onChange={(e) =>
+                    onUpdateSettings({ metodoCosteoHuevo: e.target.value as MetodoCosteoHuevo })
+                  }
+                  className={`mt-1 ${FARM_UI.input} !text-sm disabled:opacity-60`}
+                >
+                  <option value="peps_lote">PEPS por lote (más antiguo primero)</option>
+                  <option value="promedio_granja">Costo promedio ponderado de la granja</option>
+                </select>
+              </div>
+            )}
 
             <div>
               <label className={`block text-[13px] font-semibold ${FARM_UI.mutedText}`}>
@@ -1957,7 +1969,11 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         </div>
         <HelpButton
           title="Menú Más"
-          body="Aquí administras tu cuenta de Google, las personas autorizadas, los ajustes, el respaldo en JSON o Excel, el uso de la nube y las herramientas de tu granja."
+          body={
+            isAdmin
+              ? 'Aquí administras tu cuenta de Google, las personas autorizadas, los ajustes, el respaldo en JSON o Excel, el uso de la nube y las herramientas de tu granja.'
+              : 'Aquí administras tu cuenta de Google, los ajustes de pantalla, el respaldo JSON, el estado de sincronización y las herramientas operativas de la granja.'
+          }
         />
       </div>
 
@@ -2052,33 +2068,35 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                 Ajustes
               </p>
               <p className={`truncate text-[13px] ${FARM_UI.mutedText}`}>
-                Tema, letra, alertas y facturación
+                {isAdmin ? 'Tema, letra, alertas y facturación' : 'Tema, letra, alertas y bodega'}
               </p>
             </div>
           </div>
           <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2} />
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenExcelModal}
-          className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317] ${FARM_UI.card}`}
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
-              <FileSpreadsheet className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={onOpenExcelModal}
+            className={`flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FFF8EC] dark:hover:bg-[#312317] ${FARM_UI.card}`}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
+                <FileSpreadsheet className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-base font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
+                  Descargar Excel
+                </p>
+                <p className={`truncate text-[13px] ${FARM_UI.mutedText}`}>
+                  Libro .xlsx con fórmulas y hojas
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="font-display text-base font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
-                Descargar Excel
-              </p>
-              <p className={`truncate text-[13px] ${FARM_UI.mutedText}`}>
-                Libro .xlsx con fórmulas y hojas
-              </p>
-            </div>
-          </div>
-          <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2} />
-        </button>
+            <ChevronRight className={`h-5 w-5 shrink-0 ${FARM_UI.mutedText}`} strokeWidth={2} />
+          </button>
+        )}
 
         <button
           type="button"
@@ -2203,7 +2221,9 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             </p>
           </div>
           <p className={`mt-0.5 text-[13px] leading-relaxed ${FARM_UI.mutedText}`}>
-            Control productivo, bodega y finanzas avícolas sin conexión, con respaldo local y sincronización en tiempo real en la nube.
+            {isAdmin
+              ? 'Control productivo, bodega y finanzas avícolas sin conexión, con respaldo local y sincronización en tiempo real en la nube.'
+              : 'Control productivo y bodega avícola sin conexión, con respaldo local y sincronización en tiempo real en la nube.'}
           </p>
         </div>
       </div>

@@ -215,14 +215,16 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
               {loadingFullHistory ? 'Cargando historial...' : 'Ver historial completo (>14 días)'}
             </button>
           )}
-          <button
-            type="button"
-            onClick={onDownloadExcel}
-            className={`${FARM_UI.btnPrimary} !min-h-[48px] !px-4 text-[13px] whitespace-nowrap`}
-          >
-            <FileSpreadsheet className="h-4 w-4" strokeWidth={2} />
-            Descargar Excel
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onDownloadExcel}
+              className={`${FARM_UI.btnPrimary} !min-h-[48px] !px-4 text-[13px] whitespace-nowrap`}
+            >
+              <FileSpreadsheet className="h-4 w-4" strokeWidth={2} />
+              Descargar Excel
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportCSV}
@@ -233,7 +235,11 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
           </button>
           <HelpButton
             title="Semana e historial"
-            body="Aquí revisas el consolidado por semana comparado contra la guía, buscas cualquier día anterior (soporta 18 meses sin lentitud) y registras despachos o salidas de huevo."
+            body={
+              isAdmin
+                ? 'Aquí revisas el consolidado por semana comparado contra la guía, buscas cualquier día anterior (soporta 18 meses sin lentitud) y registras despachos o salidas de huevo.'
+                : 'Aquí revisas el consolidado por semana comparado contra la guía y buscas cualquier día anterior (soporta 18 meses sin lentitud).'
+            }
           />
         </div>
       </div>
@@ -242,18 +248,23 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex max-w-full flex-wrap gap-1 rounded-[14px] border border-[#E8D9B8] bg-[#FFFFFF] p-1 dark:border-[#4A3625] dark:bg-[#261B12]">
           {(
-            [
-              ['semanal', 'Resumen semanal'],
-              ['diario', 'Historial diario'],
-              ['salidas', `Ventas y salidas (${ventasLote.length + otrasLote.length})`],
-            ] as const
+            isAdmin
+              ? ([
+                  ['semanal', 'Resumen semanal'],
+                  ['diario', 'Historial diario'],
+                  ['salidas', `Ventas y salidas (${ventasLote.length + otrasLote.length})`],
+                ] as const)
+              : ([
+                  ['semanal', 'Resumen semanal'],
+                  ['diario', 'Historial diario'],
+                ] as const)
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setSubTab(id)}
               className={`min-h-[44px] rounded-[10px] px-3.5 text-[13px] font-bold transition-colors whitespace-nowrap ${
-                subTab === id
+                (isAdmin ? subTab : subTab === 'salidas' ? 'semanal' : subTab) === id
                   ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
                   : 'text-[#5E4630] hover:text-[#2B1D10] dark:text-[#DFCEB4] dark:hover:text-[#FFF8EC]'
               }`}
@@ -263,7 +274,7 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
           ))}
         </div>
 
-        {subTab !== 'salidas' && (
+        {(isAdmin ? subTab !== 'salidas' : true) && (
           <div className="inline-flex rounded-[14px] border border-[#E8D9B8] bg-[#FFFFFF] p-1 dark:border-[#4A3625] dark:bg-[#261B12]">
             <button
               type="button"
@@ -298,7 +309,7 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
       </div>
 
       {/* RESUMEN SEMANAL */}
-      {subTab === 'semanal' && (
+      {(subTab === 'semanal' || (!isAdmin && subTab === 'salidas')) && (
         <div className={`overflow-hidden ${FARM_UI.card}`}>
           {etapa === 'produccion' ? (
             produccionSemanas.length === 0 ? (
@@ -694,8 +705,8 @@ export const WeekAndHistoryView: React.FC<WeekAndHistoryViewProps> = ({
         </div>
       )}
 
-      {/* VENTAS Y OTRAS SALIDAS DE HUEVO */}
-      {subTab === 'salidas' && (
+      {/* VENTAS Y OTRAS SALIDAS DE HUEVO (solo Admin) */}
+      {isAdmin && subTab === 'salidas' && (
         <div className="space-y-4">
           <div className={`flex flex-wrap items-center justify-between gap-3 p-4 ${FARM_UI.card}`}>
             <div>

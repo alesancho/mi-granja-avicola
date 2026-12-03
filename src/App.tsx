@@ -108,6 +108,13 @@ import {
   syncResumenesSemanaForLote,
 } from './services/firebaseSync';
 import { countUnsyncedChanges } from './services/syncService';
+import {
+  RESTRICTED_MONEY_SECTION_MESSAGE,
+  detectDirectRouteFromLocation,
+  filterConflictsForRole,
+  getVisibleNavTabs,
+  isAdminRole,
+} from './utils/roleAccess';
 import { FARM_UI } from './theme/farmTheme';
 import {
   AjusteBodegaHuevo,
@@ -324,13 +331,23 @@ function AppContent() {
   const [pinLockInput, setPinLockInput] = useState('');
   const [pinLockError, setPinLockError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<NavTabPrincipal>('inicio');
+  const [initialDirectRoute] = useState(() =>
+    typeof window !== 'undefined'
+      ? detectDirectRouteFromLocation(window.location)
+      : { isMoneyRoute: false, tab: null, moneySubTab: undefined }
+  );
+  const [activeTab, setActiveTab] = useState<NavTabPrincipal>(
+    initialDirectRoute.tab ?? 'inicio'
+  );
   const [subVistaMas, setSubVistaMas] = useState<SubVistaMas>('menu');
+  const [moneyRouteBlocked, setMoneyRouteBlocked] = useState<boolean>(
+    initialDirectRoute.isMoneyRoute
+  );
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isCloudMenuOpen, setIsCloudMenuOpen] = useState(false);
   const [moneyInitialTab, setMoneyInitialTab] = useState<
     'ventas' | 'cobros' | 'precios' | 'gastos' | 'costos_prod' | 'costos_lev' | 'parametros' | undefined
-  >(undefined);
+  >(initialDirectRoute.moneySubTab);
   const [concentradoModal, setConcentradoModal] = useState<{
     mode: ConcentradoModalMode;
     productoId?: string | null;
@@ -505,7 +522,9 @@ function AppContent() {
         await verifyAndMigrateBodegaUnica(cfg).catch(() => undefined);
         await verifyAndMigrateBodegaConcentrado(cfg).catch(() => undefined);
         await migrateRegistrosDiariosSeparados(cfg).catch(() => undefined);
-        await ensureBasePreciosCalidad(cfg).catch(() => undefined);
+        if (cfg.cachedAuthRole !== 'Operario') {
+          await ensureBasePreciosCalidad(cfg).catch(() => undefined);
+        }
         if (!mounted) return;
         await reloadAllFromDexie(cfg);
       } catch (initErr) {
@@ -795,16 +814,18 @@ function AppContent() {
 
       if (online) {
         void flushOutboxNow();
-        void resolvePendingConsecutivosOnReconnect(
-          effectiveSettings,
-          `${params.member.nombre} (${params.member.rol})`
-        ).then((resolved) => {
-          if (resolved > 0) {
-            void reloadAllFromDexie(effectiveSettings);
-            setToastMsg(`${resolved} consecutivo(s) pendiente(s) asignado(s) al reconectar.`);
-            setUndoEntry(null);
-          }
-        });
+        if (params.member.rol === 'Administrador') {
+          void resolvePendingConsecutivosOnReconnect(
+            effectiveSettings,
+            `${params.member.nombre} (${params.member.rol})`
+          ).then((resolved) => {
+            if (resolved > 0) {
+              void reloadAllFromDexie(effectiveSettings);
+              setToastMsg(`${resolved} consecutivo(s) pendiente(s) asignado(s) al reconectar.`);
+              setUndoEntry(null);
+            }
+          });
+        }
       }
     },
     [reloadAllFromDexie]
@@ -892,7 +913,7 @@ function AppContent() {
       }));
       await flushOutboxNow();
       const curCfg = await loadSettings();
-      if (curCfg.cachedAuthRole && curCfg.cachedAuthName) {
+      if (curCfg.cachedAuthRole === 'Administrador' && curCfg.cachedAuthName) {
         const resolved = await resolvePendingConsecutivosOnReconnect(
           curCfg,
           `${curCfg.cachedAuthName} (${curCfg.cachedAuthRole})`
@@ -2655,37 +2676,61 @@ function AppContent() {
     ventasSemanales,
   ]);
 
-  // Exportar JSON completo
+  // Exportar JSON completo (para Operario omite colecciones y cifras financieras)
   const handleExportJSON = async () => {
+    const adminExport = isAdminRole(activeUser.rol);
+    const rawLev = await db.registrosLevante.toArray();
+    const rawProd = await db.registrosProduccion.toArray();
+    const rawMovConc = await db.movimientosConcentrado.toArray();
     const payload = {
       app: 'Ecohuevos',
       version: 5,
       exportedAt: new Date().toISOString(),
       settings,
-      usuarios,
+      usuarios: adminExport ? usuarios : [activeUser],
       lotes: await db.lotes.toArray(),
-      manejosSanitarios: await db.manejosSanitarios.toArray(),
-      registrosLevante: await db.registrosLevante.toArray(),
-      registrosProduccion: await db.registrosProduccion.toArray(),
+      manejosSanitarios: adminExport
+        ? await db.manejosSanitarios.toArray()
+        : (await db.manejosSanitarios.toArray()).map((m) => ({ ...m, costoLote: 0 })),
+      registrosLevante: adminExport
+        ? rawLev
+        : rawLev.map((r) => ({ ...r, valorPorBulto: 0 })),
+      registrosProduccion: adminExport
+        ? rawProd
+        : rawProd.map((r) => ({
+            ...r,
+            valorPorBulto: 0,
+            descartePrecioPromedio: 0,
+            descarteComprador: '',
+          })),
       clasificacionesHuevo: await db.clasificacionesHuevo.toArray(),
-      salidasHuevo: await db.salidasHuevo.toArray(),
-      movimientosInventario: await db.movimientosInventario.toArray(),
-      costosLevante: await db.costosLevante.toArray(),
-      costosProduccion: await db.costosProduccion.toArray(),
-      ventasSemanales: await db.ventasSemanales.toArray(),
+      salidasHuevo: adminExport ? await db.salidasHuevo.toArray() : [],
+      movimientosInventario: adminExport
+        ? await db.movimientosInventario.toArray()
+        : (await db.movimientosInventario.toArray()).map((m) => ({ ...m, valorVentaSacosCOP: 0 })),
+      costosLevante: adminExport ? await db.costosLevante.toArray() : [],
+      costosProduccion: adminExport ? await db.costosProduccion.toArray() : [],
+      ventasSemanales: adminExport ? await db.ventasSemanales.toArray() : [],
       guiasGeneticas: await db.guiasGeneticas.toArray(),
-      clientesHuevo: await db.clientesHuevo.toArray(),
-      preciosCalidad: await db.preciosCalidad.toArray(),
-      ventasHuevo: await db.ventasHuevo.toArray(),
-      cobrosAbono: await db.cobrosAbono.toArray(),
-      otrasSalidasHuevo: await db.otrasSalidasHuevo.toArray(),
+      clientesHuevo: adminExport ? await db.clientesHuevo.toArray() : [],
+      preciosCalidad: adminExport ? await db.preciosCalidad.toArray() : [],
+      ventasHuevo: adminExport ? await db.ventasHuevo.toArray() : [],
+      cobrosAbono: adminExport ? await db.cobrosAbono.toArray() : [],
+      otrasSalidasHuevo: adminExport ? await db.otrasSalidasHuevo.toArray() : [],
       ajustesBodega: await db.ajustesBodega.toArray(),
-      cierresDia: await db.cierresDia.toArray(),
-      pedidosHuevo: await db.pedidosHuevo.toArray(),
+      cierresDia: adminExport ? await db.cierresDia.toArray() : [],
+      pedidosHuevo: adminExport ? await db.pedidosHuevo.toArray() : [],
       productosConcentrado: await db.productosConcentrado.toArray(),
-      movimientosConcentrado: await db.movimientosConcentrado.toArray(),
-      gastosGenerales: await db.gastosGenerales.toArray(),
-      gastosRecurrentes: await db.gastosRecurrentes.toArray(),
+      movimientosConcentrado: adminExport
+        ? rawMovConc
+        : rawMovConc.map((m) => ({
+            ...m,
+            precioPorBultoCOP: 0,
+            totalCOP: 0,
+            valorVentaCOP: 0,
+          })),
+      gastosGenerales: adminExport ? await db.gastosGenerales.toArray() : [],
+      gastosRecurrentes: adminExport ? await db.gastosRecurrentes.toArray() : [],
       recogidasHuevo: await db.recogidasHuevo.toArray(),
       cierresRecogida: await db.cierresRecogida.toArray(),
       registrosAlimentoDia: await db.registrosAlimentoDia.toArray(),
@@ -2812,6 +2857,7 @@ function AppContent() {
 
   // Exportar Excel (.xlsx)
   const handleExportExcel = async (opts: ExcelExportOptions, tryShare: boolean) => {
+    if (!isAdminRole(activeUser.rol)) return;
     const wb = buildExcelWorkbook(
       {
         lotes,
@@ -3039,7 +3085,10 @@ function AppContent() {
     setPinLockError(null);
   };
 
-  const activeConflictsCount = conflictos.filter((c) => !c.resueltoEn).length;
+  const activeConflictsCount = filterConflictsForRole(
+    conflictos.filter((c) => !c.resueltoEn),
+    activeUser.rol
+  ).length;
   const concentradoAlertCount =
     concentradoEstado.alertaStockMinimoCount + (concentradoEstado.alertaFarmPocosDias ? 1 : 0);
   const sanitaryAlertCount = activeAnalytics
@@ -3112,17 +3161,70 @@ function AppContent() {
     ? true
     : (Date.now() - new Date(settings.ultimoRespaldoAt).getTime()) / (1000 * 60 * 60 * 24) >= 7;
 
-  const goToTab = useCallback((tab: NavTabPrincipal, subMas?: SubVistaMas) => {
-    setIsAccountMenuOpen(false);
-    setIsCloudMenuOpen(false);
-    setActiveTab(tab);
-    if (tab !== 'dinero') {
-      setMoneyInitialTab(undefined);
-    }
-    if (tab === 'mas') {
-      setSubVistaMas(subMas ?? 'menu');
-    }
+  useEffect(() => {
+    const syncFromLocation = () => {
+      const detected = detectDirectRouteFromLocation(window.location);
+      if (detected.isMoneyRoute) {
+        setMoneyInitialTab(detected.moneySubTab);
+        setActiveTab('dinero');
+        setMoneyRouteBlocked(true);
+      } else if (detected.tab) {
+        setMoneyRouteBlocked(false);
+        setActiveTab(detected.tab);
+      }
+    };
+    window.addEventListener('hashchange', syncFromLocation);
+    window.addEventListener('popstate', syncFromLocation);
+    return () => {
+      window.removeEventListener('hashchange', syncFromLocation);
+      window.removeEventListener('popstate', syncFromLocation);
+    };
   }, []);
+
+  const goToTab = useCallback(
+    (tab: NavTabPrincipal, subMas?: SubVistaMas) => {
+      setIsAccountMenuOpen(false);
+      setIsCloudMenuOpen(false);
+      if (tab === 'dinero' && !isAdminRole(activeUser.rol)) {
+        setMoneyRouteBlocked(true);
+        setActiveTab('dinero');
+        return;
+      }
+      setMoneyRouteBlocked(false);
+      setActiveTab(tab);
+      if (tab !== 'dinero') {
+        setMoneyInitialTab(undefined);
+      }
+      if (tab === 'mas') {
+        setSubVistaMas(subMas ?? 'menu');
+      }
+    },
+    [activeUser.rol]
+  );
+
+  const handleReturnHomeFromRestricted = useCallback(() => {
+    setMoneyRouteBlocked(false);
+    setMoneyInitialTab(undefined);
+    if (typeof window !== 'undefined') {
+      const detected = detectDirectRouteFromLocation(window.location);
+      if (detected.isMoneyRoute) {
+        try {
+          const url = new URL(window.location.href);
+          url.hash = '';
+          for (const k of ['tab', 'vista', 'seccion', 'section', 'module']) {
+            url.searchParams.delete(k);
+          }
+          if (detectDirectRouteFromLocation({ pathname: url.pathname }).isMoneyRoute) {
+            url.pathname = '/';
+          }
+          window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+        } catch {
+          window.location.hash = '';
+        }
+      }
+    }
+    goToTab('inicio');
+  }, [goToTab]);
 
   const handleSignOutGoogle = useCallback(async () => {
     setIsAccountMenuOpen(false);
@@ -3716,13 +3818,15 @@ function AppContent() {
     );
   }
 
-  const navItems: { id: NavTabPrincipal; label: string; icon: React.ReactNode }[] = [
+  const allNavItems: { id: NavTabPrincipal; label: string; icon: React.ReactNode }[] = [
     { id: 'inicio', label: 'Inicio', icon: <BarChart3 className="h-6 w-6" strokeWidth={2} /> },
     { id: 'semana', label: 'Semana', icon: <CalendarDays className="h-6 w-6" strokeWidth={2} /> },
     { id: 'registrar', label: 'Registrar', icon: <Egg className="h-6 w-6" strokeWidth={2} /> },
     { id: 'dinero', label: 'Dinero', icon: <Coins className="h-6 w-6" strokeWidth={2} /> },
     { id: 'mas', label: 'Más', icon: <Menu className="h-6 w-6" strokeWidth={2} /> },
   ];
+  const visibleNavTabs = new Set(getVisibleNavTabs(activeUser.rol));
+  const navItems = allNavItems.filter((item) => visibleNavTabs.has(item.id));
 
   const renderMoreSubVista = (): React.ReactNode => {
     if (
@@ -3760,8 +3864,12 @@ function AppContent() {
           onDeleteAjuste={(id) =>
             softDeleteSyncRecord('ajustesBodega', id, 'Ajuste de bodega eliminado.')
           }
-          onOpenNuevaVenta={() => setShowNuevaVenta(true)}
-          onOpenOtraSalida={() => setShowOtraSalida(true)}
+          onOpenNuevaVenta={() => {
+            if (isAdminRole(activeUser.rol)) setShowNuevaVenta(true);
+          }}
+          onOpenOtraSalida={() => {
+            if (isAdminRole(activeUser.rol)) setShowOtraSalida(true);
+          }}
           onOpenCierreDia={() => setSubVistaMas('cierre')}
         />
       );
@@ -3911,10 +4019,14 @@ function AppContent() {
           }}
           onOpenBodega={() => setSubVistaMas('bodega')}
           onOpenConcentrado={() => setSubVistaMas('concentrado')}
-          onOpenDinero={() => {
-            setMoneyInitialTab('ventas');
-            setActiveTab('dinero');
-          }}
+          onOpenDinero={
+            isAdminRole(activeUser.rol)
+              ? () => {
+                  setMoneyInitialTab('ventas');
+                  setActiveTab('dinero');
+                }
+              : undefined
+          }
           cloudSyncState={cloudSyncState}
           cloudUsageStats={cloudUsageStats}
           cloudHistoryLoaded={Boolean(settings.cloudHistoryLoaded)}
@@ -4040,6 +4152,32 @@ function AppContent() {
   };
 
   const renderMainContent = () => {
+    if (!isAdminRole(activeUser.rol) && (activeTab === 'dinero' || moneyRouteBlocked)) {
+      return (
+        <div
+          role="alert"
+          className={`mx-auto my-6 max-w-md space-y-4 p-6 text-center ${FARM_UI.card}`}
+        >
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
+            <Lock className="h-7 w-7" strokeWidth={2} />
+          </div>
+          <h2 className={`text-lg ${FARM_UI.headingText}`}>
+            {RESTRICTED_MONEY_SECTION_MESSAGE}
+          </h2>
+          <p className={`text-sm ${FARM_UI.mutedText}`}>
+            Tu cuenta tiene rol Operario. Puedes registrar recogidas, alimento, aves y consultar las bodegas e historial semanal.
+          </p>
+          <button
+            type="button"
+            onClick={handleReturnHomeFromRestricted}
+            className={`${FARM_UI.btnPrimary} w-full sm:w-auto`}
+          >
+            Volver a Inicio
+          </button>
+        </div>
+      );
+    }
+
     if (activeTab === 'mas') {
       return (
         <MoreHubView
@@ -4089,7 +4227,9 @@ function AppContent() {
             setPinLockError(null);
             setIsPhoneLocked(true);
           }}
-          onOpenExcelModal={() => setShowExcelModal(true)}
+          onOpenExcelModal={() => {
+            if (isAdminRole(activeUser.rol)) setShowExcelModal(true);
+          }}
           onExportBackup={handleExportJSON}
           onImportBackup={handleImportJSON}
           onLoadExample={handleLoadExample}
@@ -4129,7 +4269,9 @@ function AppContent() {
             onExecuteDeletionPlan: handleExecuteDeletionPlan,
             onResumeCloudDeletion: handleResumeCloudDeletion,
             onExportJsonBackup: handleExportJSON,
-            onOpenExcelModal: () => setShowExcelModal(true),
+            onOpenExcelModal: () => {
+              if (isAdminRole(activeUser.rol)) setShowExcelModal(true);
+            },
             onReauthGoogle: reauthenticateCurrentGoogleUser,
           }}
           onOpenTutorial={() => setShowTutorial(true)}
@@ -4216,12 +4358,14 @@ function AppContent() {
           gastosRecurrentesVencidos={gastosEstado.recurrentesVencidos}
           categoriasGastoConfig={categoriasGastoConfig}
           onOpenNuevaEntradaConcentrado={openNuevaEntradaConcentrado}
-          onRegistrarGastoRecurrente={(rec) =>
-            setGastoModal({ editing: null, fromRecurrente: rec })
-          }
+          onRegistrarGastoRecurrente={(rec) => {
+            if (isAdminRole(activeUser.rol)) setGastoModal({ editing: null, fromRecurrente: rec });
+          }}
           onOpenGastos={openGastosEnDinero}
           onGoToTab={goToTab}
-          onDownloadExcel={() => setShowExcelModal(true)}
+          onDownloadExcel={() => {
+            if (isAdminRole(activeUser.rol)) setShowExcelModal(true);
+          }}
           cloudHistoryLoaded={Boolean(settings.cloudHistoryLoaded)}
           loadingFullHistory={loadingFullHistory}
           onLoadFullHistory={handleLoadFullHistory}
@@ -4294,8 +4438,12 @@ function AppContent() {
             );
             if (!silent) triggerEggDrop('¡Bandejas clasificadas guardadas!');
           }}
-          onOpenNuevaVenta={() => setShowNuevaVenta(true)}
-          onOpenOtraSalida={() => setShowOtraSalida(true)}
+          onOpenNuevaVenta={() => {
+            if (isAdminRole(activeUser.rol)) setShowNuevaVenta(true);
+          }}
+          onOpenOtraSalida={() => {
+            if (isAdminRole(activeUser.rol)) setShowOtraSalida(true);
+          }}
           onDeleteOtraSalida={(id) =>
             softDeleteSyncRecord('otrasSalidasHuevo', id, 'Salida de huevo eliminada.')
           }
@@ -4324,7 +4472,9 @@ function AppContent() {
           cloudHistoryLoaded={Boolean(settings.cloudHistoryLoaded)}
           loadingFullHistory={loadingFullHistory}
           onLoadFullHistory={handleLoadFullHistory}
-          onDownloadExcel={() => setShowExcelModal(true)}
+          onDownloadExcel={() => {
+            if (isAdminRole(activeUser.rol)) setShowExcelModal(true);
+          }}
           onDeleteLevante={(id) =>
             softDeleteSyncRecord('registrosLevante', id, 'Registro de levante eliminado.')
           }
@@ -4334,7 +4484,9 @@ function AppContent() {
           onDeleteSalida={(id) =>
             softDeleteSyncRecord('salidasHuevo', id, 'Salida de huevo eliminada.')
           }
-          onOpenFactura={(ventaId) => setSelectedFacturaId(ventaId)}
+          onOpenFactura={(ventaId) => {
+            if (isAdminRole(activeUser.rol)) setSelectedFacturaId(ventaId);
+          }}
           onDeleteOtraSalida={(id) =>
             softDeleteSyncRecord('otrasSalidasHuevo', id, 'Salida de huevo eliminada.')
           }
@@ -4351,8 +4503,12 @@ function AppContent() {
             )
           }
           onGoToRegister={() => setActiveTab('registrar')}
-          onOpenNuevaVenta={() => setShowNuevaVenta(true)}
-          onOpenOtraSalida={() => setShowOtraSalida(true)}
+          onOpenNuevaVenta={() => {
+            if (isAdminRole(activeUser.rol)) setShowNuevaVenta(true);
+          }}
+          onOpenOtraSalida={() => {
+            if (isAdminRole(activeUser.rol)) setShowOtraSalida(true);
+          }}
         />
       );
     }
@@ -4840,7 +4996,11 @@ function AppContent() {
         aria-label="Navegación inferior"
         className="fixed inset-x-0 bottom-0 left-0 right-0 z-30 w-full border-t border-[#E8D9B8] bg-[#FFFDF7] px-1 pb-safe dark:border-[#4A3625] dark:bg-[#261B12] lg:hidden"
       >
-        <div className="mx-auto grid h-16 max-w-md grid-cols-5 items-center">
+        <div
+          className={`mx-auto grid h-16 max-w-md items-center ${
+            isAdminRole(activeUser.rol) ? 'grid-cols-5' : 'grid-cols-4'
+          }`}
+        >
           {navItems.map((item) => {
             const active = activeTab === item.id;
             const isCenter = item.id === 'registrar';
@@ -4951,16 +5111,18 @@ function AppContent() {
         }}
       />
 
-      <ExcelExportModal
-        open={showExcelModal}
-        lotes={lotes}
-        activeLoteId={activeLote?.id ?? null}
-        onClose={() => setShowExcelModal(false)}
-        onExportExcel={handleExportExcel}
-        onImportExcel={handleImportExcel}
-      />
+      {isAdminRole(activeUser.rol) && (
+        <ExcelExportModal
+          open={showExcelModal}
+          lotes={lotes}
+          activeLoteId={activeLote?.id ?? null}
+          onClose={() => setShowExcelModal(false)}
+          onExportExcel={handleExportExcel}
+          onImportExcel={handleImportExcel}
+        />
+      )}
 
-      {showNuevaVenta && (
+      {isAdminRole(activeUser.rol) && showNuevaVenta && (
         <NuevaVentaModal
           open={showNuevaVenta}
           lote={activeLote}
@@ -5105,7 +5267,7 @@ function AppContent() {
         />
       )}
 
-      {showOtraSalida && (
+      {isAdminRole(activeUser.rol) && showOtraSalida && (
         <OtraSalidaModal
           open={showOtraSalida}
           lote={activeLote}
@@ -5158,7 +5320,7 @@ function AppContent() {
         />
       )}
 
-      {gastoModal && (
+      {isAdminRole(activeUser.rol) && gastoModal && (
         <NuevoGastoModal
           open={Boolean(gastoModal)}
           editingGasto={gastoModal.editing ?? null}
@@ -5254,7 +5416,7 @@ function AppContent() {
         />
       )}
 
-      {selectedFacturaCalc && (
+      {isAdminRole(activeUser.rol) && selectedFacturaCalc && (
         <DetalleFacturaModal
           ventaCalc={selectedFacturaCalc}
           activeUser={activeUser}
@@ -5273,7 +5435,7 @@ function AppContent() {
         />
       )}
 
-      {activeReceipt && (
+      {isAdminRole(activeUser.rol) && activeReceipt && (
         <ComprobanteListoModal
           receipt={activeReceipt}
           onClose={() => setActiveReceipt(null)}

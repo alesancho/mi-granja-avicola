@@ -241,7 +241,11 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <HelpButton
             title="Bodega única de huevo"
-            body="Aquí se junta todo el huevo clasificado de todos los lotes activos de la granja. Todas las ventas salen de esta bodega única en panales y huevos sueltos, descontando automáticamente primero el lote más antiguo (PEPS)."
+            body={
+              isAdmin
+                ? 'Aquí se junta todo el huevo clasificado de todos los lotes activos de la granja. Todas las ventas salen de esta bodega única en panales y huevos sueltos, descontando automáticamente primero el lote más antiguo (PEPS).'
+                : 'Aquí se junta todo el huevo clasificado de todos los lotes activos de la granja en panales y huevos sueltos. Los despachos y salidas registradas por administración se descuentan automáticamente del inventario.'
+            }
           />
           <button
             type="button"
@@ -327,7 +331,8 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
         <div className={`${FARM_UI.alertWarning} p-4 text-[13px]`}>
           <p className="flex items-center gap-2 font-extrabold">
             <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
-            Huevos con más de {diasAlertaVejezHuevo} días en bodega (priorizar venta)
+            Huevos con más de {diasAlertaVejezHuevo} días en bodega (
+            {isAdmin ? 'priorizar venta' : 'priorizar despacho'})
           </p>
           <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
             {bodega.huevosEnvejecidos.map((h) => (
@@ -373,12 +378,16 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
         </div>
 
         <div className={`${FARM_UI.card} p-4`}>
-          <p className="text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">Salidas hoy (ventas + otras)</p>
+          <p className="text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
+            {isAdmin ? 'Salidas hoy (ventas + otras)' : 'Salidas de bodega hoy'}
+          </p>
           <p className="font-display mt-1 text-lg font-extrabold text-[#B3261E] tabular-nums dark:text-[#F27C74]">
             -{fmt(dia.totalVendido + dia.totalOtrasSalidas, false)}
           </p>
           <p className={`mt-0.5 ${FARM_UI.helperText} tabular-nums`}>
-            Vendidos: {formatInteger(dia.totalVendido)} huevos · Otras: {formatInteger(dia.totalOtrasSalidas)} huevos
+            {isAdmin
+              ? `Vendidos: ${formatInteger(dia.totalVendido)} huevos · Otras: ${formatInteger(dia.totalOtrasSalidas)} huevos`
+              : `Despachados: ${formatInteger(dia.totalVendido + dia.totalOtrasSalidas)} huevos`}
           </p>
         </div>
       </div>
@@ -386,22 +395,26 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
       {/* Acciones rápidas de bodega */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={onOpenNuevaVenta}
-            className={FARM_UI.btnMoney}
-          >
-            <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
-            <span>Vender huevos</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenOtraSalida}
-            className={FARM_UI.btnMoneyOutline}
-          >
-            <ArrowUpRight className="h-6 w-6 shrink-0" strokeWidth={2} />
-            <span>Salida sin venta</span>
-          </button>
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={onOpenNuevaVenta}
+                className={FARM_UI.btnMoney}
+              >
+                <Banknote className="h-6 w-6 shrink-0" strokeWidth={2} />
+                <span>Vender huevos</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenOtraSalida}
+                className={FARM_UI.btnMoneyOutline}
+              >
+                <ArrowUpRight className="h-6 w-6 shrink-0" strokeWidth={2} />
+                <span>Salida sin venta</span>
+              </button>
+            </>
+          )}
           {isAdmin && (
             <button
               type="button"
@@ -603,8 +616,14 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
                   <th className="px-3 py-3 font-semibold">Calidad</th>
                   <th className="px-3 py-3 text-right font-semibold">Saldo anterior</th>
                   <th className="px-3 py-3 text-right font-semibold">Entra hoy</th>
-                  <th className="px-3 py-3 text-right font-semibold">Vendido</th>
-                  <th className="px-3 py-3 text-right font-semibold">Salidas sin venta</th>
+                  {isAdmin ? (
+                    <>
+                      <th className="px-3 py-3 text-right font-semibold">Vendido</th>
+                      <th className="px-3 py-3 text-right font-semibold">Salidas sin venta</th>
+                    </>
+                  ) : (
+                    <th className="px-3 py-3 text-right font-semibold">Salidas</th>
+                  )}
                   <th className="px-3 py-3 text-right font-semibold">Ajustes</th>
                   <th className="px-3 py-3 text-right font-semibold">Saldo actual</th>
                 </tr>
@@ -650,12 +669,22 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
                             '0'
                           )}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">
-                          {r.vendidoHoy > 0 ? fmt(r.vendidoHoy) : '0'}
-                        </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">
-                          {r.otrasSalidasHoy > 0 ? fmt(r.otrasSalidasHoy) : '0'}
-                        </td>
+                        {isAdmin ? (
+                          <>
+                            <td className="px-3 py-2.5 text-right tabular-nums">
+                              {r.vendidoHoy > 0 ? fmt(r.vendidoHoy) : '0'}
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums">
+                              {r.otrasSalidasHoy > 0 ? fmt(r.otrasSalidasHoy) : '0'}
+                            </td>
+                          </>
+                        ) : (
+                          <td className="px-3 py-2.5 text-right tabular-nums">
+                            {r.vendidoHoy + r.otrasSalidasHoy > 0
+                              ? fmt(r.vendidoHoy + r.otrasSalidasHoy)
+                              : '0'}
+                          </td>
+                        )}
                         <td className="px-3 py-2.5 text-right tabular-nums">
                           {r.ajustesHoy !== 0 ? (
                             <span
@@ -686,7 +715,7 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
                       </tr>
                       {isExp && r.detallePorLote.length > 0 && (
                         <tr className="bg-[#FFFDF7] dark:bg-[#312317]/80">
-                          <td colSpan={7} className="px-4 py-2.5">
+                          <td colSpan={isAdmin ? 7 : 6} className="px-4 py-2.5">
                             <div className="flex flex-wrap items-center gap-2 text-[13px]">
                               <span className="font-bold text-[#5E4630] dark:text-[#DFCEB4]">
                                 Entrada del día por lote ({r.label}):
