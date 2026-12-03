@@ -6324,10 +6324,45 @@ export function checkCleanupVersionSync(params: {
   };
 }
 
+export const HUEVOS_POR_PANAL_RECOGIDA = 30;
 
+export function parseNonNegativeIntInput(raw: string): number {
+  const digits = String(raw ?? '').replace(/[^0-9]/g, '');
+  if (!digits) return 0;
+  const parsed = Number.parseInt(digits, 10);
+  if (!Number.isFinite(parsed) || parsed < 0) return 0;
+  return parsed;
+}
 
+export function normalizeRecogidaPanalesSueltos(
+  panales: number,
+  sueltos: number,
+  huevosPorPanal = HUEVOS_POR_PANAL_RECOGIDA
+): { panales: number; sueltos: number; totalHuevos: number } {
+  const safeFactor = Math.max(1, Math.round(huevosPorPanal || HUEVOS_POR_PANAL_RECOGIDA));
+  const safePanales = Math.max(0, Math.floor(Number.isFinite(panales) ? panales : 0));
+  const safeSueltos = Math.max(0, Math.floor(Number.isFinite(sueltos) ? sueltos : 0));
+  const extraPanales = Math.floor(safeSueltos / safeFactor);
+  const nextPanales = safePanales + extraPanales;
+  const nextSueltos = safeSueltos % safeFactor;
+  return {
+    panales: nextPanales,
+    sueltos: nextSueltos,
+    totalHuevos: nextPanales * safeFactor + nextSueltos,
+  };
+}
 
-
-
-
-
+export function decomposeRecogidaEnPanalesYSueltos(
+  totalHuevos: number,
+  huevosPorPanal = HUEVOS_POR_PANAL_RECOGIDA
+): { panales: number; sueltos: number; totalHuevos: number } {
+  const safeFactor = Math.max(1, Math.round(huevosPorPanal || HUEVOS_POR_PANAL_RECOGIDA));
+  const safeTotal = Math.max(0, Math.round(Number.isFinite(totalHuevos) ? totalHuevos : 0));
+  const panales = Math.floor(safeTotal / safeFactor);
+  const sueltos = safeTotal % safeFactor;
+  return {
+    panales,
+    sueltos,
+    totalHuevos: safeTotal,
+  };
+}

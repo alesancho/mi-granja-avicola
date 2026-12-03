@@ -122,11 +122,26 @@ export const StepperNumberInput: React.FC<StepperNumberInputProps> = ({
           id={inputId}
           type="number"
           inputMode={allowDecimal ? 'decimal' : 'numeric'}
+          pattern={!allowDecimal && min >= 0 ? '[0-9]*' : undefined}
           step={allowDecimal ? '0.01' : '1'}
           min={min}
           value={value}
           placeholder={placeholder}
           onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (!allowDecimal && min >= 0) {
+              if (
+                e.key === '-' ||
+                e.key === '+' ||
+                e.key === '.' ||
+                e.key === ',' ||
+                e.key === 'e' ||
+                e.key === 'E'
+              ) {
+                e.preventDefault();
+              }
+            }
+          }}
           onChange={(e) => onChange(e.target.value)}
           onBlur={onBlurSave}
           aria-invalid={Boolean(errorText)}

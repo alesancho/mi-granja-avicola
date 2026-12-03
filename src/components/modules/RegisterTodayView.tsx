@@ -49,13 +49,17 @@ import {
   CATEGORIAS_REVOLTURA,
   computeClasificacionDia,
   computeConcentradoEstado,
+  decomposeRecogidaEnPanalesYSueltos,
   getCalidadLabel,
   getDefaultProductoConcentradoForLote,
   getDiaVida,
   getSemanaVida,
+  HUEVOS_POR_PANAL_RECOGIDA,
   isDiaRecogidaCerrado,
   LevanteDiaCalculado,
   mergeClasificacionesConRecogidas,
+  normalizeRecogidaPanalesSueltos,
+  parseNonNegativeIntInput,
   ProduccionDiaCalculado,
   TODAS_CATEGORIAS_HUEVO,
   validateRecogidaVsAvesVivas,
@@ -263,7 +267,10 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   const [editingRecogida, setEditingRecogida] = useState<RecogidaHuevo | null>(null);
   const [recLoteId, setRecLoteId] = useState(lote.id);
   const [recHora, setRecHora] = useState(currentHHMM);
-  const [recCantidad, setRecCantidad] = useState('');
+  const [recHuevosParts, setRecHuevosParts] = useState<{ panales: string; sueltos: string }>({
+    panales: '0',
+    sueltos: '0',
+  });
   const [recShowClasif, setRecShowClasif] = useState(false);
   const [recClasif, setRecClasif] = useState<Record<keyof EggWeightConfig, string>>(emptyClasif);
   const [recError, setRecError] = useState<string | null>(null);
@@ -664,12 +671,84 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     return computeClasificacionDia(mock, lote, totalHuevosDia > 0 ? totalHuevosDia : null);
   }, [clasifDraft, recogidasDia, lote, fecha, granjaId, dispositivoId, totalHuevosDia]);
 
+  const recPanalesNum = parseNonNegativeIntInput(recHuevosParts.panales);
+  const recSueltosNum = parseNonNegativeIntInput(recHuevosParts.sueltos);
+  const recNormalized = normalizeRecogidaPanalesSueltos(
+    recPanalesNum,
+    recSueltosNum,
+    HUEVOS_POR_PANAL_RECOGIDA
+  );
+  const recTotalHuevos = recNormalized.totalHuevos;
+
+  const handleRecPanalesChange = (raw: string) => {
+    setRecError(null);
+    if (raw === '') {
+      setRecHuevosParts((prev) => ({ ...prev, panales: '' }));
+      return;
+    }
+    const digits = raw.replace(/[^0-9]/g, '');
+    if (digits === '') return;
+    setRecHuevosParts((prev) => ({
+      ...prev,
+      panales: String(parseNonNegativeIntInput(digits)),
+    }));
+  };
+
+  const handleRecSueltosChange = (raw: string) => {
+    setRecError(null);
+    if (raw === '') {
+      setRecHuevosParts((prev) => ({ ...prev, sueltos: '' }));
+      return;
+    }
+    const digits = raw.replace(/[^0-9]/g, '');
+    if (digits === '') return;
+    const typedSueltos = parseNonNegativeIntInput(digits);
+    setRecHuevosParts((prev) => {
+      if (typedSueltos >= HUEVOS_POR_PANAL_RECOGIDA) {
+        const norm = normalizeRecogidaPanalesSueltos(
+          parseNonNegativeIntInput(prev.panales),
+          typedSueltos,
+          HUEVOS_POR_PANAL_RECOGIDA
+        );
+        return {
+          panales: String(norm.panales),
+          sueltos: String(norm.sueltos),
+        };
+      }
+      return {
+        ...prev,
+        sueltos: String(typedSueltos),
+      };
+    });
+  };
+
+  const handleRecPanalesBlur = () => {
+    setRecHuevosParts((prev) => ({
+      ...prev,
+      panales: String(parseNonNegativeIntInput(prev.panales)),
+    }));
+  };
+
+  const handleRecSueltosBlur = () => {
+    setRecHuevosParts((prev) => {
+      const norm = normalizeRecogidaPanalesSueltos(
+        parseNonNegativeIntInput(prev.panales),
+        parseNonNegativeIntInput(prev.sueltos),
+        HUEVOS_POR_PANAL_RECOGIDA
+      );
+      return {
+        panales: String(norm.panales),
+        sueltos: String(norm.sueltos),
+      };
+    });
+  };
+
   // Modal + Nueva recogida / Editar recogida
   const openNewRecogidaModal = () => {
     setEditingRecogida(null);
     setRecLoteId(lote.id);
     setRecHora(currentHHMM());
-    setRecCantidad('');
+    setRecHuevosParts({ panales: '0', sueltos: '0' });
     setRecShowClasif(false);
     setRecClasif(emptyClasif());
     setRecError(null);
@@ -680,7 +759,14 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     setEditingRecogida(rec);
     setRecLoteId(rec.loteId);
     setRecHora(rec.hora);
-    setRecCantidad(String(rec.cantidad));
+    const desglose = decomposeRecogidaEnPanalesYSueltos(
+      rec.cantidad,
+      HUEVOS_POR_PANAL_RECOGIDA
+    );
+    setRecHuevosParts({
+      panales: String(desglose.panales),
+      sueltos: String(desglose.sueltos),
+    });
     if (rec.clasificacion) {
       setRecShowClasif(true);
       setRecClasif({
@@ -754,7 +840,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       setRecError('No puedes registrar recogidas en una fecha futura.');
       return;
     }
-    const cant = Math.round(Number(recCantidad || 0));
+    const cant = recTotalHuevos;
     if (cant <= 0) {
       setRecError('Ingresa una cantidad de huevos mayor a cero.');
       return;
@@ -2743,19 +2829,53 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                 </div>
               </div>
 
-              <StepperNumberInput
-                label="Huevos recogidos en esta tanda"
-                value={recCantidad}
-                onChange={(v) => {
-                  setRecCantidad(v);
-                  setRecError(null);
-                }}
-                step={30}
-                helperText={`Aves vivas del galpón: ${formatInteger(recModalAvesVivas)}`}
-              />
+              <div className="space-y-3">
+                <StepperNumberInput
+                  id="recogida-panales"
+                  label="Panales"
+                  value={recHuevosParts.panales}
+                  onChange={handleRecPanalesChange}
+                  onBlurSave={handleRecPanalesBlur}
+                  step={1}
+                  min={0}
+                  allowDecimal={false}
+                  helperText="1 panal = 30 huevos"
+                />
+
+                <StepperNumberInput
+                  id="recogida-sueltos"
+                  label="Huevos sueltos"
+                  value={recHuevosParts.sueltos}
+                  onChange={handleRecSueltosChange}
+                  onBlurSave={handleRecSueltosBlur}
+                  step={1}
+                  min={0}
+                  allowDecimal={false}
+                  helperText="Los que no completan un panal"
+                />
+
+                <div
+                  className="rounded-[16px] border-2 border-[#F2A81D] bg-[#FFF1D6] px-4 py-3 text-center shadow-sm dark:border-[#F5B536] dark:bg-[#3D290D]"
+                  aria-live="polite"
+                >
+                  <p className="text-[14px] font-bold text-[#5E4630] tabular-nums dark:text-[#FFD27D]">
+                    {formatInteger(recNormalized.panales)}{' '}
+                    {recNormalized.panales === 1 ? 'panal' : 'panales'} +{' '}
+                    {formatInteger(recNormalized.sueltos)}{' '}
+                    {recNormalized.sueltos === 1 ? 'huevo' : 'huevos'} =
+                  </p>
+                  <p className="font-display mt-0.5 text-[28px] font-extrabold leading-tight text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
+                    {formatInteger(recTotalHuevos)} {recTotalHuevos === 1 ? 'huevo' : 'huevos'}
+                  </p>
+                </div>
+
+                <p className="text-[13px] font-semibold text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
+                  Aves vivas del galpón: {formatInteger(recModalAvesVivas)}
+                </p>
+              </div>
 
               {/* Aviso preventivo en vivo si supera 100 % de aves vivas */}
-              {Number(recCantidad || 0) > recModalAvesVivas && recModalAvesVivas > 0 && (
+              {recTotalHuevos > recModalAvesVivas && recModalAvesVivas > 0 && (
                 <div className={`${FARM_UI.alertWarning} flex items-start gap-2 p-3 text-[13px] font-bold`}>
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
                   <span>
@@ -2788,7 +2908,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                   <div className="mt-2.5 space-y-3">
                     <p className="text-[13px] font-bold text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
                       Clasificados aquí: {formatInteger(recModalTotalClasif)} /{' '}
-                      {formatInteger(Number(recCantidad || 0))} huevos
+                      {formatInteger(recTotalHuevos)} huevos
                     </p>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {TODAS_CATEGORIAS_HUEVO.map((cat) => (
@@ -2822,7 +2942,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
 
               <button
                 type="submit"
-                disabled={savingRecogida}
+                disabled={savingRecogida || recTotalHuevos <= 0}
                 className={`${FARM_UI.btnPrimary} min-h-[56px] w-full text-base`}
               >
                 {savingRecogida ? (

@@ -68,6 +68,7 @@ import {
   convertirPrecioEntreUnidades,
   convertirUnidadAHuevos,
   countActiveAdmins,
+  decomposeRecogidaEnPanalesYSueltos,
   detectFacturacionConflicts,
   detectaPalabraConcentrado,
   evaluateAlertasProductivasForLote,
@@ -84,6 +85,8 @@ import {
   isDiaRecogidaCerrado,
   isPendienteNumero,
   mergeSyncCollection,
+  normalizeRecogidaPanalesSueltos,
+  parseNonNegativeIntInput,
   PENDIENTE_NUMERO_LABEL,
   planMigrationBatches,
   resolveDeviceSeriesLetter,
@@ -3438,6 +3441,33 @@ describe('Utilidades de sincronización en la nube (Firebase Spark)', () => {
       isLocalCleanupInFlight: true,
     });
     expect(initiatorPhone.shouldPurgeLocal).toBe(false);
+  });
+
+  it('calcula y normaliza recogidas en panales (30) y huevos sueltos sin negativos ni decimales', () => {
+    // 6 panales y 23 huevos = 203 huevos
+    const res203 = normalizeRecogidaPanalesSueltos(6, 23);
+    expect(res203).toEqual({ panales: 6, sueltos: 23, totalHuevos: 203 });
+
+    // 0 panales y 35 sueltos -> 1 panal y 5 sueltos = 35 huevos
+    const res35 = normalizeRecogidaPanalesSueltos(0, 35);
+    expect(res35).toEqual({ panales: 1, sueltos: 5, totalHuevos: 35 });
+
+    // Al editar 203 huevos -> 6 panales y 23 sueltos
+    expect(decomposeRecogidaEnPanalesYSueltos(203)).toEqual({
+      panales: 6,
+      sueltos: 23,
+      totalHuevos: 203,
+    });
+
+    // Rechaza negativos y decimales
+    expect(normalizeRecogidaPanalesSueltos(-2, -5)).toEqual({
+      panales: 0,
+      sueltos: 0,
+      totalHuevos: 0,
+    });
+    expect(parseNonNegativeIntInput('-12')).toBe(12);
+    expect(parseNonNegativeIntInput('abc')).toBe(0);
+    expect(parseNonNegativeIntInput('')).toBe(0);
   });
 });
 
