@@ -31,6 +31,7 @@ import {
   EggWeightConfig,
   FASE_CONCENTRADO_LABELS,
   GuiaGeneticaCustom,
+  HistorialCambio,
   Lote,
   MovimientoConcentrado,
   OtraSalidaHuevo,
@@ -47,9 +48,15 @@ import {
   CATEGORIAS_CLASIFICADO,
   CATEGORIAS_NO_CONFORME,
   CATEGORIAS_REVOLTURA,
+  ClasificacionPanalSueltosDraft,
+  clasificacionPanalesSueltosDraftToEggCounts,
+  clasificacionRecordToPanalesSueltosDraft,
+  computeClasificacionAvance,
   computeClasificacionDia,
   computeConcentradoEstado,
   decomposeRecogidaEnPanalesYSueltos,
+  emptyClasificacionPanalesSueltosDraft,
+  formatRegistroAutoria,
   getCalidadLabel,
   getDefaultProductoConcentradoForLote,
   getDiaVida,
@@ -151,6 +158,7 @@ interface RegisterTodayViewProps {
   alertasConfig: AlertasConfig;
   huevosPorPanal?: number;
   huevosEnBodegaTotalHuevos?: number;
+  historialPorRegistro?: Record<string, HistorialCambio[]>;
   onOpenBodegaHuevo?: () => void;
   onOpenBodegaConcentrado?: () => void;
   offlineBanner?: React.ReactNode;
@@ -218,6 +226,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   alertasConfig,
   huevosPorPanal = 30,
   huevosEnBodegaTotalHuevos = 0,
+  historialPorRegistro,
   onOpenBodegaHuevo,
   onOpenBodegaConcentrado,
   offlineBanner,
@@ -287,7 +296,9 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
 
   // Clasificación adicional del día
   const [showClasificacion, setShowClasificacion] = useState(false);
-  const [clasifDraft, setClasifDraft] = useState<Record<keyof EggWeightConfig, string>>(emptyClasif);
+  const [clasifDraft, setClasifDraft] = useState<ClasificacionPanalSueltosDraft>(
+    emptyClasificacionPanalesSueltosDraft
+  );
   const [savingClasif, setSavingClasif] = useState(false);
   const [clasifSavedAt, setClasifSavedAt] = useState<string | null>(null);
 
@@ -537,26 +548,9 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     );
     setAvesObs(avesSrc ? avesSrc.observaciones : '');
 
-    // Clasificación adicional
+    // Clasificación adicional (separada en panales de 30 y sueltos)
     setClasifDraft(
-      existingClas
-        ? {
-            AAAA: String(existingClas.AAAA),
-            AAA: String(existingClas.AAA),
-            AA: String(existingClas.AA),
-            A: String(existingClas.A),
-            B: String(existingClas.B),
-            C: String(existingClas.C),
-            Congolo: String(existingClas.Congolo),
-            revolturaGrande: String(existingClas.revolturaGrande),
-            revolturaMediana: String(existingClas.revolturaMediana),
-            revolturaPequena: String(existingClas.revolturaPequena),
-            problemaColor: String(existingClas.problemaColor),
-            problemaCascara: String(existingClas.problemaCascara),
-            vencido: String(existingClas.vencido),
-            roto: String(existingClas.roto),
-          }
-        : emptyClasif()
+      clasificacionRecordToPanalesSueltosDraft(existingClas, HUEVOS_POR_PANAL_RECOGIDA)
     );
   }, [
     lote.id,
@@ -613,6 +607,11 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     return sum;
   }, [recogidasDia]);
 
+  const clasifDraftEggCounts = useMemo(
+    () => clasificacionPanalesSueltosDraftToEggCounts(clasifDraft, HUEVOS_POR_PANAL_RECOGIDA),
+    [clasifDraft]
+  );
+
   const clasifPreview = useMemo(() => {
     const mock: ClasificacionHuevoDiaria = {
       id: 'preview',
@@ -625,51 +624,131 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       loteId: lote.id,
       fecha,
       AAAA:
-        Math.round(Number(clasifDraft.AAAA || 0)) +
+        clasifDraftEggCounts.AAAA +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.AAAA || 0), 0),
       AAA:
-        Math.round(Number(clasifDraft.AAA || 0)) +
+        clasifDraftEggCounts.AAA +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.AAA || 0), 0),
       AA:
-        Math.round(Number(clasifDraft.AA || 0)) +
+        clasifDraftEggCounts.AA +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.AA || 0), 0),
       A:
-        Math.round(Number(clasifDraft.A || 0)) +
+        clasifDraftEggCounts.A +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.A || 0), 0),
       B:
-        Math.round(Number(clasifDraft.B || 0)) +
+        clasifDraftEggCounts.B +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.B || 0), 0),
       C:
-        Math.round(Number(clasifDraft.C || 0)) +
+        clasifDraftEggCounts.C +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.C || 0), 0),
       Congolo:
-        Math.round(Number(clasifDraft.Congolo || 0)) +
+        clasifDraftEggCounts.Congolo +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.Congolo || 0), 0),
       revolturaGrande:
-        Math.round(Number(clasifDraft.revolturaGrande || 0)) +
+        clasifDraftEggCounts.revolturaGrande +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.revolturaGrande || 0), 0),
       revolturaMediana:
-        Math.round(Number(clasifDraft.revolturaMediana || 0)) +
+        clasifDraftEggCounts.revolturaMediana +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.revolturaMediana || 0), 0),
       revolturaPequena:
-        Math.round(Number(clasifDraft.revolturaPequena || 0)) +
+        clasifDraftEggCounts.revolturaPequena +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.revolturaPequena || 0), 0),
       problemaColor:
-        Math.round(Number(clasifDraft.problemaColor || 0)) +
+        clasifDraftEggCounts.problemaColor +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.problemaColor || 0), 0),
       problemaCascara:
-        Math.round(Number(clasifDraft.problemaCascara || 0)) +
+        clasifDraftEggCounts.problemaCascara +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.problemaCascara || 0), 0),
       vencido:
-        Math.round(Number(clasifDraft.vencido || 0)) +
+        clasifDraftEggCounts.vencido +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.vencido || 0), 0),
       roto:
-        Math.round(Number(clasifDraft.roto || 0)) +
+        clasifDraftEggCounts.roto +
         recogidasDia.reduce((s, r) => s + (r.clasificacion?.roto || 0), 0),
       observaciones: '',
     };
     return computeClasificacionDia(mock, lote, totalHuevosDia > 0 ? totalHuevosDia : null);
-  }, [clasifDraft, recogidasDia, lote, fecha, granjaId, dispositivoId, totalHuevosDia]);
+  }, [clasifDraftEggCounts, recogidasDia, lote, fecha, granjaId, dispositivoId, totalHuevosDia]);
+
+  const clasifAvance = useMemo(
+    () =>
+      computeClasificacionAvance(
+        clasifPreview.totalProcesado,
+        totalHuevosDia,
+        HUEVOS_POR_PANAL_RECOGIDA
+      ),
+    [clasifPreview.totalProcesado, totalHuevosDia]
+  );
+
+  const handleClasifPanalesChange = (key: keyof EggWeightConfig, raw: string) => {
+    setClasifSavedAt(null);
+    if (raw === '') {
+      setClasifDraft((prev) => ({
+        ...prev,
+        [key]: { ...prev[key], panales: '' },
+      }));
+      return;
+    }
+    const digits = raw.replace(/[^0-9]/g, '');
+    if (digits === '') return;
+    setClasifDraft((prev) => ({
+      ...prev,
+      [key]: { ...prev[key], panales: String(parseNonNegativeIntInput(digits)) },
+    }));
+  };
+
+  const handleClasifSueltosChange = (key: keyof EggWeightConfig, raw: string) => {
+    setClasifSavedAt(null);
+    if (raw === '') {
+      setClasifDraft((prev) => ({
+        ...prev,
+        [key]: { ...prev[key], sueltos: '' },
+      }));
+      return;
+    }
+    const digits = raw.replace(/[^0-9]/g, '');
+    if (digits === '') return;
+    const typedSueltos = parseNonNegativeIntInput(digits);
+    setClasifDraft((prev) => {
+      const current = prev[key];
+      if (typedSueltos >= HUEVOS_POR_PANAL_RECOGIDA) {
+        const norm = normalizeRecogidaPanalesSueltos(
+          parseNonNegativeIntInput(current.panales),
+          typedSueltos,
+          HUEVOS_POR_PANAL_RECOGIDA
+        );
+        return {
+          ...prev,
+          [key]: {
+            panales: String(norm.panales),
+            sueltos: String(norm.sueltos),
+          },
+        };
+      }
+      return {
+        ...prev,
+        [key]: { ...current, sueltos: String(typedSueltos) },
+      };
+    });
+  };
+
+  const handleClasifBlur = (key: keyof EggWeightConfig) => {
+    setClasifDraft((prev) => {
+      const current = prev[key];
+      const norm = normalizeRecogidaPanalesSueltos(
+        parseNonNegativeIntInput(current.panales),
+        parseNonNegativeIntInput(current.sueltos),
+        HUEVOS_POR_PANAL_RECOGIDA
+      );
+      return {
+        ...prev,
+        [key]: {
+          panales: String(norm.panales),
+          sueltos: String(norm.sueltos),
+        },
+      };
+    });
+  };
 
   const recPanalesNum = parseNonNegativeIntInput(recHuevosParts.panales);
   const recSueltosNum = parseNonNegativeIntInput(recHuevosParts.sueltos);
@@ -929,6 +1008,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   // Guardar clasificación adicional (sin clasificar del día)
   const handleSaveClasificacionDia = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (clasifAvance.excedido) return;
     setClasifSavedAt(null);
     setSavingClasif(true);
     try {
@@ -946,20 +1026,20 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
         autor: `${activeUser.nombre} (${activeUser.rol})`,
         loteId: lote.id,
         fecha,
-        AAAA: Math.round(Number(clasifDraft.AAAA || 0)),
-        AAA: Math.round(Number(clasifDraft.AAA || 0)),
-        AA: Math.round(Number(clasifDraft.AA || 0)),
-        A: Math.round(Number(clasifDraft.A || 0)),
-        B: Math.round(Number(clasifDraft.B || 0)),
-        C: Math.round(Number(clasifDraft.C || 0)),
-        Congolo: Math.round(Number(clasifDraft.Congolo || 0)),
-        revolturaGrande: Math.round(Number(clasifDraft.revolturaGrande || 0)),
-        revolturaMediana: Math.round(Number(clasifDraft.revolturaMediana || 0)),
-        revolturaPequena: Math.round(Number(clasifDraft.revolturaPequena || 0)),
-        problemaColor: Math.round(Number(clasifDraft.problemaColor || 0)),
-        problemaCascara: Math.round(Number(clasifDraft.problemaCascara || 0)),
-        vencido: Math.round(Number(clasifDraft.vencido || 0)),
-        roto: Math.round(Number(clasifDraft.roto || 0)),
+        AAAA: clasifDraftEggCounts.AAAA,
+        AAA: clasifDraftEggCounts.AAA,
+        AA: clasifDraftEggCounts.AA,
+        A: clasifDraftEggCounts.A,
+        B: clasifDraftEggCounts.B,
+        C: clasifDraftEggCounts.C,
+        Congolo: clasifDraftEggCounts.Congolo,
+        revolturaGrande: clasifDraftEggCounts.revolturaGrande,
+        revolturaMediana: clasifDraftEggCounts.revolturaMediana,
+        revolturaPequena: clasifDraftEggCounts.revolturaPequena,
+        problemaColor: clasifDraftEggCounts.problemaColor,
+        problemaCascara: clasifDraftEggCounts.problemaCascara,
+        vencido: clasifDraftEggCounts.vencido,
+        roto: clasifDraftEggCounts.roto,
         observaciones: '',
       };
       await onSaveClasificacion(clasRec, false);
@@ -1713,7 +1793,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                               )}
                             </div>
                             <p className="mt-1 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
-                              {r.autor} ·{' '}
+                              {formatRegistroAutoria(r, historialPorRegistro?.[r.id]) || r.autor} ·{' '}
                               {inlineClasTotal > 0
                                 ? `Clasificada (${formatInteger(inlineClasTotal)} huevos)`
                                 : 'Sin clasificar'}
@@ -1771,99 +1851,155 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                   </button>
 
                   {showClasificacion && (
-                    <form onSubmit={handleSaveClasificacionDia} className="mt-3 space-y-4 border-t border-[#E8D9B8] pt-3 dark:border-[#4A3625]">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-                        <span>
-                          Clasificado:{' '}
-                          <strong className="tabular-nums">
-                            {formatInteger(clasifPreview.totalProcesado)} huevos
-                          </strong>
-                          {inlineClasifSumDia > 0 && (
-                            <span className="ml-1 text-[#5E4630] dark:text-[#DFCEB4]">
-                              (incluye {formatInteger(inlineClasifSumDia)} en recogidas)
-                            </span>
-                          )}
-                        </span>
-                        <span>
-                          Sin clasificar:{' '}
-                          <strong className="tabular-nums">
-                            {clasifPreview.sinClasificar !== null
-                              ? `${formatInteger(clasifPreview.sinClasificar)} huevos`
-                              : 'Sin datos aún'}
-                          </strong>
-                        </span>
-                      </div>
-
-                      {clasifPreview.alertaNegativo && (
-                        <div className={`${FARM_UI.alertDanger} flex items-start gap-2 p-3 text-[13px] font-bold`}>
-                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
-                          <span className="[text-wrap:balance]">
-                            El total clasificado supera los huevos recogidos del día.
+                    <form
+                      onSubmit={handleSaveClasificacionDia}
+                      className="mt-3 space-y-4 border-t border-[#E8D9B8] pt-3 dark:border-[#4A3625]"
+                    >
+                      {/* Recuadro amarillo yema con barra de avance */}
+                      <div
+                        className="rounded-[16px] border-2 border-[#F2A81D] bg-[#FFF1D6] p-3.5 text-[#2B1D10] dark:border-[#F5B536] dark:bg-[#3D290D] dark:text-[#FFF8EC]"
+                        aria-live="polite"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[15px] font-extrabold tabular-nums">
+                            Clasificados {formatInteger(clasifAvance.totalClasificado)} de{' '}
+                            {formatInteger(clasifAvance.totalRecogido)} huevos
+                          </p>
+                          <span className="text-[13px] font-bold text-[#8A5300] tabular-nums dark:text-[#FFD27D]">
+                            {clasifAvance.porcentaje} %
                           </span>
                         </div>
-                      )}
+
+                        <div
+                          className="mt-2 h-3 w-full overflow-hidden rounded-full border border-[#E5B85C] bg-[#FFFFFF] dark:border-[#6B4A1B] dark:bg-[#1A120B]"
+                          role="progressbar"
+                          aria-valuenow={clasifAvance.porcentaje}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <div
+                            className={`h-full rounded-full ${
+                              clasifAvance.excedido
+                                ? 'bg-[#B3261E] dark:bg-[#F27C74]'
+                                : clasifAvance.todoClasificado
+                                ? 'bg-[#2E7D32] dark:bg-[#7CD481]'
+                                : 'bg-[#F2A81D] dark:bg-[#F5B536]'
+                            }`}
+                            style={{ width: `${clasifAvance.porcentaje}%` }}
+                          />
+                        </div>
+
+                        {clasifAvance.excedido ? (
+                          <div className="mt-2.5 flex items-center gap-2 rounded-[12px] border border-[#B3261E]/50 bg-[#FDECEB] px-3 py-2 text-[14px] font-bold text-[#8E1C16] dark:border-[#F27C74]/50 dark:bg-[#4A1D19] dark:text-[#FFDAD6]">
+                            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
+                            <span>
+                              Te pasaste por {formatInteger(clasifAvance.excedenteHuevos)}{' '}
+                              {clasifAvance.excedenteHuevos === 1 ? 'huevo' : 'huevos'}
+                            </span>
+                          </div>
+                        ) : clasifAvance.todoClasificado ? (
+                          <div className="mt-2.5 flex items-center gap-2 rounded-[12px] border border-[#2E7D32]/50 bg-[#EAF5EB] px-3 py-2 text-[14px] font-bold text-[#1F4A2A] dark:border-[#7CD481]/50 dark:bg-[#1B341E] dark:text-[#A8E6AC]">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={2} />
+                            <span>Todo clasificado</span>
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-[14px] font-bold text-[#8A5300] tabular-nums dark:text-[#FFD27D]">
+                            Faltan {formatInteger(clasifAvance.faltantesHuevos)}{' '}
+                            {clasifAvance.faltantesHuevos === 1 ? 'huevo' : 'huevos'} (
+                            {formatInteger(clasifAvance.faltantesPanales)}{' '}
+                            {clasifAvance.faltantesPanales === 1 ? 'panal' : 'panales'} y{' '}
+                            {formatInteger(clasifAvance.faltantesSueltos)}{' '}
+                            {clasifAvance.faltantesSueltos === 1 ? 'suelto' : 'sueltos'})
+                          </p>
+                        )}
+                      </div>
 
                       {effectiveClasMergedDay && inlineClasifSumDia > 0 && (
                         <p className={FARM_UI.helperText}>
-                          Los campos de abajo suman a lo ya clasificado dentro de las recogidas.
+                          Incluye {formatInteger(inlineClasifSumDia)} huevos clasificados dentro de
+                          las recogidas. Los campos de abajo suman a ese conteo.
                         </p>
                       )}
 
-                      <div>
-                        <p className="text-[14px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
-                          Clasificado por tamaño
-                        </p>
-                        <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                          {CATEGORIAS_CLASIFICADO.map((cat) => (
-                            <div key={cat.key} className="space-y-1">
-                              <QualityEggChip calidad={cat.key} compact />
-                              <input
-                                type="number"
-                                inputMode="numeric"
-                                min={0}
-                                placeholder="0"
-                                aria-label={cat.label}
-                                value={clasifDraft[cat.key]}
-                                onFocus={(e) => e.currentTarget.select()}
-                                onChange={(e) =>
-                                  setClasifDraft((p) => ({ ...p, [cat.key]: e.target.value }))
-                                }
-                                className={`${FARM_UI.input} h-[52px] text-center text-lg font-bold tabular-nums`}
-                              />
+                      {[
+                        {
+                          titulo: 'Clasificado por tamaño',
+                          categorias: CATEGORIAS_CLASIFICADO,
+                        },
+                        {
+                          titulo: 'Revoltura y No conforme',
+                          categorias: [...CATEGORIAS_REVOLTURA, ...CATEGORIAS_NO_CONFORME],
+                        },
+                      ].map((grupo) => (
+                        <div key={grupo.titulo}>
+                          <p className="text-[14px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
+                            {grupo.titulo}
+                          </p>
+                          <div className="mt-2 overflow-hidden rounded-[14px] border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
+                            <div className="grid grid-cols-[minmax(84px,1fr)_64px_64px_56px] items-center gap-2 border-b border-[#E8D9B8] bg-[#FFF8EC] px-2.5 py-2 text-[12px] font-bold text-[#5E4630] sm:grid-cols-[minmax(130px,1fr)_96px_96px_84px] sm:px-3 dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#DFCEB4]">
+                              <span>Tipo</span>
+                              <span className="text-center">Panales</span>
+                              <span className="text-center">Sueltos</span>
+                              <span className="text-right">Total</span>
                             </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div>
-                        <p className="text-[14px] font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
-                          Revoltura y No conforme
-                        </p>
-                        <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                          {[...CATEGORIAS_REVOLTURA, ...CATEGORIAS_NO_CONFORME].map((cat) => (
-                            <div key={cat.key} className="space-y-1">
-                              <QualityEggChip calidad={cat.key} compact />
-                              <input
-                                type="number"
-                                inputMode="numeric"
-                                min={0}
-                                placeholder="0"
-                                aria-label={cat.label}
-                                value={clasifDraft[cat.key]}
-                                onFocus={(e) => e.currentTarget.select()}
-                                onChange={(e) =>
-                                  setClasifDraft((p) => ({ ...p, [cat.key]: e.target.value }))
-                                }
-                                className={`${FARM_UI.input} h-[52px] text-center text-lg font-bold tabular-nums`}
-                              />
+                            <div className="divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
+                              {grupo.categorias.map((cat) => {
+                                const isRedRow =
+                                  cat.key === 'problemaColor' ||
+                                  cat.key === 'vencido' ||
+                                  cat.key === 'roto';
+                                const item = clasifDraft[cat.key];
+                                const totalFila = clasifDraftEggCounts[cat.key];
+                                return (
+                                  <div
+                                    key={cat.key}
+                                    className={`grid grid-cols-[minmax(84px,1fr)_64px_64px_56px] items-center gap-2 px-2.5 py-2 sm:grid-cols-[minmax(130px,1fr)_96px_96px_84px] sm:px-3 ${
+                                      isRedRow ? 'bg-[#FDECEB]/65 dark:bg-[#4A1D19]/35' : ''
+                                    }`}
+                                  >
+                                    <div className="min-w-0">
+                                      <QualityEggChip calidad={cat.key} compact />
+                                    </div>
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      pattern="[0-9]*"
+                                      aria-label={`${cat.label} panales`}
+                                      value={item.panales}
+                                      onFocus={(e) => e.currentTarget.select()}
+                                      onChange={(e) =>
+                                        handleClasifPanalesChange(cat.key, e.target.value)
+                                      }
+                                      onBlur={() => handleClasifBlur(cat.key)}
+                                      className="min-h-[44px] w-full rounded-[12px] border border-[#E8D9B8] bg-[#FFFFFF] px-1.5 text-center text-base font-bold text-[#2B1D10] tabular-nums focus:border-[#1F4A2A] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC] dark:focus:border-[#F2A81D]"
+                                    />
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      pattern="[0-9]*"
+                                      aria-label={`${cat.label} sueltos`}
+                                      value={item.sueltos}
+                                      onFocus={(e) => e.currentTarget.select()}
+                                      onChange={(e) =>
+                                        handleClasifSueltosChange(cat.key, e.target.value)
+                                      }
+                                      onBlur={() => handleClasifBlur(cat.key)}
+                                      className="min-h-[44px] w-full rounded-[12px] border border-[#E8D9B8] bg-[#FFFFFF] px-1.5 text-center text-base font-bold text-[#2B1D10] tabular-nums focus:border-[#1F4A2A] dark:border-[#4A3625] dark:bg-[#261B12] dark:text-[#FFF8EC] dark:focus:border-[#F2A81D]"
+                                    />
+                                    <span className="text-right text-[14px] font-normal text-[#2B1D10] tabular-nums dark:text-[#FFF8EC]">
+                                      {formatInteger(totalFila)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
                             </div>
-                          ))}
+                          </div>
                         </div>
-                      </div>
+                      ))}
 
                       <button
                         type="submit"
-                        disabled={savingClasif}
+                        disabled={savingClasif || clasifAvance.excedido}
                         className={`${FARM_UI.btnPrimary} min-h-[56px] w-full`}
                       >
                         {savingClasif ? (
@@ -2075,8 +2211,12 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                   {formatNumber(existingAlimentoDia.litrosAgua, 0)} L
                 </p>
                 <p className="mt-0.5 font-medium [text-wrap:balance]">
-                  Guardado a las {existingAlimentoDia.hora} por {existingAlimentoDia.autor}. Puedes
-                  ajustar los valores abajo y volver a guardar.
+                  {formatRegistroAutoria(
+                    existingAlimentoDia,
+                    historialPorRegistro?.[existingAlimentoDia.id]
+                  ) ||
+                    `Guardado a las ${existingAlimentoDia.hora} por ${existingAlimentoDia.autor}`}
+                  . Puedes ajustar los valores abajo y volver a guardar.
                 </p>
               </div>
             </div>
@@ -2294,6 +2434,18 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
               <p className={`${FARM_UI.helperText} tabular-nums`}>
                 Aves disponibles al iniciar el día: {formatInteger(saldoPrevioAves)}
               </p>
+              {existingAvesDia &&
+                formatRegistroAutoria(
+                  existingAvesDia,
+                  historialPorRegistro?.[existingAvesDia.id]
+                ) && (
+                  <p className={FARM_UI.helperText}>
+                    {formatRegistroAutoria(
+                      existingAvesDia,
+                      historialPorRegistro?.[existingAvesDia.id]
+                    )}
+                  </p>
+                )}
             </div>
 
             {isAdmin && existingAvesDia && onDeleteAvesDia && (
@@ -2720,6 +2872,14 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                         )
                         .join(' · ')}
                     </p>
+                    {formatRegistroAutoria(v, isAdmin ? historialPorRegistro?.[v.id] : undefined) && (
+                      <p className={FARM_UI.helperText}>
+                        {formatRegistroAutoria(
+                          v,
+                          isAdmin ? historialPorRegistro?.[v.id] : undefined
+                        )}
+                      </p>
+                    )}
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="font-bold tabular-nums">{formatInteger(v.totalHuevos)} huevos</p>
@@ -2734,9 +2894,16 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
 
               {otrasDelDia.map((o) => (
                 <div key={o.id} className="flex items-center justify-between gap-2 py-3 text-[14px]">
-                  <span>
-                    Salida sin venta ({o.motivo}) · {getCalidadLabel(o.calidad)}
-                  </span>
+                  <div className="min-w-0">
+                    <span>
+                      Salida sin venta ({o.motivo}) · {getCalidadLabel(o.calidad)}
+                    </span>
+                    {formatRegistroAutoria(o, historialPorRegistro?.[o.id]) && (
+                      <p className={FARM_UI.helperText}>
+                        {formatRegistroAutoria(o, historialPorRegistro?.[o.id])}
+                      </p>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold tabular-nums">
                       {formatInteger(o.cantidadHuevos)} huevos

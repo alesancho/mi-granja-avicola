@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   FileText,
   HelpCircle,
+  History,
   Info,
   Layers,
   Lock,
@@ -287,6 +288,14 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       icon: <RefreshCw className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />,
       badge: unsyncedCount > 0 ? `${unsyncedCount} por enviar` : undefined,
       badgeTone: 'green',
+    },
+    {
+      id: 'historial',
+      title: 'Historial de cambios',
+      subtitle: isAdmin
+        ? 'Quién creó, editó o eliminó registros (últimos 90 días)'
+        : 'Tus cambios registrados hoy',
+      icon: <History className="h-5 w-5 text-[#1E5A78] dark:text-[#7CC2E4]" strokeWidth={2} />,
     },
     ...(conflictCount > 0
       ? [

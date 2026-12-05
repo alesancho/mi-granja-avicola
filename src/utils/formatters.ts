@@ -58,6 +58,27 @@ export function formatDateTimeCO(isoTimestamp: string | null | undefined): strin
   return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 }
 
+export function formatHora12CO(isoOrHHMM: string | null | undefined): string {
+  if (!isoOrHHMM) return '';
+  let hours = 0;
+  let minutes = 0;
+  const hhmm = /^(\d{1,2}):(\d{2})$/.exec(isoOrHHMM.trim());
+  if (hhmm) {
+    hours = Number(hhmm[1]);
+    minutes = Number(hhmm[2]);
+  } else {
+    const d = new Date(isoOrHHMM);
+    if (Number.isNaN(d.getTime())) return isoOrHHMM;
+    hours = d.getHours();
+    minutes = d.getMinutes();
+  }
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return '';
+  const suffix = hours >= 12 ? 'p. m.' : 'a. m.';
+  const h12 = hours % 12 === 0 ? 12 : hours % 12;
+  const mm = String(minutes).padStart(2, '0');
+  return `${h12}:${mm} ${suffix}`;
+}
+
 export function todayISO(): string {
   const now = new Date();
   const yyyy = now.getFullYear();

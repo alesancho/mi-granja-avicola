@@ -4,6 +4,7 @@ import { FARM_UI } from '../../theme/farmTheme';
 import {
   ClienteHuevo,
   ClientePrecioEspecial,
+  HistorialCambio,
   PrecioCalidadHuevo,
   TipoSalidaHuevo,
   UnidadVentaHuevo,
@@ -13,6 +14,7 @@ import {
   CALIDADES_VENTA_HUEVO,
   buildPreciosPorUnidades,
   convertirPrecioEntreUnidades,
+  formatRegistroAutoria,
   getCalidadLabel,
   getPrecioPorUnidadDesdeVigente,
   getPrecioVigentePorCalidad,
@@ -32,6 +34,7 @@ interface PreciosViewProps {
   preciosCalidad: PrecioCalidadHuevo[];
   clientesHuevo?: ClienteHuevo[];
   huevosPorPanal?: number;
+  historialPorRegistro?: Record<string, HistorialCambio[]>;
   onSavePrecio: (rec: PrecioCalidadHuevo) => Promise<void>;
   onSavePreciosBulk?: (recs: PrecioCalidadHuevo[]) => Promise<void>;
   onSaveCliente?: (cli: ClienteHuevo) => Promise<void>;
@@ -51,6 +54,7 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
   preciosCalidad,
   clientesHuevo = [],
   huevosPorPanal = 30,
+  historialPorRegistro,
   onSavePrecio,
   onSavePreciosBulk,
   onSaveCliente,
@@ -519,6 +523,11 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                   <span className="font-semibold text-[#8A5300] dark:text-[#FFD27D]">
                     Inicia el {formatDateCO(p.fechaVigencia)}
                   </span>
+                  {formatRegistroAutoria(p, historialPorRegistro?.[p.id]) && (
+                    <span className="w-full text-[12px] text-[#5E4630] dark:text-[#DFCEB4]">
+                      {formatRegistroAutoria(p, historialPorRegistro?.[p.id])}
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -702,8 +711,12 @@ export const PreciosView: React.FC<PreciosViewProps> = ({
                     <p className="text-[#5E4630] dark:text-[#DFCEB4]">
                       Desde {formatDateCO(p.fechaVigencia)}
                       {p.notas ? ` · ${p.notas}` : ''}
-                      {p.autor ? ` · ${p.autor}` : ''}
                     </p>
+                    {formatRegistroAutoria(p, historialPorRegistro?.[p.id]) && (
+                      <p className="text-[12px] text-[#5E4630] dark:text-[#DFCEB4]">
+                        {formatRegistroAutoria(p, historialPorRegistro?.[p.id])}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"

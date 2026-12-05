@@ -66,13 +66,14 @@ describe('roleAccess & Operario money hiding', () => {
     expect(RESTRICTED_MONEY_SECTION_MESSAGE).toBe('Esta sección es solo para el administrador');
   });
 
-  it('excludes all 5 money collections from Operario cloud sync', () => {
+  it('excludes all money and admin audit collections from Operario cloud sync', () => {
     expect(OPERARIO_EXCLUDED_CLOUD_COLLECTIONS).toEqual([
       'ventas_valores',
       'abonos',
       'precios',
       'gastos',
       'bitacora_borrados',
+      'historial_cambios_admin',
     ]);
   });
 

@@ -39,6 +39,9 @@ import {
   GastoGeneral,
   GastoRecurrente,
   GuiaGeneticaCustom,
+  HistorialCambio,
+  HistorialCambioAccion,
+  HistorialCambioTipoDato,
   InventarioConfig,
   LinkedDevice,
   Lote,
@@ -82,6 +85,7 @@ import {
   evaluateTrafficLight,
   formatCOP,
   formatDateCO,
+  formatHora12CO,
   formatInteger,
   formatNumber,
   formatPanalesYHuevos,
@@ -6366,3 +6370,984 @@ export function decomposeRecogidaEnPanalesYSueltos(
     totalHuevos: safeTotal,
   };
 }
+
+export interface ClasificacionPanalSueltosItem {
+  panales: string;
+  sueltos: string;
+}
+
+export type ClasificacionPanalSueltosDraft = Record<
+  keyof EggWeightConfig,
+  ClasificacionPanalSueltosItem
+>;
+
+export function emptyClasificacionPanalesSueltosDraft(): ClasificacionPanalSueltosDraft {
+  return {
+    AAAA: { panales: '0', sueltos: '0' },
+    AAA: { panales: '0', sueltos: '0' },
+    AA: { panales: '0', sueltos: '0' },
+    A: { panales: '0', sueltos: '0' },
+    B: { panales: '0', sueltos: '0' },
+    C: { panales: '0', sueltos: '0' },
+    Congolo: { panales: '0', sueltos: '0' },
+    revolturaGrande: { panales: '0', sueltos: '0' },
+    revolturaMediana: { panales: '0', sueltos: '0' },
+    revolturaPequena: { panales: '0', sueltos: '0' },
+    problemaColor: { panales: '0', sueltos: '0' },
+    problemaCascara: { panales: '0', sueltos: '0' },
+    vencido: { panales: '0', sueltos: '0' },
+    roto: { panales: '0', sueltos: '0' },
+  };
+}
+
+export function clasificacionRecordToPanalesSueltosDraft(
+  clas: Partial<Record<keyof EggWeightConfig, number>> | null | undefined,
+  huevosPorPanal = HUEVOS_POR_PANAL_RECOGIDA
+): ClasificacionPanalSueltosDraft {
+  const base = emptyClasificacionPanalesSueltosDraft();
+  if (!clas) return base;
+  for (const cat of TODAS_CATEGORIAS_HUEVO) {
+    const parts = decomposeRecogidaEnPanalesYSueltos(clas[cat.key] ?? 0, huevosPorPanal);
+    base[cat.key] = {
+      panales: String(parts.panales),
+      sueltos: String(parts.sueltos),
+    };
+  }
+  return base;
+}
+
+export function clasificacionPanalesSueltosDraftToEggCounts(
+  draft: ClasificacionPanalSueltosDraft,
+  huevosPorPanal = HUEVOS_POR_PANAL_RECOGIDA
+): Record<keyof EggWeightConfig, number> {
+  const out = {} as Record<keyof EggWeightConfig, number>;
+  for (const cat of TODAS_CATEGORIAS_HUEVO) {
+    const item = draft[cat.key] ?? { panales: '0', sueltos: '0' };
+    const norm = normalizeRecogidaPanalesSueltos(
+      parseNonNegativeIntInput(item.panales),
+      parseNonNegativeIntInput(item.sueltos),
+      huevosPorPanal
+    );
+    out[cat.key] = norm.totalHuevos;
+  }
+  return out;
+}
+
+export interface ClasificacionAvanceResumen {
+  totalClasificado: number;
+  totalRecogido: number;
+  porcentaje: number;
+  excedido: boolean;
+  excedenteHuevos: number;
+  faltantesHuevos: number;
+  faltantesPanales: number;
+  faltantesSueltos: number;
+  todoClasificado: boolean;
+}
+
+export function computeClasificacionAvance(
+  totalClasificado: number,
+  totalRecogido: number,
+  huevosPorPanal = HUEVOS_POR_PANAL_RECOGIDA
+): ClasificacionAvanceResumen {
+  const safeClas = Math.max(0, Math.round(Number.isFinite(totalClasificado) ? totalClasificado : 0));
+  const safeRec = Math.max(0, Math.round(Number.isFinite(totalRecogido) ? totalRecogido : 0));
+  const excedido = safeRec > 0 && safeClas > safeRec;
+  const excedenteHuevos = excedido ? safeClas - safeRec : 0;
+  const faltantesHuevos = Math.max(0, safeRec - safeClas);
+  const faltantesParts = decomposeRecogidaEnPanalesYSueltos(faltantesHuevos, huevosPorPanal);
+  const todoClasificado = safeRec > 0 && safeClas === safeRec;
+  const porcentaje =
+    safeRec > 0 ? Math.min(100, Math.max(0, Math.round((safeClas / safeRec) * 100))) : 0;
+
+  return {
+    totalClasificado: safeClas,
+    totalRecogido: safeRec,
+    porcentaje,
+    excedido,
+    excedenteHuevos,
+    faltantesHuevos,
+    faltantesPanales: faltantesParts.panales,
+    faltantesSueltos: faltantesParts.sueltos,
+    todoClasificado,
+  };
+}
+
+// --- PROMPT 19: Historial de cambios (90 días, inmutable y separado por rol) ---
+
+export const HISTORIAL_RETENTION_DAYS = 90;
+
+export const HISTORIAL_TIPO_DATO_LABELS: Record<HistorialCambioTipoDato, string> = {
+  recogida: 'Recogida de huevo',
+  alimento: 'Alimento y agua',
+  venta: 'Venta / despacho',
+  abono: 'Abono / cobro',
+  gasto: 'Gasto / costo',
+  lote: 'Lote',
+  bodega_huevo: 'Bodega de huevo',
+  bodega_concentrado: 'Bodega de concentrado',
+  precio: 'Precio de huevo',
+  aves_manejo: 'Aves y manejos',
+};
+
+export function getHistorialRetentionCutoffISO(hoy = todayISO()): string {
+  return addDaysISO(hoy, -HISTORIAL_RETENTION_DAYS);
+}
+
+export function isHistorialCambioVigente(
+  entry: Pick<HistorialCambio, 'fecha' | 'eliminadoEn'>,
+  hoy = todayISO()
+): boolean {
+  if (entry.eliminadoEn) return false;
+  const cutoff = getHistorialRetentionCutoffISO(hoy);
+  return entry.fecha >= cutoff;
+}
+
+export function cleanNombrePersona(raw?: string | null): string {
+  if (!raw) return '';
+  return String(raw)
+    .replace(/\s*\((Administrador|Operario)\)\s*$/i, '')
+    .trim();
+}
+
+export function formatRegistroAutoria(
+  rec: Partial<SyncMeta> | null | undefined,
+  historialForRecord?: Pick<HistorialCambio, 'accion' | 'autorNombre' | 'fechaHoraISO'>[]
+): string {
+  if (!rec) return '';
+  const logs = (historialForRecord ?? [])
+    .slice()
+    .sort((a, b) => a.fechaHoraISO.localeCompare(b.fechaHoraISO));
+  const createLog = logs.find((l) => l.accion === 'creo');
+  const lastEditLog = [...logs].reverse().find((l) => l.accion === 'edito');
+
+  const creator =
+    cleanNombrePersona(rec.creadoPor) ||
+    cleanNombrePersona(createLog?.autorNombre) ||
+    cleanNombrePersona(rec.autor);
+
+  const editor =
+    cleanNombrePersona(rec.editadoPor) ||
+    cleanNombrePersona(lastEditLog?.autorNombre);
+
+  const editedAt = rec.editadoEn || lastEditLog?.fechaHoraISO || null;
+
+  if (editor && editedAt) {
+    const horaTxt = formatHora12CO(editedAt);
+    const baseCreator = creator || editor;
+    return horaTxt
+      ? `Creado por ${baseCreator} · editado por ${editor} a las ${horaTxt}`
+      : `Creado por ${baseCreator} · editado por ${editor}`;
+  }
+
+  if (!creator) return '';
+  const createdHora = rec.creadoEn ? formatHora12CO(rec.creadoEn) : '';
+  return createdHora ? `Creado por ${creator} · ${createdHora}` : `Creado por ${creator}`;
+}
+
+export interface HistorialCambioDraft {
+  tipoDato: HistorialCambioTipoDato;
+  loteId: string | null;
+  loteNombre: string | null;
+  resumenCorto: string;
+  detalleCompleto: string;
+  valorAnterior: string | null;
+  valorNuevo: string | null;
+  contieneDinero: boolean;
+}
+
+export interface BuildHistorialContext {
+  lotes?: Lote[];
+  productosConcentrado?: ProductoConcentrado[];
+  clientes?: ClienteHuevo[];
+  ventas?: VentaHuevo[];
+  categoriasGasto?: CategoriaGastoConfig[];
+}
+
+function resolveLoteShortName(loteId: unknown, lotes?: Lote[]): { id: string | null; nombre: string | null } {
+  if (typeof loteId !== 'string' || !loteId) return { id: null, nombre: null };
+  const found = lotes?.find((l) => l.id === loteId);
+  return {
+    id: loteId,
+    nombre: found ? found.numeroLote || `Galpón ${found.numeroGalpon}` : null,
+  };
+}
+
+function sumClasificacionHuevos(r: Record<string, unknown> | null | undefined): number {
+  if (!r) return 0;
+  const keys = [
+    'AAAA',
+    'AAA',
+    'AA',
+    'A',
+    'B',
+    'C',
+    'Congolo',
+    'revolturaGrande',
+    'revolturaMediana',
+    'revolturaPequena',
+    'problemaColor',
+    'problemaCascara',
+    'vencido',
+    'roto',
+  ];
+  return keys.reduce((acc, k) => acc + Math.max(0, Math.round(Number(r[k] ?? 0))), 0);
+}
+
+export function buildHistorialCambioDraft(params: {
+  tabla: SyncTableName;
+  accion: HistorialCambioAccion;
+  record: Record<string, unknown>;
+  prevRecord?: Record<string, unknown> | null;
+  context?: BuildHistorialContext;
+}): HistorialCambioDraft | null {
+  const { tabla, accion, record, prevRecord, context } = params;
+  if (record.esEjemplo || prevRecord?.esEjemplo) return null;
+
+  const loteInfo = resolveLoteShortName(record.loteId ?? prevRecord?.loteId, context?.lotes);
+  const loteTag = loteInfo.nombre || 'Lote';
+
+  if (tabla === 'recogidasHuevo') {
+    const oldCant = Math.max(0, Math.round(Number(prevRecord?.cantidad ?? 0)));
+    const newCant = Math.max(0, Math.round(Number(record.cantidad ?? 0)));
+    const fechaTxt = formatDateCO(String(record.fecha ?? prevRecord?.fecha ?? ''));
+
+    if (accion === 'creo') {
+      return {
+        tipoDato: 'recogida',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto: `Recogida ${loteTag}: ${formatInteger(newCant)} huevos (${fechaTxt})`,
+        detalleCompleto: `Se anotó recogida en ${loteTag} para el ${fechaTxt} a las ${record.hora || '-'} por ${formatInteger(newCant)} huevos (${formatPanalesYHuevos(newCant, 30, 'panales', false)}).`,
+        valorAnterior: null,
+        valorNuevo: `${formatInteger(newCant)} huevos`,
+        contieneDinero: false,
+      };
+    }
+
+    if (accion === 'edito') {
+      const changedCant = oldCant !== newCant;
+      const changedMeta =
+        prevRecord?.fecha !== record.fecha ||
+        prevRecord?.hora !== record.hora ||
+        prevRecord?.observaciones !== record.observaciones ||
+        Boolean(prevRecord?.verificadoConfirmado) !== Boolean(record.verificadoConfirmado);
+      if (!changedCant && !changedMeta) return null;
+
+      if (changedCant) {
+        return {
+          tipoDato: 'recogida',
+          loteId: loteInfo.id,
+          loteNombre: loteInfo.nombre,
+          resumenCorto: `Recogida ${loteTag}: ${formatInteger(oldCant)} huevos pasó a ${formatInteger(newCant)}`,
+          detalleCompleto: `En ${loteTag} (${fechaTxt}), la recogida cambió de ${formatInteger(oldCant)} huevos (${formatPanalesYHuevos(oldCant, 30, 'panales', false)}) a ${formatInteger(newCant)} huevos (${formatPanalesYHuevos(newCant, 30, 'panales', false)}).`,
+          valorAnterior: `${formatInteger(oldCant)} huevos`,
+          valorNuevo: `${formatInteger(newCant)} huevos`,
+          contieneDinero: false,
+        };
+      }
+      if (!prevRecord?.verificadoConfirmado && record.verificadoConfirmado) {
+        return {
+          tipoDato: 'recogida',
+          loteId: loteInfo.id,
+          loteNombre: loteInfo.nombre,
+          resumenCorto: `Recogida ${loteTag}: conteo confirmado (${formatInteger(newCant)} huevos)`,
+          detalleCompleto: `Se confirmó el conteo de ${formatInteger(newCant)} huevos en ${loteTag} (${fechaTxt}). Nota: ${record.verificadoNota || 'Sin nota'}.`,
+          valorAnterior: 'Por verificar',
+          valorNuevo: `Confirmado (${formatInteger(newCant)} huevos)`,
+          contieneDinero: false,
+        };
+      }
+      return {
+        tipoDato: 'recogida',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto: `Recogida ${loteTag}: editada (${formatInteger(newCant)} huevos, ${fechaTxt})`,
+        detalleCompleto: `Se actualizaron datos de la recogida de ${loteTag} (${fechaTxt}): ${formatInteger(newCant)} huevos.`,
+        valorAnterior: `${formatDateCO(String(prevRecord?.fecha ?? ''))} ${prevRecord?.hora ?? ''}`.trim(),
+        valorNuevo: `${fechaTxt} ${record.hora ?? ''}`.trim(),
+        contieneDinero: false,
+      };
+    }
+
+    return {
+      tipoDato: 'recogida',
+      loteId: loteInfo.id,
+      loteNombre: loteInfo.nombre,
+      resumenCorto: `Recogida ${loteTag}: eliminada (${formatInteger(newCant)} huevos, ${fechaTxt})`,
+      detalleCompleto: `Se eliminó la recogida de ${loteTag} del ${fechaTxt} (${formatInteger(newCant)} huevos).`,
+      valorAnterior: `${formatInteger(newCant)} huevos`,
+      valorNuevo: 'Eliminado',
+      contieneDinero: false,
+    };
+  }
+
+  if (tabla === 'registrosAlimentoDia') {
+    const fmtAlim = (r: Record<string, unknown> | null | undefined) => {
+      if (!r) return '-';
+      const unit = r.consumoModo === 'kg' ? 'kg' : 'bultos';
+      return `${formatNumber(Number(r.consumoCantidad ?? 0), 1)} ${unit} · ${formatNumber(Number(r.litrosAgua ?? 0), 0)} L agua`;
+    };
+    const fechaTxt = formatDateCO(String(record.fecha ?? prevRecord?.fecha ?? ''));
+    const nuevoTxt = fmtAlim(record);
+    const prevTxt = fmtAlim(prevRecord);
+
+    if (accion === 'creo') {
+      return {
+        tipoDato: 'alimento',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto: `Alimento ${loteTag}: ${nuevoTxt} (${fechaTxt})`,
+        detalleCompleto: `Se registró alimento y agua en ${loteTag} el ${fechaTxt}: ${nuevoTxt}.`,
+        valorAnterior: null,
+        valorNuevo: nuevoTxt,
+        contieneDinero: false,
+      };
+    }
+    if (accion === 'edito') {
+      return {
+        tipoDato: 'alimento',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto: `Alimento ${loteTag}: ${prevTxt} pasó a ${nuevoTxt}`,
+        detalleCompleto: `En ${loteTag} (${fechaTxt}), el consumo cambió de ${prevTxt} a ${nuevoTxt}.`,
+        valorAnterior: prevTxt,
+        valorNuevo: nuevoTxt,
+        contieneDinero: false,
+      };
+    }
+    return {
+      tipoDato: 'alimento',
+      loteId: loteInfo.id,
+      loteNombre: loteInfo.nombre,
+      resumenCorto: `Alimento ${loteTag}: eliminado (${nuevoTxt}, ${fechaTxt})`,
+      detalleCompleto: `Se eliminó el registro de alimento y agua de ${loteTag} del ${fechaTxt} (${nuevoTxt}).`,
+      valorAnterior: nuevoTxt,
+      valorNuevo: 'Eliminado',
+      contieneDinero: false,
+    };
+  }
+
+  if (tabla === 'ventasHuevo') {
+    const fact = record.numeroFactura ? `Factura N° ${record.numeroFactura}` : 'Venta';
+    const cli = String(record.clienteNombre || 'Cliente');
+    const newHuevos = Math.round(Number(record.totalHuevos ?? 0));
+    const oldHuevos = Math.round(Number(prevRecord?.totalHuevos ?? 0));
+    const newTotalCOP = Number(record.totalCobrarCOP ?? 0);
+    const oldTotalCOP = Number(prevRecord?.totalCobrarCOP ?? 0);
+    const hasMoney =
+      !record.valorPendiente ||
+      newTotalCOP > 0 ||
+      oldTotalCOP > 0 ||
+      Number(record.subtotalVentaCOP ?? 0) > 0;
+    const moneyNewStr = hasMoney ? ` · ${formatCOP(newTotalCOP)}` : '';
+    const moneyOldStr = hasMoney ? ` · ${formatCOP(oldTotalCOP)}` : '';
+
+    if (accion === 'creo') {
+      return {
+        tipoDato: 'venta',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto: `${fact} (${cli}): ${formatInteger(newHuevos)} huevos${moneyNewStr}`,
+        detalleCompleto: `Se creó ${fact} para ${cli} (${formatDateCO(String(record.fecha ?? ''))}) con ${formatInteger(newHuevos)} huevos${moneyNewStr}.`,
+        valorAnterior: null,
+        valorNuevo: `${formatInteger(newHuevos)} huevos${moneyNewStr}`,
+        contieneDinero: hasMoney,
+      };
+    }
+
+    if (accion === 'edito') {
+      if (prevRecord?.estado !== 'anulada' && record.estado === 'anulada') {
+        return {
+          tipoDato: 'venta',
+          loteId: loteInfo.id,
+          loteNombre: loteInfo.nombre,
+          resumenCorto: `${fact} (${cli}) anulada`,
+          detalleCompleto: `Se anuló ${fact} de ${cli} (${formatInteger(newHuevos)} huevos${moneyNewStr}). Motivo: ${record.motivoAnulacion || 'Sin motivo'}.`,
+          valorAnterior: String(prevRecord?.estado ?? 'pendiente'),
+          valorNuevo: 'anulada',
+          contieneDinero: hasMoney,
+        };
+      }
+      if (prevRecord?.estado === 'anulada' && record.estado !== 'anulada') {
+        return {
+          tipoDato: 'venta',
+          loteId: loteInfo.id,
+          loteNombre: loteInfo.nombre,
+          resumenCorto: `${fact} (${cli}) reabierta`,
+          detalleCompleto: `Se reabrió ${fact} de ${cli}. Motivo: ${record.motivoReapertura || 'Sin motivo'}.`,
+          valorAnterior: 'anulada',
+          valorNuevo: String(record.estado ?? 'pendiente'),
+          contieneDinero: hasMoney,
+        };
+      }
+      if (prevRecord?.valorPendiente && !record.valorPendiente) {
+        return {
+          tipoDato: 'venta',
+          loteId: loteInfo.id,
+          loteNombre: loteInfo.nombre,
+          resumenCorto: `${fact} (${cli}): valor completado (${formatCOP(newTotalCOP)})`,
+          detalleCompleto: `Se completaron los valores de ${fact} para ${cli}: ${formatInteger(newHuevos)} huevos por ${formatCOP(newTotalCOP)}.`,
+          valorAnterior: 'Valor pendiente',
+          valorNuevo: formatCOP(newTotalCOP),
+          contieneDinero: true,
+        };
+      }
+      if (prevRecord?.estado !== 'pagada_cerrada' && record.estado === 'pagada_cerrada') {
+        return {
+          tipoDato: 'venta',
+          loteId: loteInfo.id,
+          loteNombre: loteInfo.nombre,
+          resumenCorto: `${fact} (${cli}): pagada y cerrada${moneyNewStr}`,
+          detalleCompleto: `${fact} de ${cli} pasó a pagada y cerrada (${formatCOP(newTotalCOP)}).`,
+          valorAnterior: String(prevRecord?.estado ?? 'pendiente'),
+          valorNuevo: 'pagada_cerrada',
+          contieneDinero: true,
+        };
+      }
+      if (
+        oldHuevos === newHuevos &&
+        oldTotalCOP === newTotalCOP &&
+        prevRecord?.estado === record.estado &&
+        prevRecord?.notas === record.notas
+      ) {
+        return null;
+      }
+      return {
+        tipoDato: 'venta',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto: `${fact} (${cli}): ${formatInteger(oldHuevos)} huevos${moneyOldStr} pasó a ${formatInteger(newHuevos)} huevos${moneyNewStr}`,
+        detalleCompleto: `Se editó ${fact} de ${cli}: pasó de ${formatInteger(oldHuevos)} huevos${moneyOldStr} a ${formatInteger(newHuevos)} huevos${moneyNewStr}.`,
+        valorAnterior: `${formatInteger(oldHuevos)} huevos${moneyOldStr}`,
+        valorNuevo: `${formatInteger(newHuevos)} huevos${moneyNewStr}`,
+        contieneDinero: hasMoney,
+      };
+    }
+
+    return {
+      tipoDato: 'venta',
+      loteId: loteInfo.id,
+      loteNombre: loteInfo.nombre,
+      resumenCorto: `${fact} (${cli}) eliminada`,
+      detalleCompleto: `Se eliminó ${fact} de ${cli} (${formatInteger(newHuevos)} huevos${moneyNewStr}).`,
+      valorAnterior: `${formatInteger(newHuevos)} huevos${moneyNewStr}`,
+      valorNuevo: 'Eliminada',
+      contieneDinero: hasMoney,
+    };
+  }
+
+  if (tabla === 'cobrosAbono') {
+    const recibo = record.numeroRecibo ? `Recibo N° ${record.numeroRecibo}` : 'Abono';
+    const montoNew = Number(record.montoCOP ?? 0);
+    const montoOld = Number(prevRecord?.montoCOP ?? 0);
+    const ventaRef = context?.ventas?.find((v) => v.id === record.ventaId);
+    const factRef = ventaRef?.numeroFactura ? ` · Factura ${ventaRef.numeroFactura}` : '';
+
+    if (accion === 'creo') {
+      return {
+        tipoDato: 'abono',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto: `${recibo}: ${formatCOP(montoNew)} (${record.formaPago || 'efectivo'})${factRef}`,
+        detalleCompleto: `Se registró abono ${recibo} por ${formatCOP(montoNew)} en ${record.formaPago || 'efectivo'}${factRef} el ${formatDateCO(String(record.fecha ?? ''))}.`,
+        valorAnterior: null,
+        valorNuevo: formatCOP(montoNew),
+        contieneDinero: true,
+      };
+    }
+    if (accion === 'edito') {
+      return {
+        tipoDato: 'abono',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto: `${recibo}: ${formatCOP(montoOld)} pasó a ${formatCOP(montoNew)}`,
+        detalleCompleto: `Se editó abono ${recibo}${factRef} de ${formatCOP(montoOld)} a ${formatCOP(montoNew)}.`,
+        valorAnterior: formatCOP(montoOld),
+        valorNuevo: formatCOP(montoNew),
+        contieneDinero: true,
+      };
+    }
+    return {
+      tipoDato: 'abono',
+      loteId: loteInfo.id,
+      loteNombre: loteInfo.nombre,
+      resumenCorto: `${recibo} eliminado (${formatCOP(montoNew)})${factRef}`,
+      detalleCompleto: `Se eliminó el abono ${recibo}${factRef} por ${formatCOP(montoNew)}.`,
+      valorAnterior: formatCOP(montoNew),
+      valorNuevo: 'Eliminado',
+      contieneDinero: true,
+    };
+  }
+
+  if (
+    tabla === 'gastosGenerales' ||
+    tabla === 'gastosRecurrentes' ||
+    tabla === 'costosLevante' ||
+    tabla === 'costosProduccion' ||
+    tabla === 'ventasSemanales'
+  ) {
+    if (tabla === 'gastosGenerales') {
+      const cat = context?.categoriasGasto?.find((c) => c.id === record.categoriaId);
+      const desc =
+        String(record.nombrePersonalizado || record.descripcion || cat?.nombre || 'Gasto general').trim();
+      const valNew = Number(record.valorCOP ?? 0);
+      const valOld = Number(prevRecord?.valorCOP ?? 0);
+
+      if (accion === 'creo') {
+        return {
+          tipoDato: 'gasto',
+          loteId: null,
+          loteNombre: null,
+          resumenCorto: `Gasto ${desc}: ${formatCOP(valNew)}`,
+          detalleCompleto: `Se registró gasto "${desc}" el ${formatDateCO(String(record.fecha ?? ''))} por ${formatCOP(valNew)} (${record.formaPago || 'efectivo'}).`,
+          valorAnterior: null,
+          valorNuevo: formatCOP(valNew),
+          contieneDinero: true,
+        };
+      }
+      if (accion === 'edito') {
+        if (!prevRecord?.revisadoPorAdmin && record.revisadoPorAdmin && valOld === valNew) {
+          return {
+            tipoDato: 'gasto',
+            loteId: null,
+            loteNombre: null,
+            resumenCorto: `Gasto ${desc}: aprobado (${formatCOP(valNew)})`,
+            detalleCompleto: `Se aprobó el gasto "${desc}" por ${formatCOP(valNew)}.`,
+            valorAnterior: 'Pendiente revisión',
+            valorNuevo: `Aprobado (${formatCOP(valNew)})`,
+            contieneDinero: true,
+          };
+        }
+        return {
+          tipoDato: 'gasto',
+          loteId: null,
+          loteNombre: null,
+          resumenCorto: `Gasto ${desc}: ${formatCOP(valOld)} pasó a ${formatCOP(valNew)}`,
+          detalleCompleto: `El gasto "${desc}" cambió de ${formatCOP(valOld)} a ${formatCOP(valNew)}.`,
+          valorAnterior: formatCOP(valOld),
+          valorNuevo: formatCOP(valNew),
+          contieneDinero: true,
+        };
+      }
+      return {
+        tipoDato: 'gasto',
+        loteId: null,
+        loteNombre: null,
+        resumenCorto: `Gasto ${desc} eliminado (${formatCOP(valNew)})`,
+        detalleCompleto: `Se eliminó el gasto "${desc}" por ${formatCOP(valNew)}.`,
+        valorAnterior: formatCOP(valNew),
+        valorNuevo: 'Eliminado',
+        contieneDinero: true,
+      };
+    }
+
+    if (tabla === 'gastosRecurrentes') {
+      const desc = String(record.nombrePersonalizado || record.descripcion || 'Gasto fijo').trim();
+      const valNew = Number(record.valorCOP ?? 0);
+      const valOld = Number(prevRecord?.valorCOP ?? 0);
+      return {
+        tipoDato: 'gasto',
+        loteId: null,
+        loteNombre: null,
+        resumenCorto:
+          accion === 'creo'
+            ? `Gasto fijo ${desc}: ${formatCOP(valNew)}`
+            : accion === 'edito'
+            ? `Gasto fijo ${desc}: ${formatCOP(valOld)} pasó a ${formatCOP(valNew)}`
+            : `Gasto fijo ${desc} eliminado`,
+        detalleCompleto: `Movimiento en gasto recurrente "${desc}" (${formatCOP(valNew)}, frecuencia ${record.frecuencia || '-'}).`,
+        valorAnterior: accion === 'creo' ? null : formatCOP(valOld || valNew),
+        valorNuevo: accion === 'elimino' ? 'Eliminado' : formatCOP(valNew),
+        contieneDinero: true,
+      };
+    }
+
+    const sem = Number(record.semana ?? prevRecord?.semana ?? 0);
+    const labelBase =
+      tabla === 'costosLevante'
+        ? 'Costos levante'
+        : tabla === 'costosProduccion'
+        ? 'Costos producción'
+        : 'Ventas semanales';
+    return {
+      tipoDato: 'gasto',
+      loteId: loteInfo.id,
+      loteNombre: loteInfo.nombre,
+      resumenCorto: `${labelBase} ${loteTag} Sem. ${sem}: ${accion === 'creo' ? 'creado' : accion === 'edito' ? 'actualizado' : 'eliminado'}`,
+      detalleCompleto: `Cambio en ${labelBase.toLowerCase()} de ${loteTag}, semana ${sem}.`,
+      valorAnterior: accion === 'creo' ? null : 'Registro previo',
+      valorNuevo: accion === 'elimino' ? 'Eliminado' : `Semana ${sem}`,
+      contieneDinero: true,
+    };
+  }
+
+  if (tabla === 'lotes') {
+    const num = String(record.numeroLote || prevRecord?.numeroLote || 'Lote');
+    const galpon = String(record.numeroGalpon || prevRecord?.numeroGalpon || '-');
+    const avesNew = Number(record.avesEncasetadasManual || record.pollitasRecibidas || 0);
+    const avesOld = Number(prevRecord?.avesEncasetadasManual || prevRecord?.pollitasRecibidas || 0);
+
+    if (accion === 'creo') {
+      return {
+        tipoDato: 'lote',
+        loteId: String(record.id ?? ''),
+        loteNombre: num,
+        resumenCorto: `Lote ${num} (Galpón ${galpon}): ${formatInteger(avesNew)} aves`,
+        detalleCompleto: `Se creó el lote ${num} en Galpón ${galpon} con ${formatInteger(avesNew)} aves (${record.lineaGenetica || ''}).`,
+        valorAnterior: null,
+        valorNuevo: `${formatInteger(avesNew)} aves`,
+        contieneDinero: false,
+      };
+    }
+    if (accion === 'edito') {
+      const diffs: string[] = [];
+      if (avesOld !== avesNew) diffs.push(`aves ${formatInteger(avesOld)} → ${formatInteger(avesNew)}`);
+      if (prevRecord?.numeroGalpon !== record.numeroGalpon) {
+        diffs.push(`galpón ${prevRecord?.numeroGalpon ?? '-'} → ${galpon}`);
+      }
+      if (prevRecord?.numeroLote !== record.numeroLote) {
+        diffs.push(`nombre ${prevRecord?.numeroLote ?? '-'} → ${num}`);
+      }
+      if (JSON.stringify(prevRecord?.pesosHuevoConfig) !== JSON.stringify(record.pesosHuevoConfig)) {
+        diffs.push('pesos promedio de huevo actualizados');
+      }
+      const diffTxt = diffs.length > 0 ? diffs.join(', ') : 'ficha técnica actualizada';
+      return {
+        tipoDato: 'lote',
+        loteId: String(record.id ?? ''),
+        loteNombre: num,
+        resumenCorto: `Lote ${num}: ${diffTxt}`,
+        detalleCompleto: `Se editó el lote ${num}: ${diffTxt}.`,
+        valorAnterior: `${formatInteger(avesOld)} aves · Galpón ${prevRecord?.numeroGalpon ?? '-'}`,
+        valorNuevo: `${formatInteger(avesNew)} aves · Galpón ${galpon}`,
+        contieneDinero: false,
+      };
+    }
+    return {
+      tipoDato: 'lote',
+      loteId: String(record.id ?? ''),
+      loteNombre: num,
+      resumenCorto: `Lote ${num} eliminado`,
+      detalleCompleto: `Se eliminó el lote ${num} (Galpón ${galpon}).`,
+      valorAnterior: `${num} (${formatInteger(avesNew)} aves)`,
+      valorNuevo: 'Eliminado',
+      contieneDinero: false,
+    };
+  }
+
+  if (
+    tabla === 'clasificacionesHuevo' ||
+    tabla === 'otrasSalidasHuevo' ||
+    tabla === 'ajustesBodega' ||
+    tabla === 'pedidosHuevo' ||
+    tabla === 'salidasHuevo' ||
+    tabla === 'cierresDia' ||
+    tabla === 'cierresRecogida'
+  ) {
+    const fechaTxt = formatDateCO(String(record.fecha ?? record.fechaEntrega ?? prevRecord?.fecha ?? ''));
+    if (tabla === 'clasificacionesHuevo') {
+      const totalNew = sumClasificacionHuevos(record);
+      const totalOld = sumClasificacionHuevos(prevRecord);
+      return {
+        tipoDato: 'bodega_huevo',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto:
+          accion === 'creo'
+            ? `Clasificación ${loteTag}: ${formatInteger(totalNew)} huevos (${fechaTxt})`
+            : accion === 'edito'
+            ? `Clasificación ${loteTag}: ${formatInteger(totalOld)} huevos pasó a ${formatInteger(totalNew)}`
+            : `Clasificación ${loteTag} eliminada (${formatInteger(totalNew)} huevos)`,
+        detalleCompleto: `Clasificación de huevo en ${loteTag} (${fechaTxt}): ${formatInteger(totalNew)} huevos.`,
+        valorAnterior: accion === 'creo' ? null : `${formatInteger(totalOld || totalNew)} huevos`,
+        valorNuevo: accion === 'elimino' ? 'Eliminada' : `${formatInteger(totalNew)} huevos`,
+        contieneDinero: false,
+      };
+    }
+    if (tabla === 'otrasSalidasHuevo') {
+      const huevNew = Math.round(Number(record.cantidadHuevos ?? 0));
+      const huevOld = Math.round(Number(prevRecord?.cantidadHuevos ?? 0));
+      return {
+        tipoDato: 'bodega_huevo',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto:
+          accion === 'creo'
+            ? `Salida bodega (${record.calidad}): ${formatInteger(huevNew)} huevos (${record.motivo || 'salida'})`
+            : accion === 'edito'
+            ? `Salida bodega (${record.calidad}): ${formatInteger(huevOld)} huevos pasó a ${formatInteger(huevNew)}`
+            : `Salida bodega (${record.calidad}) eliminada (${formatInteger(huevNew)} huevos)`,
+        detalleCompleto: `Salida de bodega de huevo calidad ${record.calidad} el ${fechaTxt}: ${formatInteger(huevNew)} huevos (${record.motivo || ''}).`,
+        valorAnterior: accion === 'creo' ? null : `${formatInteger(huevOld || huevNew)} huevos`,
+        valorNuevo: accion === 'elimino' ? 'Eliminada' : `${formatInteger(huevNew)} huevos`,
+        contieneDinero: false,
+      };
+    }
+    if (tabla === 'ajustesBodega') {
+      const fis = Math.round(Number(record.conteoFisicoHuevos ?? 0));
+      const sis = Math.round(Number(record.saldoSistemaHuevos ?? 0));
+      return {
+        tipoDato: 'bodega_huevo',
+        loteId: null,
+        loteNombre: null,
+        resumenCorto:
+          accion === 'elimino'
+            ? `Ajuste bodega ${record.calidad} eliminado`
+            : `Ajuste bodega ${record.calidad}: sistema ${formatInteger(sis)} pasó a ${formatInteger(fis)} huevos`,
+        detalleCompleto: `Ajuste físico en bodega calidad ${record.calidad} (${fechaTxt}): sistema ${formatInteger(sis)} huevos, conteo físico ${formatInteger(fis)} huevos.`,
+        valorAnterior: `${formatInteger(sis)} huevos`,
+        valorNuevo: accion === 'elimino' ? 'Eliminado' : `${formatInteger(fis)} huevos`,
+        contieneDinero: false,
+      };
+    }
+    if (tabla === 'pedidosHuevo') {
+      const tot = Math.round(Number(record.totalHuevos ?? 0));
+      const prevEst = String(prevRecord?.estado ?? '');
+      const newEst = String(record.estado ?? 'pendiente');
+      return {
+        tipoDato: 'bodega_huevo',
+        loteId: null,
+        loteNombre: null,
+        resumenCorto:
+          accion === 'creo'
+            ? `Pedido ${record.clienteNombre}: ${formatInteger(tot)} huevos`
+            : accion === 'edito' && prevEst !== newEst
+            ? `Pedido ${record.clienteNombre}: ${prevEst} pasó a ${newEst}`
+            : accion === 'elimino'
+            ? `Pedido ${record.clienteNombre} eliminado`
+            : `Pedido ${record.clienteNombre}: ${formatInteger(tot)} huevos actualizado`,
+        detalleCompleto: `Pedido de ${record.clienteNombre} para ${fechaTxt}: ${formatInteger(tot)} huevos (estado: ${newEst}).`,
+        valorAnterior: accion === 'creo' ? null : prevEst || `${formatInteger(tot)} huevos`,
+        valorNuevo: accion === 'elimino' ? 'Eliminado' : `${newEst} · ${formatInteger(tot)} huevos`,
+        contieneDinero: false,
+      };
+    }
+    if (tabla === 'cierresDia') {
+      const saldo = Math.round(Number(record.saldoFinalHuevos ?? 0));
+      return {
+        tipoDato: 'bodega_huevo',
+        loteId: null,
+        loteNombre: null,
+        resumenCorto: `Cierre de bodega (${fechaTxt}): saldo ${formatInteger(saldo)} huevos`,
+        detalleCompleto: `Cierre diario de bodega del ${fechaTxt} con saldo físico final de ${formatInteger(saldo)} huevos.`,
+        valorAnterior: accion === 'edito' ? `${formatInteger(Number(prevRecord?.saldoFinalHuevos ?? 0))} huevos` : null,
+        valorNuevo: `${formatInteger(saldo)} huevos`,
+        contieneDinero: false,
+      };
+    }
+    if (tabla === 'cierresRecogida') {
+      return {
+        tipoDato: 'bodega_huevo',
+        loteId: loteInfo.id,
+        loteNombre: loteInfo.nombre,
+        resumenCorto: `Cierre recogidas ${loteTag} (${fechaTxt})`,
+        detalleCompleto: `Se cerró el conteo de recogidas de ${loteTag} para el ${fechaTxt}.`,
+        valorAnterior: null,
+        valorNuevo: 'Cerrado',
+        contieneDinero: false,
+      };
+    }
+  }
+
+  if (tabla === 'movimientosConcentrado' || tabla === 'productosConcentrado') {
+    if (tabla === 'productosConcentrado') {
+      const nombre = String(record.nombre || prevRecord?.nombre || 'Concentrado');
+      return {
+        tipoDato: 'bodega_concentrado',
+        loteId: null,
+        loteNombre: null,
+        resumenCorto:
+          accion === 'creo'
+            ? `Producto concentrado creado: ${nombre}`
+            : accion === 'edito'
+            ? `Producto concentrado editado: ${nombre}`
+            : `Producto concentrado eliminado: ${nombre}`,
+        detalleCompleto: `Catálogo de concentrado "${nombre}" (${record.kgPorBulto ?? 40} kg/bulto).`,
+        valorAnterior: accion === 'creo' ? null : String(prevRecord?.nombre ?? nombre),
+        valorNuevo: accion === 'elimino' ? 'Eliminado' : nombre,
+        contieneDinero: false,
+      };
+    }
+
+    const prod = context?.productosConcentrado?.find((p) => p.id === record.productoId);
+    const prodNombre = prod?.nombre || 'Concentrado';
+    const bNew = Number(record.cantidadBultos ?? 0);
+    const bOld = Number(prevRecord?.cantidadBultos ?? 0);
+    const tipoMov =
+      record.tipo === 'entrada'
+        ? 'Entrada'
+        : record.tipo === 'otra_salida'
+        ? 'Salida'
+        : 'Ajuste';
+    const newTotalCOP = Number(record.totalCOP ?? 0);
+    const oldTotalCOP = Number(prevRecord?.totalCOP ?? 0);
+    const hasMoney =
+      newTotalCOP > 0 ||
+      oldTotalCOP > 0 ||
+      Number(record.precioPorBultoCOP ?? 0) > 0 ||
+      Number(prevRecord?.precioPorBultoCOP ?? 0) > 0 ||
+      Number(record.valorVentaCOP ?? 0) > 0 ||
+      Number(prevRecord?.valorVentaCOP ?? 0) > 0;
+    const moneyNewStr = hasMoney && newTotalCOP > 0 ? ` · ${formatCOP(newTotalCOP)}` : '';
+    const moneyOldStr = hasMoney && oldTotalCOP > 0 ? ` · ${formatCOP(oldTotalCOP)}` : '';
+
+    return {
+      tipoDato: 'bodega_concentrado',
+      loteId: null,
+      loteNombre: null,
+      resumenCorto:
+        accion === 'creo'
+          ? `${tipoMov} concentrado ${prodNombre}: ${formatNumber(bNew, 1)} bultos${moneyNewStr}`
+          : accion === 'edito'
+          ? `${tipoMov} ${prodNombre}: ${formatNumber(bOld, 1)} bultos${moneyOldStr} pasó a ${formatNumber(bNew, 1)} bultos${moneyNewStr}`
+          : `${tipoMov} concentrado ${prodNombre} eliminado (${formatNumber(bNew, 1)} bultos)`,
+      detalleCompleto: `${tipoMov} en bodega de concentrado (${prodNombre}, ${formatDateCO(String(record.fecha ?? ''))}): ${formatNumber(bNew, 1)} bultos (${formatNumber(Number(record.cantidadKg ?? 0), 1)} kg)${moneyNewStr}.`,
+      valorAnterior: accion === 'creo' ? null : `${formatNumber(bOld || bNew, 1)} bultos${moneyOldStr}`,
+      valorNuevo: accion === 'elimino' ? 'Eliminado' : `${formatNumber(bNew, 1)} bultos${moneyNewStr}`,
+      contieneDinero: hasMoney,
+    };
+  }
+
+  if (tabla === 'preciosCalidad') {
+    const cal = String(record.calidad || prevRecord?.calidad || '');
+    const pNew = Number(record.precioPorHuevoCOP ?? 0);
+    const pOld = Number(prevRecord?.precioPorHuevoCOP ?? 0);
+    if (accion === 'edito' && pNew === pOld && prevRecord?.notas === record.notas) return null;
+
+    return {
+      tipoDato: 'precio',
+      loteId: null,
+      loteNombre: null,
+      resumenCorto:
+        accion === 'creo'
+          ? `Precio ${cal}: ${formatCOP(pNew)}/huevo`
+          : accion === 'edito'
+          ? `Precio ${cal}: ${formatCOP(pOld)}/huevo pasó a ${formatCOP(pNew)}/huevo`
+          : `Precio ${cal} eliminado`,
+      detalleCompleto: `Precio de calidad ${cal}: ${formatCOP(pNew)} por huevo (${formatCOP(Number(record.precioBandejaCOP ?? pNew * 30))} por panal).`,
+      valorAnterior: accion === 'creo' ? null : `${formatCOP(pOld || pNew)}/huevo`,
+      valorNuevo: accion === 'elimino' ? 'Eliminado' : `${formatCOP(pNew)}/huevo`,
+      contieneDinero: true,
+    };
+  }
+
+  if (tabla === 'clientesHuevo') {
+    const oldPrices = JSON.stringify(prevRecord?.preciosEspeciales ?? null);
+    const newPrices = JSON.stringify(record.preciosEspeciales ?? null);
+    if (accion === 'edito' && oldPrices !== newPrices) {
+      return {
+        tipoDato: 'precio',
+        loteId: null,
+        loteNombre: null,
+        resumenCorto: `Precio especial cliente ${record.nombre || 'Cliente'} actualizado`,
+        detalleCompleto: `Se actualizaron los precios especiales de huevo para ${record.nombre || 'cliente'}.`,
+        valorAnterior: 'Precios anteriores',
+        valorNuevo: 'Precios especiales actualizados',
+        contieneDinero: true,
+      };
+    }
+    return null;
+  }
+
+  if (
+    tabla === 'registrosLevante' ||
+    tabla === 'registrosProduccion' ||
+    tabla === 'manejosSanitarios' ||
+    tabla === 'movimientosInventario'
+  ) {
+    const fechaTxt = formatDateCO(String(record.fecha ?? record.fechaEjecutada ?? ''));
+    const hasMoney =
+      Number(record.costoLote ?? 0) > 0 ||
+      Number(record.valorVentaSacosCOP ?? 0) > 0 ||
+      Number(record.descartePrecioPromedio ?? 0) > 0 ||
+      Number(record.valorPorBulto ?? 0) > 0;
+    const descBase =
+      tabla === 'manejosSanitarios'
+        ? `Manejo sanitario (${record.descripcion || 'actividad'})`
+        : tabla === 'movimientosInventario'
+        ? `Inventario (${record.categoria || ''} · ${formatNumber(Number(record.cantidad ?? 0), 1)})`
+        : tabla === 'registrosLevante'
+        ? `Aves levante ${loteTag}`
+        : `Aves producción ${loteTag}`;
+    return {
+      tipoDato: 'aves_manejo',
+      loteId: loteInfo.id,
+      loteNombre: loteInfo.nombre,
+      resumenCorto: `${descBase}: ${accion === 'creo' ? 'creado' : accion === 'edito' ? 'editado' : 'eliminado'} (${fechaTxt})`,
+      detalleCompleto: `${descBase} el ${fechaTxt} (${accion === 'creo' ? 'creación' : accion === 'edito' ? 'edición' : 'eliminación'}).`,
+      valorAnterior: accion === 'creo' ? null : 'Registro previo',
+      valorNuevo: accion === 'elimino' ? 'Eliminado' : fechaTxt,
+      contieneDinero: hasMoney,
+    };
+  }
+
+  return null;
+}
+
+export interface FilterHistorialOptions {
+  entries: HistorialCambio[];
+  rol: RolUsuario;
+  actorUid?: string | null;
+  actorNombre?: string | null;
+  hoy?: string;
+  filtroPersona?: string;
+  filtroTipoDato?: HistorialCambioTipoDato | 'todos';
+  filtroFecha?: string;
+}
+
+export function filterHistorialCambiosForRole(options: FilterHistorialOptions): HistorialCambio[] {
+  const {
+    entries,
+    rol,
+    actorUid,
+    actorNombre,
+    hoy = todayISO(),
+    filtroPersona = 'todos',
+    filtroTipoDato = 'todos',
+    filtroFecha = '',
+  } = options;
+
+  const isAdmin = rol === 'Administrador';
+  const cleanActor = cleanNombrePersona(actorNombre).toLowerCase();
+
+  return entries
+    .filter((entry) => {
+      if (!isHistorialCambioVigente(entry, hoy)) return false;
+
+      if (!isAdmin) {
+        // Regla estricta Operario: solo sus propios cambios del día y NUNCA montos de dinero
+        if (entry.contieneDinero) return false;
+        if (entry.fecha !== hoy) return false;
+        if (actorUid && entry.autorUid) {
+          if (entry.autorUid !== actorUid) return false;
+        } else {
+          if (entry.autorRol !== 'Operario') return false;
+          if (!cleanActor || cleanNombrePersona(entry.autorNombre).toLowerCase() !== cleanActor) {
+            return false;
+          }
+        }
+      } else {
+        if (filtroPersona && filtroPersona !== 'todos') {
+          if (cleanNombrePersona(entry.autorNombre).toLowerCase() !== cleanNombrePersona(filtroPersona).toLowerCase()) {
+            return false;
+          }
+        }
+        if (filtroFecha && entry.fecha !== filtroFecha) {
+          return false;
+        }
+      }
+
+      if (filtroTipoDato && filtroTipoDato !== 'todos' && entry.tipoDato !== filtroTipoDato) {
+        return false;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      const cmpTime = (b.fechaHoraISO || '').localeCompare(a.fechaHoraISO || '');
+      if (cmpTime !== 0) return cmpTime;
+      return (b.actualizadoEn || '').localeCompare(a.actualizadoEn || '');
+    });
+}
+

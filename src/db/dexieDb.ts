@@ -21,6 +21,7 @@ import {
   GastoGeneral,
   GastoRecurrente,
   GuiaGeneticaCustom,
+  HistorialCambio,
   LinkedDevice,
   Lote,
   ManejoSanitario,
@@ -47,6 +48,7 @@ import {
   buildMigratedConcentradoData,
   CALIDADES_VENTA_HUEVO,
   DEFAULT_PRECIOS_HUEVO_COP,
+  getHistorialRetentionCutoffISO,
   verifyBodegaMigrationParity,
 } from '../utils/calculations';
 import { todayISO } from '../utils/formatters';
@@ -89,6 +91,7 @@ export class GranjaContableDB extends Dexie {
   resumenesSemana!: Table<ResumenSemanaDoc, string>;
   farmMembers!: Table<FarmMember, string>;
   bitacoraBorrados!: Table<BitacoraBorrado, string>;
+  historialCambios!: Table<HistorialCambio, string>;
   conflictos!: Table<SyncConflict, string>;
   dispositivosVinculados!: Table<LinkedDevice, string>;
   usuarios!: Table<UserProfile, string>;
@@ -298,6 +301,45 @@ export class GranjaContableDB extends Dexie {
       resumenesSemana: 'id, granjaId, loteId, etapa, semana, actualizadoEn',
       farmMembers: 'id, granjaId, email, rol, activo',
       bitacoraBorrados: 'id, granjaId, creadoEn',
+      conflictos: 'id, tabla, registroId, resueltoEn',
+      dispositivosVinculados: 'id, granjaId, ultimaSincronizacionHlc',
+      usuarios: 'id, nombre, rol',
+      appMeta: 'key',
+    });
+
+    this.version(8).stores({
+      lotes: 'id, granjaId, numeroLote, actualizadoEn, eliminadoEn',
+      manejosSanitarios: 'id, granjaId, loteId, diaVida, [loteId+diaVida], actualizadoEn, eliminadoEn',
+      registrosLevante: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      registrosProduccion: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      clasificacionesHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      salidasHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      movimientosInventario: 'id, granjaId, loteId, fecha, categoria, [loteId+fecha], actualizadoEn, eliminadoEn',
+      costosLevante: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      costosProduccion: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      ventasSemanales: 'id, granjaId, loteId, semana, [loteId+semana], actualizadoEn, eliminadoEn',
+      guiasGeneticas: 'id, granjaId, lineaGenetica, etapa, semana, [lineaGenetica+etapa+semana], actualizadoEn, eliminadoEn',
+      clientesHuevo: 'id, granjaId, nombre, actualizadoEn, eliminadoEn',
+      preciosCalidad: 'id, granjaId, calidad, fechaVigencia, actualizadoEn, eliminadoEn',
+      ventasHuevo: 'id, granjaId, loteId, fecha, clienteId, [loteId+fecha], actualizadoEn, eliminadoEn',
+      cobrosAbono: 'id, granjaId, ventaId, clienteId, loteId, fecha, actualizadoEn, eliminadoEn',
+      otrasSalidasHuevo: 'id, granjaId, loteId, fecha, calidad, [loteId+fecha], actualizadoEn, eliminadoEn',
+      ajustesBodega: 'id, granjaId, fecha, calidad, actualizadoEn, eliminadoEn',
+      cierresDia: 'id, granjaId, fecha, confirmado, actualizadoEn, eliminadoEn',
+      pedidosHuevo: 'id, granjaId, fechaEntrega, clienteId, estado, actualizadoEn, eliminadoEn',
+      productosConcentrado: 'id, granjaId, fase, activo, actualizadoEn, eliminadoEn',
+      movimientosConcentrado: 'id, granjaId, productoId, fecha, tipo, actualizadoEn, eliminadoEn',
+      gastosGenerales: 'id, granjaId, fecha, categoriaId, revisadoPorAdmin, actualizadoEn, eliminadoEn',
+      gastosRecurrentes: 'id, granjaId, proximoVencimiento, activo, actualizadoEn, eliminadoEn',
+      recogidasHuevo: 'id, granjaId, loteId, fecha, [loteId+fecha], porVerificar, actualizadoEn, eliminadoEn',
+      cierresRecogida: 'id, granjaId, loteId, fecha, [loteId+fecha], cerrado, actualizadoEn, eliminadoEn',
+      registrosAlimentoDia: 'id, granjaId, loteId, fecha, [loteId+fecha], actualizadoEn, eliminadoEn',
+      alertasProductivas: 'id, granjaId, loteId, fecha, tipo, nivel, estado, [loteId+fecha], actualizadoEn, eliminadoEn',
+      syncOutbox: 'id, tableName, docId, queuedAt',
+      resumenesSemana: 'id, granjaId, loteId, etapa, semana, actualizadoEn',
+      farmMembers: 'id, granjaId, email, rol, activo',
+      bitacoraBorrados: 'id, granjaId, creadoEn',
+      historialCambios: 'id, granjaId, fecha, fechaHoraISO, autorUid, tipoDato, actualizadoEn, eliminadoEn',
       conflictos: 'id, tabla, registroId, resueltoEn',
       dispositivosVinculados: 'id, granjaId, ultimaSincronizacionHlc',
       usuarios: 'id, nombre, rol',
@@ -892,7 +934,30 @@ const SYNC_TABLE_MAP: Record<SyncTableName, Table<unknown, string>> = {
   registrosAlimentoDia: db.registrosAlimentoDia as unknown as Table<unknown, string>,
   alertasProductivas: db.alertasProductivas as unknown as Table<unknown, string>,
   resumenesSemana: db.resumenesSemana as unknown as Table<unknown, string>,
+  historialCambios: db.historialCambios as unknown as Table<unknown, string>,
 };
+
+export async function purgeExpiredHistorialLocal(
+  granjaId?: string,
+  hoy = todayISO()
+): Promise<HistorialCambio[]> {
+  try {
+    const cutoff = getHistorialRetentionCutoffISO(hoy);
+    const all = granjaId
+      ? await db.historialCambios.where('granjaId').equals(granjaId).toArray()
+      : await db.historialCambios.toArray();
+    const expired = all.filter((entry) => !entry.fecha || entry.fecha < cutoff);
+    if (expired.length === 0) return [];
+    const ids = expired.map((e) => e.id);
+    await db.transaction('rw', [db.historialCambios, db.syncOutbox], async () => {
+      await db.historialCambios.bulkDelete(ids);
+      await db.syncOutbox.bulkDelete(ids.map((id) => `historialCambios::${id}`));
+    });
+    return expired;
+  } catch {
+    return [];
+  }
+}
 
 export async function clearLocalDeletionIds(
   idsByTable: Partial<Record<SyncTableName, string[]>>,
@@ -978,6 +1043,7 @@ export async function resetAndDeleteLocalDatabase(): Promise<void> {
       db.productosConcentrado.clear(),
       db.farmMembers.clear(),
       db.bitacoraBorrados.clear(),
+      db.historialCambios.clear(),
       db.conflictos.clear(),
       db.dispositivosVinculados.clear(),
       db.appMeta.clear(),

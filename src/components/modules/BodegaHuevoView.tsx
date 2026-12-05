@@ -19,6 +19,7 @@ import {
   AjusteBodegaMotivo,
   ClasificacionHuevoDiaria,
   CobroAbono,
+  HistorialCambio,
   Lote,
   ModoVistaBodega,
   OtraSalidaHuevo,
@@ -31,6 +32,7 @@ import {
 import {
   CALIDADES_VENTA_HUEVO,
   computeBodegaEstado,
+  formatRegistroAutoria,
   getCalidadLabel,
 } from '../../utils/calculations';
 import {
@@ -61,6 +63,7 @@ interface BodegaHuevoViewProps {
   huevosPorPanal: number;
   diasAlertaVejezHuevo: number;
   modoVista: ModoVistaBodega;
+  historialPorRegistro?: Record<string, HistorialCambio[]>;
   onChangeModoVista: (modo: ModoVistaBodega) => void;
   onSaveAjuste: (ajuste: AjusteBodegaHuevo) => Promise<void>;
   onDeleteAjuste: (id: string) => Promise<void>;
@@ -91,6 +94,7 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
   huevosPorPanal,
   diasAlertaVejezHuevo,
   modoVista,
+  historialPorRegistro,
   onChangeModoVista,
   onSaveAjuste,
   onDeleteAjuste,
@@ -771,6 +775,11 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
                     Físico: {formatInteger(a.conteoFisicoHuevos)} huevos
                     {a.notas ? ` · ${a.notas}` : ''}
                   </p>
+                  {formatRegistroAutoria(a, historialPorRegistro?.[a.id]) && (
+                    <p className={FARM_UI.helperText}>
+                      {formatRegistroAutoria(a, historialPorRegistro?.[a.id])}
+                    </p>
+                  )}
                 </div>
                 {isAdmin && (
                   <button

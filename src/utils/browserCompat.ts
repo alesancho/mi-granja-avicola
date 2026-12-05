@@ -179,6 +179,7 @@ const OPERARIO_ALLOWED_OUTBOX_TABLES: ReadonlySet<SyncTableName | 'config' | 'me
   'clientesHuevo',
   'alertasProductivas',
   'resumenesSemana',
+  'historialCambios',
 ]);
 
 export function canRoleQueueOutboxTable(

@@ -29,6 +29,7 @@ import {
   clearLocalDeletionIds,
   db,
   loadSettings,
+  purgeExpiredHistorialLocal,
   purgeLocalOperationalTables,
   saveSettings,
 } from '../db/dexieDb';
@@ -74,6 +75,9 @@ import {
   GastoGeneral,
   GastoRecurrente,
   GuiaGeneticaCustom,
+  HistorialCambio,
+  HistorialCambioAccion,
+  HistorialCambioTipoDato,
   Lote,
   ManejoSanitario,
   MovimientoConcentrado,
@@ -112,13 +116,14 @@ import {
   computeMigrationParitySnapshot,
   formatConsecutiveCode,
   formatRemoteChangeNotice,
+  getHistorialRetentionCutoffISO,
   getSyncWindowStartDate,
   isPendienteNumero,
   mergeSyncCollection,
   planMigrationBatches,
   validateFarmMemberChange,
 } from '../utils/calculations';
-import { todayISO } from '../utils/formatters';
+import { addDaysISO, todayISO } from '../utils/formatters';
 import { generateFarmCode, generateUUID, nextHlc } from '../utils/hlc';
 import { SYNC_TABLES } from './syncService';
 
@@ -224,6 +229,13 @@ function buildSyncBase(
     actualizadoEn: nonEmptyStr(rec.actualizadoEn, 80, nextHlc(dispositivoId)),
     eliminadoEn: rec.eliminadoEn ? clampStr(rec.eliminadoEn, 64) : null,
     autor: nonEmptyStr(rec.autor || autor, 120, 'Usuario'),
+    ...(rec.creadoPor ? { creadoPor: clampStr(rec.creadoPor, 120) } : {}),
+    ...(rec.editadoPor !== undefined
+      ? { editadoPor: rec.editadoPor ? clampStr(rec.editadoPor, 120) : null }
+      : {}),
+    ...(rec.editadoEn !== undefined
+      ? { editadoEn: rec.editadoEn ? clampStr(rec.editadoEn, 64) : null }
+      : {}),
     autorUid,
     ...(rec.esEjemplo ? { esEjemplo: true } : {}),
     serverUpdatedAt: serverTimestamp(),
@@ -1561,6 +1573,42 @@ function buildFirestoreTargetsForRecord(params: {
     return targets;
   }
 
+  if (tableName === 'historialCambios') {
+    const h = rawRecord as unknown as HistorialCambio;
+    const isMoneyEntry =
+      Boolean(h.contieneDinero) ||
+      h.tipoDato === 'abono' ||
+      h.tipoDato === 'gasto' ||
+      h.tipoDato === 'precio';
+    if (isMoneyEntry && !isAdmin) return [];
+    const id = sanitizeId(h.id);
+    const collectionName = isMoneyEntry ? 'historial_cambios_admin' : 'historial_cambios';
+    targets.push({
+      path: `${collectionName}/${id}`,
+      data: stripUndefined({
+        ...buildSyncBase(h, id, farmId, dispId, autorNombre, autorUid),
+        eliminadoEn: null,
+        fecha: safeDateStr(h.fecha),
+        hora: nonEmptyStr(h.hora || '12:00', 10, '12:00'),
+        fechaHoraISO: nonEmptyStr(h.fechaHoraISO, 64, new Date().toISOString()),
+        autorNombre: nonEmptyStr(h.autorNombre || autorNombre, 120, 'Usuario'),
+        autorRol: h.autorRol === 'Administrador' ? 'Administrador' : 'Operario',
+        accion: h.accion,
+        tipoDato: h.tipoDato,
+        registroTabla: nonEmptyStr(h.registroTabla, 60, 'recogidasHuevo'),
+        registroId: nonEmptyStr(h.registroId, 140, id),
+        loteId: h.loteId ? clampStr(h.loteId, 140) : null,
+        loteNombre: h.loteNombre ? clampStr(h.loteNombre, 120) : null,
+        resumenCorto: nonEmptyStr(h.resumenCorto, 300, 'Cambio registrado'),
+        detalleCompleto: nonEmptyStr(h.detalleCompleto, 800, 'Cambio registrado en la granja.'),
+        valorAnterior: h.valorAnterior ? clampStr(h.valorAnterior, 240) : null,
+        valorNuevo: h.valorNuevo ? clampStr(h.valorNuevo, 240) : null,
+        contieneDinero: isMoneyEntry,
+      }),
+    });
+    return targets;
+  }
+
   // `guiasGeneticas` se empaquetan agrupadas por línea genética
   return targets;
 }
@@ -2248,6 +2296,13 @@ function baseFromSnapshotData(d: DocumentData, docId: string, farmId: string): S
     actualizadoEn: String(d.actualizadoEn || ''),
     eliminadoEn: d.eliminadoEn ? String(d.eliminadoEn) : null,
     autor: String(d.autor || 'Nube'),
+    ...(d.creadoPor ? { creadoPor: String(d.creadoPor) } : {}),
+    ...(d.editadoPor !== undefined
+      ? { editadoPor: d.editadoPor ? String(d.editadoPor) : null }
+      : {}),
+    ...(d.editadoEn !== undefined
+      ? { editadoEn: d.editadoEn ? String(d.editadoEn) : null }
+      : {}),
     ...(d.esEjemplo ? { esEjemplo: true } : {}),
   };
 }
@@ -2902,7 +2957,146 @@ export function startRealtimeCloudSync(params: {
     );
   }
 
+  // 14. Historial de cambios (90 días, inmutable y separado por rol)
+  const cutoff90 = getHistorialRetentionCutoffISO(todayISO());
+  const currentUid = firebaseAuth.currentUser?.uid || settings.cachedAuthUid || '';
+  const mapHistorialRows = (
+    rows: { id: string; data: DocumentData }[],
+    forcedMoneyFlag?: boolean
+  ): HistorialCambio[] =>
+    rows.map((r) => {
+      const d = r.data;
+      return {
+        ...baseFromSnapshotData(d, r.id, farmId),
+        eliminadoEn: null,
+        fecha: String(d.fecha || ''),
+        hora: String(d.hora || '12:00'),
+        fechaHoraISO: String(d.fechaHoraISO || d.creadoEn || ''),
+        autorNombre: String(d.autorNombre || d.autor || 'Usuario'),
+        autorRol: d.autorRol === 'Administrador' ? 'Administrador' : 'Operario',
+        autorUid: String(d.autorUid || ''),
+        accion: (d.accion || 'creo') as HistorialCambioAccion,
+        tipoDato: (d.tipoDato || 'recogida') as HistorialCambioTipoDato,
+        registroTabla: String(d.registroTabla || 'recogidasHuevo') as SyncTableName,
+        registroId: String(d.registroId || r.id),
+        loteId: d.loteId ? String(d.loteId) : null,
+        loteNombre: d.loteNombre ? String(d.loteNombre) : null,
+        resumenCorto: String(d.resumenCorto || ''),
+        detalleCompleto: String(d.detalleCompleto || ''),
+        valorAnterior: d.valorAnterior ? String(d.valorAnterior) : null,
+        valorNuevo: d.valorNuevo ? String(d.valorNuevo) : null,
+        contieneDinero:
+          typeof forcedMoneyFlag === 'boolean' ? forcedMoneyFlag : Boolean(d.contieneDinero),
+      };
+    });
+
+  const handleHistorialIncoming = async (incoming: HistorialCambio[]) => {
+    const valid = incoming.filter((e) => e.fecha >= cutoff90);
+    if (valid.length === 0) return;
+    const existingIds = new Set(await db.historialCambios.toCollection().primaryKeys());
+    const fresh = valid.filter((e) => !existingIds.has(e.id));
+    if (fresh.length === 0) return;
+    await db.historialCambios.bulkPut(fresh);
+    await purgeExpiredHistorialLocal(farmId);
+    await callbacks.onDataMerged(null);
+  };
+
+  if (isAdmin) {
+    listenCollection(
+      'historial_cambios',
+      query(
+        collection(firestoreDb, 'farms', farmId, 'historial_cambios'),
+        where('fecha', '>=', cutoff90)
+      ),
+      async (rows) => {
+        await handleHistorialIncoming(mapHistorialRows(rows, false));
+      }
+    );
+    listenCollection(
+      'historial_cambios_admin',
+      query(
+        collection(firestoreDb, 'farms', farmId, 'historial_cambios_admin'),
+        where('fecha', '>=', cutoff90)
+      ),
+      async (rows) => {
+        await handleHistorialIncoming(mapHistorialRows(rows, true));
+      }
+    );
+  } else if (currentUid) {
+    listenCollection(
+      'historial_cambios',
+      query(
+        collection(firestoreDb, 'farms', farmId, 'historial_cambios'),
+        where('autorUid', '==', currentUid),
+        where('contieneDinero', '==', false)
+      ),
+      async (rows) => {
+        await handleHistorialIncoming(mapHistorialRows(rows, false));
+      }
+    );
+  }
+
   return stopRealtimeCloudSync;
+}
+
+const HISTORIAL_PURGE_LAST_DATE_KEY = 'historial_purge_last_date_v1';
+
+export async function purgeExpiredHistorialCloudAndLocal(
+  farmId: string,
+  rol: RolUsuario
+): Promise<number> {
+  const today = todayISO();
+  const expiredLocal = await purgeExpiredHistorialLocal(farmId, today);
+  let deletedTotal = expiredLocal.length;
+
+  if (
+    rol !== 'Administrador' ||
+    !farmId ||
+    !firebaseAuth.currentUser ||
+    (typeof navigator !== 'undefined' && !navigator.onLine)
+  ) {
+    return deletedTotal;
+  }
+
+  try {
+    const lastRunRow = await db.appMeta.get(HISTORIAL_PURGE_LAST_DATE_KEY);
+    if (lastRunRow?.value === `${farmId}::${today}`) {
+      return deletedTotal;
+    }
+    const usage = await getCloudUsageStats();
+    if (usage.quotaExceededFlag) return deletedTotal;
+
+    // 91+ días para asegurar margen horario frente a serverUpdatedAt < request.time - 90d
+    const cloudCutoff = addDaysISO(getHistorialRetentionCutoffISO(today), -1);
+    const subcols = ['historial_cambios', 'historial_cambios_admin'] as const;
+    for (const sub of subcols) {
+      const qRef = query(
+        collection(firestoreDb, 'farms', farmId, sub),
+        where('fecha', '<', cloudCutoff)
+      );
+      const snap = await getDocs(qRef);
+      await trackCloudUsage({ reads: snap.size }).catch(() => undefined);
+      if (snap.empty) continue;
+      const chunks = chunkIntoBatches(snap.docs, 200);
+      for (const chunk of chunks) {
+        const batch = writeBatch(firestoreDb);
+        for (const d of chunk) {
+          batch.delete(d.ref);
+        }
+        await batch.commit();
+        await trackCloudUsage({ deletes: chunk.length }).catch(() => undefined);
+        deletedTotal += chunk.length;
+      }
+    }
+    await db.appMeta.put({
+      key: HISTORIAL_PURGE_LAST_DATE_KEY,
+      value: `${farmId}::${today}`,
+    });
+  } catch {
+    // Limpieza automática best-effort sin interrumpir flujo normal
+  }
+
+  return deletedTotal;
 }
 
 export interface DownloadFarmProgress {
@@ -2951,7 +3145,9 @@ export async function downloadFarmDataFromServer(params: {
     .trim()
     .toLowerCase();
   const windowStart = getSyncWindowStartDate(todayISO(), SYNC_WINDOW_DAYS);
-  const totalSteps = isAdmin ? 15 : 10;
+  const cutoff90 = getHistorialRetentionCutoffISO(todayISO());
+  const currentUid = firebaseAuth.currentUser?.uid || settings.cachedAuthUid || '';
+  const totalSteps = isAdmin ? 16 : 11;
   let stepIndex = 0;
 
   const report = (label: string) => {
@@ -3428,6 +3624,67 @@ export async function downloadFarmDataFromServer(params: {
     }));
   }
 
+  // 10b. Historial de cambios (últimos 90 días)
+  report('Descargando historial de cambios…');
+  const mapDownloadedHistorial = (
+    rows: { id: string; data: DocumentData }[],
+    forcedMoneyFlag: boolean
+  ): HistorialCambio[] =>
+    rows
+      .map((r) => {
+        const d = r.data;
+        return {
+          ...baseFromSnapshotData(d, r.id, farmId),
+          eliminadoEn: null,
+          fecha: String(d.fecha || ''),
+          hora: String(d.hora || '12:00'),
+          fechaHoraISO: String(d.fechaHoraISO || d.creadoEn || ''),
+          autorNombre: String(d.autorNombre || d.autor || 'Usuario'),
+          autorRol: (d.autorRol === 'Administrador' ? 'Administrador' : 'Operario') as RolUsuario,
+          autorUid: String(d.autorUid || ''),
+          accion: (d.accion || 'creo') as HistorialCambioAccion,
+          tipoDato: (d.tipoDato || 'recogida') as HistorialCambioTipoDato,
+          registroTabla: String(d.registroTabla || 'recogidasHuevo') as SyncTableName,
+          registroId: String(d.registroId || r.id),
+          loteId: d.loteId ? String(d.loteId) : null,
+          loteNombre: d.loteNombre ? String(d.loteNombre) : null,
+          resumenCorto: String(d.resumenCorto || ''),
+          detalleCompleto: String(d.detalleCompleto || ''),
+          valorAnterior: d.valorAnterior ? String(d.valorAnterior) : null,
+          valorNuevo: d.valorNuevo ? String(d.valorNuevo) : null,
+          contieneDinero: forcedMoneyFlag,
+        };
+      })
+      .filter((e) => e.fecha >= cutoff90);
+
+  let mappedHistorial: HistorialCambio[] = [];
+  if (isAdmin) {
+    const [histPubRows, histAdmRows] = await Promise.all([
+      fetchServerQuery(
+        'historial_cambios',
+        query(collection(firestoreDb, 'farms', farmId, 'historial_cambios'), where('fecha', '>=', cutoff90))
+      ),
+      fetchServerQuery(
+        'historial_cambios_admin',
+        query(collection(firestoreDb, 'farms', farmId, 'historial_cambios_admin'), where('fecha', '>=', cutoff90))
+      ),
+    ]);
+    mappedHistorial = [
+      ...mapDownloadedHistorial(histPubRows, false),
+      ...mapDownloadedHistorial(histAdmRows, true),
+    ];
+  } else if (currentUid) {
+    const histOpRows = await fetchServerQuery(
+      'historial_cambios',
+      query(
+        collection(firestoreDb, 'farms', farmId, 'historial_cambios'),
+        where('autorUid', '==', currentUid),
+        where('contieneDinero', '==', false)
+      )
+    );
+    mappedHistorial = mapDownloadedHistorial(histOpRows, false);
+  }
+
   // Guardar en Dexie SOLO después de completar las descargas del servidor
   report('Guardando datos en el teléfono…');
   if (replaceLocal) {
@@ -3436,6 +3693,7 @@ export async function downloadFarmDataFromServer(params: {
       db.productosConcentrado.clear(),
       db.guiasGeneticas.clear(),
       db.farmMembers.clear(),
+      db.historialCambios.clear(),
       ...(isAdmin ? [db.preciosCalidad.clear(), db.bitacoraBorrados.clear()] : []),
     ]);
 
@@ -3472,6 +3730,7 @@ export async function downloadFarmDataFromServer(params: {
       if (mappedVentasSem.length > 0) await db.ventasSemanales.bulkPut(mappedVentasSem);
       if (mappedBitacora.length > 0) await db.bitacoraBorrados.bulkPut(mappedBitacora);
     }
+    if (mappedHistorial.length > 0) await db.historialCambios.bulkPut(mappedHistorial);
   } else {
     if (mappedMembers.length > 0) await db.farmMembers.bulkPut(mappedMembers);
     await Promise.all([
@@ -3498,6 +3757,9 @@ export async function downloadFarmDataFromServer(params: {
     ]);
     if (mappedResumenes.length > 0) {
       await db.resumenesSemana.bulkPut(mappedResumenes);
+    }
+    if (mappedHistorial.length > 0) {
+      await db.historialCambios.bulkPut(mappedHistorial);
     }
     if (isAdmin) {
       await Promise.all([

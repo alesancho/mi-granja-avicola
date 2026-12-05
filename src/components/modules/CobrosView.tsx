@@ -16,6 +16,7 @@ import { FARM_UI } from '../../theme/farmTheme';
 import {
   ClienteHuevo,
   CobroAbono,
+  HistorialCambio,
   UserProfile,
   VentaHuevo,
 } from '../../types/farm';
@@ -24,6 +25,7 @@ import {
   VentaHuevoCalculada,
   computeCarteraPorCliente,
   computeVentasEstado,
+  formatRegistroAutoria,
   isPendienteNumero,
   validateNuevoAbono,
 } from '../../utils/calculations';
@@ -43,6 +45,7 @@ interface CobrosViewProps {
   diasAlertaCobro: number;
   nextReciboPreview?: string;
   serieDispositivo?: string;
+  historialPorRegistro?: Record<string, HistorialCambio[]>;
   onUpdateDiasAlerta: (dias: number) => void;
   onSaveAbono: (abono: CobroAbono, ventaCalc?: VentaHuevoCalculada) => Promise<void>;
   onDeleteAbono: (id: string) => Promise<void>;
@@ -62,6 +65,7 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
   diasAlertaCobro,
   nextReciboPreview = '01',
   serieDispositivo = '',
+  historialPorRegistro,
   onUpdateDiasAlerta,
   onSaveAbono,
   onDeleteAbono,
@@ -575,6 +579,11 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
                                     </span>
                                   )}
                                 </p>
+                                {formatRegistroAutoria(vp.raw, historialPorRegistro?.[vp.raw.id]) && (
+                                  <p className="mt-0.5 text-[12px] text-[#5E4630] dark:text-[#DFCEB4]">
+                                    {formatRegistroAutoria(vp.raw, historialPorRegistro?.[vp.raw.id])}
+                                  </p>
+                                )}
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 <button
@@ -627,6 +636,11 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
                                           {formatCOP(ab.montoCOP)}
                                         </strong>
                                         {ab.notas ? ` (${ab.notas})` : ''}
+                                        {formatRegistroAutoria(ab, historialPorRegistro?.[ab.id]) && (
+                                          <span className="block text-[12px] text-[#5E4630] dark:text-[#DFCEB4]">
+                                            {formatRegistroAutoria(ab, historialPorRegistro?.[ab.id])}
+                                          </span>
+                                        )}
                                       </span>
                                       <div className="flex items-center gap-1">
                                         <button

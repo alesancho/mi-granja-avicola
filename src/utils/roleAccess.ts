@@ -9,6 +9,7 @@ export const OPERARIO_EXCLUDED_CLOUD_COLLECTIONS = [
   'precios',
   'gastos',
   'bitacora_borrados',
+  'historial_cambios_admin',
 ] as const;
 
 export type MoneySubTab =

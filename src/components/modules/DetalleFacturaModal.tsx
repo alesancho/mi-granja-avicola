@@ -14,10 +14,12 @@ import { FARM_UI } from '../../theme/farmTheme';
 import {
   CobroAbono,
   FormaPagoVenta,
+  HistorialCambio,
   UserProfile,
   VentaHuevo,
 } from '../../types/farm';
 import {
+  formatRegistroAutoria,
   getCalidadLabel,
   isPendienteNumero,
   validateNuevoAbono,
@@ -34,6 +36,7 @@ interface DetalleFacturaModalProps {
   dispositivoId: string;
   huevosPorPanal?: number;
   nextReciboPreview: string;
+  historialPorRegistro?: Record<string, HistorialCambio[]>;
   onClose: () => void;
   onSaveAbono: (abono: CobroAbono, ventaCalc: VentaHuevoCalculada) => Promise<void>;
   onDeleteAbono: (abonoId: string) => Promise<void>;
@@ -51,6 +54,7 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
   dispositivoId,
   huevosPorPanal = 30,
   nextReciboPreview,
+  historialPorRegistro,
   onClose,
   onSaveAbono,
   onDeleteAbono,
@@ -198,6 +202,11 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
               {formatDateCO(v.fecha)}
               {v.horaCreacion ? ` · ${v.horaCreacion}` : ''} · {v.clienteNombre}
             </p>
+            {formatRegistroAutoria(v, historialPorRegistro?.[v.id]) && (
+              <p className="mt-0.5 text-[12px] text-[#5E4630] dark:text-[#DFCEB4]">
+                {formatRegistroAutoria(v, historialPorRegistro?.[v.id])}
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -405,6 +414,11 @@ export const DetalleFacturaModal: React.FC<DetalleFacturaModalProps> = ({
                             {ab.formaPago === 'transferencia' ? 'Transferencia' : 'Efectivo'}
                             {ab.notas ? ` · ${ab.notas}` : ''}
                           </p>
+                          {formatRegistroAutoria(ab, historialPorRegistro?.[ab.id]) && (
+                            <p className="text-[12px] text-[#5E4630] dark:text-[#DFCEB4]">
+                              {formatRegistroAutoria(ab, historialPorRegistro?.[ab.id])}
+                            </p>
+                          )}
                         </div>
                         <div className="flex items-center gap-1.5">
                           <button

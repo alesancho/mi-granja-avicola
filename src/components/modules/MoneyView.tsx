@@ -10,6 +10,7 @@ import {
   CostosParametros,
   GastoGeneral,
   GastoRecurrente,
+  HistorialCambio,
   Lote,
   MetodoCosteoHuevo,
   OtraSalidaHuevo,
@@ -25,6 +26,7 @@ import {
   CarteraClienteResumen,
   CostoLevanteCalculado,
   CostoProduccionCalculado,
+  formatRegistroAutoria,
   getCalidadLabel,
   ProduccionDiaCalculado,
   RUBROS_PRODUCCION_KEYS,
@@ -73,6 +75,7 @@ interface MoneyViewProps {
   gastosGenerales: GastoGeneral[];
   gastosRecurrentes: GastoRecurrente[];
   categoriasGastoConfig: CategoriaGastoConfig[];
+  historialPorRegistro?: Record<string, HistorialCambio[]>;
   initialTab?:
     | 'ventas'
     | 'cobros'
@@ -141,6 +144,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
   gastosGenerales,
   gastosRecurrentes,
   categoriasGastoConfig,
+  historialPorRegistro,
   initialTab,
   onSaveCostoLevante,
   onSaveCostoProduccion,
@@ -248,6 +252,9 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
                         .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} huevos`)
                         .join(' · ')}
                     </p>
+                    {formatRegistroAutoria(v) && (
+                      <p className={FARM_UI.helperText}>{formatRegistroAutoria(v)}</p>
+                    )}
                   </div>
                   <span className="shrink-0 font-bold tabular-nums">
                     {formatInteger(v.totalHuevos)} huevos
@@ -498,6 +505,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           farmWeightedAvgCostCOP={farmWeightedAvgCostCOP}
           asignacionesPorVentaId={asignacionesPorVentaId}
           isAdmin={activeUser.rol === 'Administrador'}
+          historialPorRegistro={historialPorRegistro}
           onOpenFactura={onOpenFactura}
           onShareFacturaPng={onShareFacturaPng}
           onCompletarValorVenta={onCompletarValorVenta}
@@ -517,6 +525,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           diasAlertaCobro={diasAlertaCobro}
           nextReciboPreview={nextReciboPreview}
           serieDispositivo={serieDispositivo}
+          historialPorRegistro={historialPorRegistro}
           onUpdateDiasAlerta={onUpdateDiasAlertaCobro}
           onSaveAbono={onSaveAbono}
           onDeleteAbono={onDeleteAbono}
@@ -536,6 +545,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           preciosCalidad={preciosCalidad}
           clientesHuevo={clientesHuevo}
           huevosPorPanal={huevosPorPanal}
+          historialPorRegistro={historialPorRegistro}
           onSavePrecio={onSavePrecioCalidad}
           onSavePreciosBulk={onSavePreciosBulk}
           onSaveCliente={onSaveCliente}
@@ -554,6 +564,7 @@ export const MoneyView: React.FC<MoneyViewProps> = ({
           gastosRecurrentes={gastosRecurrentes}
           ventasHuevo={ventasHuevo}
           categoriasConfig={categoriasGastoConfig}
+          historialPorRegistro={historialPorRegistro}
           onOpenNuevoGasto={onOpenNuevoGasto}
           onDeleteGasto={onDeleteGasto}
           onAprobarGasto={onAprobarGasto}

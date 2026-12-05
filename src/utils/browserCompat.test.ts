@@ -99,6 +99,7 @@ describe('browserCompat — Compatibilidad de navegador, permisos de operario y 
     expect(canRoleQueueOutboxTable('Operario', 'recogidasHuevo')).toBe(true);
     expect(canRoleQueueOutboxTable('Operario', 'registrosAlimentoDia')).toBe(true);
     expect(canRoleQueueOutboxTable('Operario', 'ventasHuevo')).toBe(true);
+    expect(canRoleQueueOutboxTable('Operario', 'historialCambios')).toBe(true);
 
     // Administrador conserva acceso total a todas las tablas
     expect(canRoleQueueOutboxTable('Administrador', 'lotes')).toBe(true);

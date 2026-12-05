@@ -11,6 +11,7 @@ import {
   FarmMember,
   GastoGeneral,
   GastoRecurrente,
+  HistorialCambio,
   Lote,
   ManejoSanitario,
   MovimientoConcentrado,
@@ -35,6 +36,7 @@ import {
   applyIdsDeletionToArray,
   assertAdminDeletionPermission,
   buildCierreWhatsAppText,
+  buildHistorialCambioDraft,
   buildLotReviewSummaries,
   buildMigratedConcentradoData,
   buildPreciosPorUnidades,
@@ -45,12 +47,16 @@ import {
   canUserEditDeleteRecogida,
   checkCleanupVersionSync,
   chunkIntoBatches,
+  clasificacionPanalesSueltosDraftToEggCounts,
+  clasificacionRecordToPanalesSueltosDraft,
+  cleanNombrePersona,
   coalesceOutboxMutations,
   computeAmortizacionAvesSemana,
   computeBodegaEstado,
   computeBodegaParaManana,
   computeCarteraPorCliente,
   computeCierresEstado,
+  computeClasificacionAvance,
   computeClasificacionDia,
   computeConcentradoEstado,
   computeCostosLevante,
@@ -71,11 +77,15 @@ import {
   decomposeRecogidaEnPanalesYSueltos,
   detectFacturacionConflicts,
   detectaPalabraConcentrado,
+  emptyClasificacionPanalesSueltosDraft,
   evaluateAlertasProductivasForLote,
   evaluateCloudQuotaStatus,
   evaluateSeguimientoAlerta3Dias,
+  filterHistorialCambiosForRole,
   formatConsecutiveCode,
+  formatRegistroAutoria,
   formatRemoteChangeNotice,
+  getHistorialRetentionCutoffISO,
   getNextFacturaNumber,
   getNextFechaRecurrente,
   getNextReciboNumber,
@@ -83,6 +93,7 @@ import {
   getPreciosProgramadosFuturos,
   getPrecioVigentePorCalidad,
   isDiaRecogidaCerrado,
+  isHistorialCambioVigente,
   isPendienteNumero,
   mergeSyncCollection,
   normalizeRecogidaPanalesSueltos,
@@ -101,7 +112,7 @@ import {
   validateSalidaConcentrado,
   verifyBodegaMigrationParity,
 } from './calculations';
-import { decomposePanalesYHuevos, formatPanalesYHuevos } from './formatters';
+import { decomposePanalesYHuevos, formatHora12CO, formatPanalesYHuevos } from './formatters';
 
 const baseMeta = (id: string, dispositivoId = 'dev-a', hlc = '0000000001000-0001-dev-a') => ({
   id,
@@ -3469,8 +3480,310 @@ describe('Utilidades de sincronización en la nube (Firebase Spark)', () => {
     expect(parseNonNegativeIntInput('abc')).toBe(0);
     expect(parseNonNegativeIntInput('')).toBe(0);
   });
+
+  it('registra historial automático con valor anterior/nuevo, formatea autoría y purga a los 90 días', () => {
+    expect(cleanNombrePersona('Carlos Pérez (Operario)')).toBe('Carlos Pérez');
+    expect(cleanNombrePersona('Alejandro (Administrador)')).toBe('Alejandro');
+
+    const horaLocal = formatHora12CO(new Date(2026, 8, 10, 16, 32).toISOString());
+    expect(horaLocal).toContain('4:32');
+    expect(horaLocal).toContain('p.');
+
+    // Autoría en tarjeta: creado y editado
+    const editedRec: RecogidaHuevo = {
+      ...baseMeta('rec-h1'),
+      creadoPor: 'Carlos Pérez',
+      editadoPor: 'Alejandro',
+      editadoEn: new Date(2026, 8, 10, 16, 32).toISOString(),
+      loteId: loteTest.id,
+      fecha: '2026-09-10',
+      hora: '08:00',
+      cantidad: 203,
+    };
+    const autoriaEdited = formatRegistroAutoria(editedRec);
+    expect(autoriaEdited).toContain('Creado por Carlos Pérez · editado por Alejandro a las 4:32');
+
+    // Autoría solo creación (sin edición)
+    const createdRec: RecogidaHuevo = {
+      ...baseMeta('rec-h2'),
+      creadoEn: new Date(2026, 8, 10, 9, 15).toISOString(),
+      creadoPor: 'María Gómez',
+      loteId: loteTest.id,
+      fecha: '2026-09-10',
+      hora: '09:15',
+      cantidad: 180,
+    };
+    expect(formatRegistroAutoria(createdRec)).toContain('Creado por María Gómez · 9:15');
+
+    // Draft de edición recogida: "Recogida Lote 3: 180 huevos pasó a 203"
+    const draftEdit = buildHistorialCambioDraft({
+      tabla: 'recogidasHuevo',
+      accion: 'edito',
+      record: { ...createdRec, cantidad: 203 },
+      prevRecord: { ...createdRec, cantidad: 180 },
+      context: { lotes: [loteTest] },
+    });
+    expect(draftEdit).not.toBeNull();
+    expect(draftEdit?.tipoDato).toBe('recogida');
+    expect(draftEdit?.resumenCorto).toBe('Recogida Lote 3: 180 huevos pasó a 203');
+    expect(draftEdit?.contieneDinero).toBe(false);
+
+    // Draft de gasto y precio marcan contieneDinero=true
+    const draftGasto = buildHistorialCambioDraft({
+      tabla: 'gastosGenerales',
+      accion: 'creo',
+      record: {
+        ...baseMeta('g-hist'),
+        fecha: '2026-09-10',
+        categoriaId: 'agua',
+        descripcion: 'Acueducto',
+        valorCOP: 120000,
+        formaPago: 'efectivo',
+        loteIds: ['GRANJA'],
+        revisadoPorAdmin: true,
+      },
+    });
+    expect(draftGasto?.tipoDato).toBe('gasto');
+    expect(draftGasto?.contieneDinero).toBe(true);
+    expect(draftGasto?.resumenCorto).toContain('120.000');
+
+    // Retención 90 días
+    expect(getHistorialRetentionCutoffISO('2026-09-10')).toBe('2026-06-12');
+    expect(isHistorialCambioVigente({ fecha: '2026-06-12', eliminadoEn: null }, '2026-09-10')).toBe(true);
+    expect(isHistorialCambioVigente({ fecha: '2026-06-11', eliminadoEn: null }, '2026-09-10')).toBe(false);
+  });
+
+  it('muestra al Administrador todo el historial y restringe al Operario a sus cambios de hoy sin dinero', () => {
+    const hoy = '2026-09-10';
+    const entries: HistorialCambio[] = [
+      {
+        ...baseMeta('h-op-hoy'),
+        fecha: hoy,
+        hora: '09:00',
+        fechaHoraISO: '2026-09-10T14:00:00.000Z',
+        autorUid: 'uid-carlos',
+        autorNombre: 'Carlos',
+        autorRol: 'Operario',
+        accion: 'creo',
+        tipoDato: 'recogida',
+        registroTabla: 'recogidasHuevo',
+        registroId: 'r1',
+        loteId: 'lote-1',
+        loteNombre: 'Lote 3',
+        resumenCorto: 'Recogida Lote 3: 203 huevos',
+        detalleCompleto: 'Detalle recogida Carlos',
+        valorAnterior: null,
+        valorNuevo: '203 huevos',
+        contieneDinero: false,
+      },
+      {
+        ...baseMeta('h-op-ayer'),
+        fecha: '2026-09-09',
+        hora: '09:00',
+        fechaHoraISO: '2026-09-09T14:00:00.000Z',
+        autorUid: 'uid-carlos',
+        autorNombre: 'Carlos',
+        autorRol: 'Operario',
+        accion: 'edito',
+        tipoDato: 'alimento',
+        registroTabla: 'registrosAlimentoDia',
+        registroId: 'a1',
+        loteId: 'lote-1',
+        loteNombre: 'Lote 3',
+        resumenCorto: 'Alimento Lote 3: 2 bultos pasó a 3 bultos',
+        detalleCompleto: 'Detalle alimento ayer',
+        valorAnterior: '2 bultos',
+        valorNuevo: '3 bultos',
+        contieneDinero: false,
+      },
+      {
+        ...baseMeta('h-op-otro'),
+        fecha: hoy,
+        hora: '10:00',
+        fechaHoraISO: '2026-09-10T15:00:00.000Z',
+        autorUid: 'uid-maria',
+        autorNombre: 'María',
+        autorRol: 'Operario',
+        accion: 'creo',
+        tipoDato: 'recogida',
+        registroTabla: 'recogidasHuevo',
+        registroId: 'r2',
+        loteId: 'lote-1',
+        loteNombre: 'Lote 3',
+        resumenCorto: 'Recogida Lote 3: 180 huevos',
+        detalleCompleto: 'Detalle recogida María',
+        valorAnterior: null,
+        valorNuevo: '180 huevos',
+        contieneDinero: false,
+      },
+      {
+        ...baseMeta('h-op-dinero-filtrado'),
+        fecha: hoy,
+        hora: '10:30',
+        fechaHoraISO: '2026-09-10T15:30:00.000Z',
+        autorUid: 'uid-carlos',
+        autorNombre: 'Carlos',
+        autorRol: 'Operario',
+        accion: 'creo',
+        tipoDato: 'gasto',
+        registroTabla: 'gastosGenerales',
+        registroId: 'g1',
+        loteId: null,
+        loteNombre: null,
+        resumenCorto: 'Gasto Transporte: $ 50.000',
+        detalleCompleto: 'Con monto',
+        valorAnterior: null,
+        valorNuevo: '$ 50.000',
+        contieneDinero: true,
+      },
+      {
+        ...baseMeta('h-admin-precio'),
+        fecha: hoy,
+        hora: '11:00',
+        fechaHoraISO: '2026-09-10T16:00:00.000Z',
+        autorUid: 'uid-admin',
+        autorNombre: 'Alejandro',
+        autorRol: 'Administrador',
+        accion: 'edito',
+        tipoDato: 'precio',
+        registroTabla: 'preciosCalidad',
+        registroId: 'p1',
+        loteId: null,
+        loteNombre: null,
+        resumenCorto: 'Precio AA: $ 500/huevo pasó a $ 550/huevo',
+        detalleCompleto: 'Cambio precio',
+        valorAnterior: '$ 500/huevo',
+        valorNuevo: '$ 550/huevo',
+        contieneDinero: true,
+      },
+      {
+        ...baseMeta('h-expirada'),
+        fecha: '2026-01-01', // > 90 días atrás
+        hora: '05:00',
+        fechaHoraISO: '2026-01-01T10:00:00.000Z',
+        autorUid: 'uid-admin',
+        autorNombre: 'Alejandro',
+        autorRol: 'Administrador',
+        accion: 'elimino',
+        tipoDato: 'lote',
+        registroTabla: 'lotes',
+        registroId: 'l-old',
+        loteId: 'l-old',
+        loteNombre: 'Lote 1',
+        resumenCorto: 'Lote 1 eliminado',
+        detalleCompleto: 'Antiguo',
+        valorAnterior: 'Lote 1',
+        valorNuevo: 'Eliminado',
+        contieneDinero: false,
+      },
+    ];
+
+    // Administrador ve cambios de ambos roles (Carlos, María, Alejandro), excluyendo >90 días, ordenado más reciente primero
+    const vistaAdmin = filterHistorialCambiosForRole({
+      entries,
+      rol: 'Administrador',
+      hoy,
+    });
+    expect(vistaAdmin.map((e) => e.id)).toEqual([
+      'h-admin-precio',
+      'h-op-dinero-filtrado',
+      'h-op-otro',
+      'h-op-hoy',
+      'h-op-ayer',
+    ]);
+
+    // Operario Carlos ve ÚNICAMENTE su cambio de hoy sin dinero
+    const vistaOperario = filterHistorialCambiosForRole({
+      entries,
+      rol: 'Operario',
+      actorUid: 'uid-carlos',
+      actorNombre: 'Carlos',
+      hoy,
+    });
+    expect(vistaOperario.map((e) => e.id)).toEqual(['h-op-hoy']);
+    expect(vistaOperario.every((e) => !e.contieneDinero)).toBe(true);
+  });
 });
 
+describe('PROMPT 22: clasificación de huevos por panales y sueltos', () => {
+  it('calcula totales por fila, faltantes (1012 de 1050 => faltan 38 = 1p y 8s) y mantiene sin clasificar', () => {
+    const draft = emptyClasificacionPanalesSueltosDraft();
+    expect(draft.AAAA).toEqual({ panales: '0', sueltos: '0' });
+    expect(draft.roto).toEqual({ panales: '0', sueltos: '0' });
 
+    draft.AAAA = { panales: '0', sueltos: '14' };
+    draft.AAA = { panales: '1', sueltos: '14' };
+    draft.AA = { panales: '18', sueltos: '4' };
+    draft.A = { panales: '12', sueltos: '24' };
+    draft.B = { panales: '0', sueltos: '26' };
 
+    const counts = clasificacionPanalesSueltosDraftToEggCounts(draft, 30);
+    expect(counts.AAAA).toBe(14);
+    expect(counts.AAA).toBe(44);
+    expect(counts.AA).toBe(544);
+    expect(counts.A).toBe(384);
+    expect(counts.B).toBe(26);
+    expect(counts.C).toBe(0);
+
+    const loteMock: Lote = {
+      ...loteTest,
+      id: 'lote-clas-22',
+      numeroLote: 'Lote 1',
+    };
+
+    const clasRec: ClasificacionHuevoDiaria = {
+      ...baseMeta('clas-22'),
+      loteId: loteMock.id,
+      fecha: '2026-09-12',
+      ...counts,
+      observaciones: '',
+    };
+
+    const resumen = computeClasificacionDia(clasRec, loteMock, 1050);
+    expect(resumen.totalProcesado).toBe(1012);
+    expect(resumen.sinClasificar).toBe(38);
+
+    const avance = computeClasificacionAvance(resumen.totalProcesado, 1050, 30);
+    expect(avance.totalClasificado).toBe(1012);
+    expect(avance.totalRecogido).toBe(1050);
+    expect(avance.faltantesHuevos).toBe(38);
+    expect(avance.faltantesPanales).toBe(1);
+    expect(avance.faltantesSueltos).toBe(8);
+    expect(avance.excedido).toBe(false);
+    expect(avance.todoClasificado).toBe(false);
+  });
+
+  it('convierte automáticamente 30+ sueltos en panales, detecta todo clasificado o exceso y restaura guardados', () => {
+    const autoConv = normalizeRecogidaPanalesSueltos(0, 35, 30);
+    expect(autoConv).toEqual({ panales: 1, sueltos: 5, totalHuevos: 35 });
+
+    const completo = computeClasificacionAvance(1050, 1050, 30);
+    expect(completo.todoClasificado).toBe(true);
+    expect(completo.excedido).toBe(false);
+    expect(completo.faltantesHuevos).toBe(0);
+    expect(completo.porcentaje).toBe(100);
+
+    const excedido = computeClasificacionAvance(1060, 1050, 30);
+    expect(excedido.excedido).toBe(true);
+    expect(excedido.excedenteHuevos).toBe(10);
+    expect(excedido.todoClasificado).toBe(false);
+
+    const restored = clasificacionRecordToPanalesSueltosDraft(
+      {
+        AAAA: 14,
+        AAA: 44,
+        AA: 544,
+        A: 384,
+        B: 26,
+      },
+      30
+    );
+    expect(restored.AAAA).toEqual({ panales: '0', sueltos: '14' });
+    expect(restored.AAA).toEqual({ panales: '1', sueltos: '14' });
+    expect(restored.AA).toEqual({ panales: '18', sueltos: '4' });
+    expect(restored.A).toEqual({ panales: '12', sueltos: '24' });
+    expect(restored.B).toEqual({ panales: '0', sueltos: '26' });
+    expect(restored.roto).toEqual({ panales: '0', sueltos: '0' });
+  });
+});
 

@@ -30,6 +30,7 @@ import { DashboardView } from './components/modules/DashboardView';
 import { DetalleFacturaModal } from './components/modules/DetalleFacturaModal';
 import { ExcelExportModal } from './components/modules/ExcelExportModal';
 import { GuiasView } from './components/modules/GuiasView';
+import { HistorialCambiosView } from './components/modules/HistorialCambiosView';
 import { InventariosView } from './components/modules/InventariosView';
 import { LotsView } from './components/modules/LotsView';
 import { ManejosView } from './components/modules/ManejosView';
@@ -58,6 +59,7 @@ import {
   loadSettings,
   migrateLegacySalidasHuevo,
   migrateRegistrosDiariosSeparados,
+  purgeExpiredHistorialLocal,
   purgeLocalOperationalTables,
   requestPersistentStorage,
   resetAndDeleteLocalDatabase,
@@ -94,6 +96,7 @@ import {
   loadFullFarmHistoryFromCloud,
   migrateAllLocalDataToCloud,
   onCloudUsageUpdate,
+  purgeExpiredHistorialCloudAndLocal,
   queueCloudSyncMutation,
   reauthenticateCurrentGoogleUser,
   resolvePendingConsecutivosOnReconnect,
@@ -141,6 +144,8 @@ import {
   GastoGeneral,
   GastoRecurrente,
   GuiaGeneticaCustom,
+  HistorialCambio,
+  HistorialCambioAccion,
   InventarioConfig,
   LinkedDevice,
   Lote,
@@ -170,6 +175,8 @@ import {
   CarteraClienteResumen,
   SYNC_WINDOW_DAYS,
   VentaHuevoCalculada,
+  buildHistorialCambioDraft,
+  cleanNombrePersona,
   computeBodegaEstado,
   computeBodegaParaManana,
   computeCarteraPorCliente,
@@ -186,6 +193,7 @@ import {
   getNextFechaRecurrente,
   getNextReciboNumber,
   isDiaRecogidaCerrado,
+  isHistorialCambioVigente,
   isPendienteNumero,
   resolveDeviceSeriesLetter,
   summarizeDeletionExampleData,
@@ -278,6 +286,7 @@ function AppContent() {
   const [farmMembers, setFarmMembers] = useState<FarmMember[]>([]);
   const [resumenesSemana, setResumenesSemana] = useState<ResumenSemanaDoc[]>([]);
   const [bitacoraBorrados, setBitacoraBorrados] = useState<BitacoraBorrado[]>([]);
+  const [historialCambios, setHistorialCambios] = useState<HistorialCambio[]>([]);
   const [deletionCheckpoint, setDeletionCheckpoint] = useState<CloudDeletionCheckpoint | null>(null);
   const [cloudDeleteProgress, setCloudDeleteProgress] = useState<{
     done: number;
@@ -373,6 +382,7 @@ function AppContent() {
 
   const reloadAllFromDexie = useCallback(async (currentSettings?: AppSettings) => {
     const cfg = currentSettings ?? (await loadSettings());
+    await purgeExpiredHistorialLocal(cfg.granjaId).catch(() => undefined);
     const [
       lotesRows,
       manejosRows,
@@ -407,6 +417,7 @@ function AppContent() {
       memberRows,
       resumenRows,
       bitacoraRows,
+      historialRows,
       savedCheckpoint,
       outboxCount,
     ] = await Promise.all([
@@ -443,6 +454,7 @@ function AppContent() {
       db.farmMembers.toArray(),
       db.resumenesSemana.toArray(),
       db.bitacoraBorrados.toArray(),
+      db.historialCambios.toArray(),
       getSavedDeletionCheckpoint(),
       db.syncOutbox.count(),
     ]);
@@ -499,6 +511,11 @@ function AppContent() {
     setFarmMembers(memberRows.filter((m) => !m.eliminadoEn));
     setResumenesSemana(resumenRows.filter((r) => !r.eliminadoEn));
     setBitacoraBorrados([...bitacoraRows].sort((a, b) => b.creadoEn.localeCompare(a.creadoEn)));
+    setHistorialCambios(
+      historialRows
+        .filter((h) => !h.eliminadoEn && isHistorialCambioVigente(h))
+        .sort((a, b) => (b.fechaHoraISO || '').localeCompare(a.fechaHoraISO || ''))
+    );
     setDeletionCheckpoint(savedCheckpoint);
     const localUnsynced = await countUnsyncedChanges(nextCfg);
     setUnsyncedCount(Math.max(outboxCount, localUnsynced));
@@ -629,6 +646,7 @@ function AppContent() {
           db.preciosCalidad.clear().catch(() => undefined),
           db.productosConcentrado.clear().catch(() => undefined),
           db.guiasGeneticas.clear().catch(() => undefined),
+          db.historialCambios.clear().catch(() => undefined),
           db.syncOutbox.clear().catch(() => undefined),
         ]);
       } else if (isNonOwner) {
@@ -814,6 +832,7 @@ function AppContent() {
 
       if (online) {
         void flushOutboxNow();
+        void purgeExpiredHistorialCloudAndLocal(params.farmId, params.member.rol);
         if (params.member.rol === 'Administrador') {
           void resolvePendingConsecutivosOnReconnect(
             effectiveSettings,
@@ -913,6 +932,9 @@ function AppContent() {
       }));
       await flushOutboxNow();
       const curCfg = await loadSettings();
+      if (curCfg.granjaId && curCfg.cachedAuthRole) {
+        void purgeExpiredHistorialCloudAndLocal(curCfg.granjaId, curCfg.cachedAuthRole);
+      }
       if (curCfg.cachedAuthRole === 'Administrador' && curCfg.cachedAuthName) {
         const resolved = await resolvePendingConsecutivosOnReconnect(
           curCfg,
@@ -1313,6 +1335,120 @@ function AppContent() {
     return map;
   }, [lotes, registrosLevante]);
 
+  const historialPorRegistro = useMemo(() => {
+    const isAdmin = activeUser.rol === 'Administrador';
+    const map: Record<string, HistorialCambio[]> = {};
+    for (const h of historialCambios) {
+      if (h.eliminadoEn) continue;
+      if (!isAdmin && h.contieneDinero) continue;
+      const key = h.registroId;
+      if (!key) continue;
+      if (!map[key]) map[key] = [];
+      map[key].push(h);
+    }
+    return map;
+  }, [historialCambios, activeUser.rol]);
+
+  const stampSyncMeta = useCallback(
+    <T extends SyncMeta>(
+      rec: T,
+      prev?: (SyncMeta & Record<string, unknown>) | null
+    ): T => {
+      const actorClean = cleanNombrePersona(activeUser.nombre) || activeUser.nombre;
+      if (prev && !prev.eliminadoEn) {
+        return {
+          ...rec,
+          creadoPor: prev.creadoPor || rec.creadoPor || cleanNombrePersona(prev.autor) || actorClean,
+          editadoPor: actorClean,
+          editadoEn: new Date().toISOString(),
+        };
+      }
+      return {
+        ...rec,
+        creadoPor: rec.creadoPor || actorClean,
+        editadoPor: rec.editadoPor ?? null,
+        editadoEn: rec.editadoEn ?? null,
+      };
+    },
+    [activeUser.nombre]
+  );
+
+  const recordHistorialCambio = useCallback(
+    async (
+      tabla: SyncTableName,
+      accion: HistorialCambioAccion,
+      record: Record<string, unknown>,
+      prevRecord?: Record<string, unknown> | null
+    ) => {
+      const draft = buildHistorialCambioDraft({
+        tabla,
+        accion,
+        record,
+        prevRecord,
+        context: {
+          lotes,
+          productosConcentrado,
+          clientes: clientesHuevo,
+          ventas: ventasHuevo,
+          categoriasGasto: categoriasGastoConfig,
+        },
+      });
+      if (!draft) return;
+
+      const nowISO = new Date().toISOString();
+      const nowLocal = new Date();
+      const horaHHmm = `${String(nowLocal.getHours()).padStart(2, '0')}:${String(
+        nowLocal.getMinutes()
+      ).padStart(2, '0')}`;
+      const actorClean = cleanNombrePersona(activeUser.nombre) || activeUser.nombre;
+      const entry: HistorialCambio = {
+        id: generateUUID(),
+        granjaId: settings.granjaId,
+        dispositivoId: settings.dispositivoId,
+        creadoEn: nowISO,
+        actualizadoEn: nextHlc(settings.dispositivoId),
+        eliminadoEn: null,
+        autor: `${actorClean} (${activeUser.rol})`,
+        creadoPor: actorClean,
+        editadoPor: null,
+        editadoEn: null,
+        fecha: todayISO(),
+        hora: horaHHmm,
+        fechaHoraISO: nowISO,
+        autorNombre: actorClean,
+        autorRol: activeUser.rol,
+        autorUid: firebaseUser?.uid || settings.cachedAuthUid || activeUser.id,
+        accion,
+        tipoDato: draft.tipoDato,
+        registroTabla: tabla,
+        registroId: String(record.id ?? prevRecord?.id ?? ''),
+        loteId: draft.loteId,
+        loteNombre: draft.loteNombre,
+        resumenCorto: draft.resumenCorto,
+        detalleCompleto: draft.detalleCompleto,
+        valorAnterior: draft.valorAnterior,
+        valorNuevo: draft.valorNuevo,
+        contieneDinero: draft.contieneDinero,
+      };
+      await db.historialCambios.put(entry);
+      void queueCloudSyncMutation('historialCambios', entry.id, settings.granjaId, 'upsert');
+    },
+    [
+      activeUser.id,
+      activeUser.nombre,
+      activeUser.rol,
+      categoriasGastoConfig,
+      clientesHuevo,
+      firebaseUser?.uid,
+      lotes,
+      productosConcentrado,
+      settings.cachedAuthUid,
+      settings.dispositivoId,
+      settings.granjaId,
+      ventasHuevo,
+    ]
+  );
+
   // Helpers genéricos de guardado con Undo, borrado lógico y cola de sincronización nube
   const putSyncRecord = useCallback(
     async <T extends SyncMeta>(
@@ -1322,17 +1458,24 @@ function AppContent() {
       silent = false
     ) => {
       const prev = (await db.table(tabla).get(rec.id)) as (SyncMeta & Record<string, unknown>) | undefined;
-      await db.table(tabla).put(rec);
-      void queueCloudSyncMutation(tabla, rec.id, rec.granjaId || settings.granjaId, 'upsert');
+      const stampedRec = stampSyncMeta(rec, prev);
+      await db.table(tabla).put(stampedRec);
+      void queueCloudSyncMutation(tabla, stampedRec.id, stampedRec.granjaId || settings.granjaId, 'upsert');
+      await recordHistorialCambio(
+        tabla,
+        prev && !prev.eliminadoEn ? 'edito' : 'creo',
+        stampedRec as unknown as Record<string, unknown>,
+        prev ?? null
+      );
       if (
         (tabla === 'registrosLevante' ||
           tabla === 'registrosProduccion' ||
           tabla === 'clasificacionesHuevo') &&
-        'loteId' in rec &&
-        typeof (rec as unknown as { loteId?: unknown }).loteId === 'string'
+        'loteId' in stampedRec &&
+        typeof (stampedRec as unknown as { loteId?: unknown }).loteId === 'string'
       ) {
         void syncResumenesSemanaForLote(
-          (rec as unknown as { loteId: string }).loteId,
+          (stampedRec as unknown as { loteId: string }).loteId,
           settings,
           `${activeUser.nombre} (${activeUser.rol})`
         );
@@ -1342,12 +1485,20 @@ function AppContent() {
         showToast(undoLabel, {
           tabla,
           prevRecord: prev ?? null,
-          newRecordId: rec.id,
+          newRecordId: stampedRec.id,
           label: undoLabel,
         });
       }
     },
-    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast]
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      recordHistorialCambio,
+      reloadAllFromDexie,
+      settings,
+      showToast,
+      stampSyncMeta,
+    ]
   );
 
   const softDeleteSyncRecord = useCallback(
@@ -1364,6 +1515,7 @@ function AppContent() {
       };
       await db.table(tabla).put(deleted);
       void queueCloudSyncMutation(tabla, id, prev.granjaId || settings.granjaId, 'delete');
+      await recordHistorialCambio(tabla, 'elimino', deleted, prev);
       const loteId = typeof prev.loteId === 'string' ? prev.loteId : null;
       if (
         loteId &&
@@ -1388,7 +1540,7 @@ function AppContent() {
         label,
       });
     },
-    [activeUser, reloadAllFromDexie, settings, showToast]
+    [activeUser, recordHistorialCambio, reloadAllFromDexie, settings, showToast]
   );
 
   // Evalúa alertas productivas (caída de postura, bajo guía, consumo y mortalidad) y dispara notificación del navegador si está activa
@@ -1666,12 +1818,15 @@ function AppContent() {
         avesVivas,
       });
 
-      const recFinal: RecogidaHuevo = {
-        ...rec,
-        porVerificar: val.supera100Dia,
-        verificadoConfirmado: val.supera100Dia ? false : rec.verificadoConfirmado,
-        verificadoNota: val.supera100Dia ? '' : rec.verificadoNota ?? '',
-      };
+      const recFinal = stampSyncMeta<RecogidaHuevo>(
+        {
+          ...rec,
+          porVerificar: val.supera100Dia,
+          verificadoConfirmado: val.supera100Dia ? false : rec.verificadoConfirmado,
+          verificadoNota: val.supera100Dia ? '' : rec.verificadoNota ?? '',
+        },
+        prev
+      );
 
       const extraOps: UndoExtraOp[] = [];
       const siblingUpdates: RecogidaHuevo[] = [];
@@ -1692,6 +1847,12 @@ function AppContent() {
 
       await db.recogidasHuevo.bulkPut([recFinal, ...siblingUpdates]);
       void queueCloudSyncMutation('recogidasHuevo', recFinal.id, settings.granjaId, 'upsert');
+      await recordHistorialCambio(
+        'recogidasHuevo',
+        prev && !prev.eliminadoEn ? 'edito' : 'creo',
+        recFinal as unknown as Record<string, unknown>,
+        prev ?? null
+      );
       for (const sib of siblingUpdates) {
         void queueCloudSyncMutation('recogidasHuevo', sib.id, settings.granjaId, 'upsert');
       }
@@ -1737,9 +1898,11 @@ function AppContent() {
       alertasConfig,
       cierresRecogida,
       computeAvesVivasParaFecha,
+      recordHistorialCambio,
       reloadAllFromDexie,
       settings,
       showToast,
+      stampSyncMeta,
       syncAlertasProductivasForDates,
       triggerEggDrop,
     ]
@@ -1789,6 +1952,12 @@ function AppContent() {
 
       await db.recogidasHuevo.bulkPut([deleted, ...siblingUpdates]);
       void queueCloudSyncMutation('recogidasHuevo', deleted.id, settings.granjaId, 'delete');
+      await recordHistorialCambio(
+        'recogidasHuevo',
+        'elimino',
+        deleted as unknown as Record<string, unknown>,
+        prev as unknown as Record<string, unknown>
+      );
       for (const sib of siblingUpdates) {
         void queueCloudSyncMutation('recogidasHuevo', sib.id, settings.granjaId, 'upsert');
       }
@@ -1823,6 +1992,7 @@ function AppContent() {
       alertasConfig,
       cierresRecogida,
       computeAvesVivasParaFecha,
+      recordHistorialCambio,
       reloadAllFromDexie,
       settings,
       showToast,
@@ -1840,24 +2010,48 @@ function AppContent() {
       if (rows.length === 0) return;
 
       const nowISO = new Date().toISOString();
-      const updated = rows.map((r) => ({
-        ...r,
-        porVerificar: false,
-        verificadoConfirmado: true,
-        verificadoNota: cleanNota,
-        verificadoPor: `${activeUser.nombre} (${activeUser.rol})`,
-        verificadoEn: nowISO,
-        actualizadoEn: nextHlc(settings.dispositivoId),
-      }));
+      const updated = rows.map((r) =>
+        stampSyncMeta<RecogidaHuevo>(
+          {
+            ...r,
+            porVerificar: false,
+            verificadoConfirmado: true,
+            verificadoNota: cleanNota,
+            verificadoPor: `${activeUser.nombre} (${activeUser.rol})`,
+            verificadoEn: nowISO,
+            actualizadoEn: nextHlc(settings.dispositivoId),
+          },
+          r as unknown as SyncMeta & Record<string, unknown>
+        )
+      );
       await db.recogidasHuevo.bulkPut(updated);
-      for (const u of updated) {
+      for (let i = 0; i < updated.length; i++) {
+        const u = updated[i];
+        const prevRow = rows[i];
         void queueCloudSyncMutation('recogidasHuevo', u.id, settings.granjaId, 'upsert');
+        if (!prevRow.verificadoConfirmado) {
+          await recordHistorialCambio(
+            'recogidasHuevo',
+            'edito',
+            u as unknown as Record<string, unknown>,
+            prevRow as unknown as Record<string, unknown>
+          );
+        }
       }
       await reloadAllFromDexie(settings);
       showToast('Conteo confirmado con nota. Ya cuenta para promedios y alertas.');
       await syncAlertasProductivasForDates(loteId, [fecha]);
     },
-    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast, syncAlertasProductivasForDates]
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      recordHistorialCambio,
+      reloadAllFromDexie,
+      settings,
+      showToast,
+      stampSyncMeta,
+      syncAlertasProductivasForDates,
+    ]
   );
 
   const handleCerrarRecogidasDia = useCallback(
@@ -1866,23 +2060,32 @@ function AppContent() {
       const existing = await db.cierresRecogida.get(id);
       const nowISO = new Date().toISOString();
       const hora = new Date().toTimeString().slice(0, 5);
-      const cierre: CierreRecogidaLote = {
-        id,
-        granjaId: settings.granjaId,
-        dispositivoId: settings.dispositivoId,
-        creadoEn: existing?.creadoEn ?? nowISO,
-        actualizadoEn: nextHlc(settings.dispositivoId),
-        eliminadoEn: null,
-        autor: `${activeUser.nombre} (${activeUser.rol})`,
-        loteId,
-        fecha,
-        cerrado: true,
-        cerradoHora: hora,
-        cerradoPor: `${activeUser.nombre} (${activeUser.rol})`,
-        cerradoEn: nowISO,
-      };
+      const cierre = stampSyncMeta<CierreRecogidaLote>(
+        {
+          id,
+          granjaId: settings.granjaId,
+          dispositivoId: settings.dispositivoId,
+          creadoEn: existing?.creadoEn ?? nowISO,
+          actualizadoEn: nextHlc(settings.dispositivoId),
+          eliminadoEn: null,
+          autor: `${activeUser.nombre} (${activeUser.rol})`,
+          loteId,
+          fecha,
+          cerrado: true,
+          cerradoHora: hora,
+          cerradoPor: `${activeUser.nombre} (${activeUser.rol})`,
+          cerradoEn: nowISO,
+        },
+        existing as unknown as (SyncMeta & Record<string, unknown>) | undefined
+      );
       await db.cierresRecogida.put(cierre);
       void queueCloudSyncMutation('cierresRecogida', cierre.id, settings.granjaId, 'upsert');
+      await recordHistorialCambio(
+        'cierresRecogida',
+        existing && !existing.eliminadoEn ? 'edito' : 'creo',
+        cierre as unknown as Record<string, unknown>,
+        (existing as unknown as Record<string, unknown>) ?? null
+      );
       void syncResumenesSemanaForLote(
         loteId,
         settings,
@@ -1895,9 +2098,11 @@ function AppContent() {
     [
       activeUser.nombre,
       activeUser.rol,
+      recordHistorialCambio,
       reloadAllFromDexie,
       settings,
       showToast,
+      stampSyncMeta,
       syncAlertasProductivasForDates,
     ]
   );
@@ -2088,28 +2293,44 @@ function AppContent() {
         deviceSerieLetra,
         localAbonos: latestAbonos,
       });
-      const abonoConRecibo: CobroAbono = {
+      const abonoConRecibo = stampSyncMeta<CobroAbono>({
         ...abono,
         numeroRecibo: freshRecibo.numeroRecibo,
         serieDispositivo: freshRecibo.serieDispositivo,
         numeroPendiente: freshRecibo.numeroPendiente,
-      };
+      });
       await db.cobrosAbono.put(abonoConRecibo);
       void queueCloudSyncMutation('cobrosAbono', abonoConRecibo.id, settings.granjaId, 'upsert', true);
+      await recordHistorialCambio(
+        'cobrosAbono',
+        'creo',
+        abonoConRecibo as unknown as Record<string, unknown>,
+        null
+      );
 
       const nuevoSaldo = Math.max(0, latestCalc.saldoPorCobrarCOP - abonoConRecibo.montoCOP);
       let closedVentaMsg = '';
       if (nuevoSaldo === 0) {
-        await db.ventasHuevo.put({
-          ...latestVenta,
-          estado: 'pagada_cerrada',
-          fechaCancelacion: abonoConRecibo.fecha,
-          reabiertaEn: null,
-          actualizadoEn: nextHlc(settings.dispositivoId),
-          dispositivoId: settings.dispositivoId,
-          autor: `${activeUser.nombre} (${activeUser.rol})`,
-        });
+        const closedVenta = stampSyncMeta<VentaHuevo>(
+          {
+            ...latestVenta,
+            estado: 'pagada_cerrada',
+            fechaCancelacion: abonoConRecibo.fecha,
+            reabiertaEn: null,
+            actualizadoEn: nextHlc(settings.dispositivoId),
+            dispositivoId: settings.dispositivoId,
+            autor: `${activeUser.nombre} (${activeUser.rol})`,
+          },
+          latestVenta as unknown as SyncMeta & Record<string, unknown>
+        );
+        await db.ventasHuevo.put(closedVenta);
         void queueCloudSyncMutation('ventasHuevo', latestVenta.id, settings.granjaId, 'upsert', true);
+        await recordHistorialCambio(
+          'ventasHuevo',
+          'edito',
+          closedVenta as unknown as Record<string, unknown>,
+          latestVenta as unknown as Record<string, unknown>
+        );
         closedVentaMsg = ' Factura pagada y cerrada automáticamente.';
       }
 
@@ -2147,9 +2368,11 @@ function AppContent() {
       activeUser.rol,
       deviceSerieLetra,
       openAbonoPng,
+      recordHistorialCambio,
       reloadAllFromDexie,
       settings,
       showToast,
+      stampSyncMeta,
     ]
   );
 
@@ -2158,14 +2381,21 @@ function AppContent() {
       const prevAbono = await db.cobrosAbono.get(abonoId);
       if (!prevAbono) return;
       const now = new Date().toISOString();
-      await db.cobrosAbono.put({
+      const deletedAbono: CobroAbono = {
         ...prevAbono,
         eliminadoEn: now,
         actualizadoEn: nextHlc(settings.dispositivoId),
         dispositivoId: settings.dispositivoId,
         autor: `${activeUser.nombre} (${activeUser.rol})`,
-      });
+      };
+      await db.cobrosAbono.put(deletedAbono);
       void queueCloudSyncMutation('cobrosAbono', abonoId, settings.granjaId, 'delete');
+      await recordHistorialCambio(
+        'cobrosAbono',
+        'elimino',
+        deletedAbono as unknown as Record<string, unknown>,
+        prevAbono as unknown as Record<string, unknown>
+      );
 
       const parentVenta = await db.ventasHuevo.get(prevAbono.ventaId);
       if (parentVenta && !parentVenta.eliminadoEn && parentVenta.estado === 'pagada_cerrada') {
@@ -2180,15 +2410,25 @@ function AppContent() {
           { includeAnuladas: true }
         )[0];
         if (recalc && recalc.saldoPorCobrarCOP > 0) {
-          await db.ventasHuevo.put({
-            ...parentVenta,
-            estado: 'pendiente',
-            fechaCancelacion: null,
-            actualizadoEn: nextHlc(settings.dispositivoId),
-            dispositivoId: settings.dispositivoId,
-            autor: `${activeUser.nombre} (${activeUser.rol})`,
-          });
+          const reopenedVenta = stampSyncMeta<VentaHuevo>(
+            {
+              ...parentVenta,
+              estado: 'pendiente',
+              fechaCancelacion: null,
+              actualizadoEn: nextHlc(settings.dispositivoId),
+              dispositivoId: settings.dispositivoId,
+              autor: `${activeUser.nombre} (${activeUser.rol})`,
+            },
+            parentVenta as unknown as SyncMeta & Record<string, unknown>
+          );
+          await db.ventasHuevo.put(reopenedVenta);
           void queueCloudSyncMutation('ventasHuevo', parentVenta.id, settings.granjaId, 'upsert');
+          await recordHistorialCambio(
+            'ventasHuevo',
+            'edito',
+            reopenedVenta as unknown as Record<string, unknown>,
+            parentVenta as unknown as Record<string, unknown>
+          );
         }
       }
 
@@ -2200,7 +2440,15 @@ function AppContent() {
         label: 'Abono eliminado.',
       });
     },
-    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast]
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      recordHistorialCambio,
+      reloadAllFromDexie,
+      settings,
+      showToast,
+      stampSyncMeta,
+    ]
   );
 
   const handleAnularFactura = useCallback(
@@ -2211,23 +2459,41 @@ function AppContent() {
       }
       const prev = await db.ventasHuevo.get(ventaId);
       if (!prev || prev.eliminadoEn) return;
-      await db.ventasHuevo.put({
-        ...prev,
-        estado: 'anulada',
-        motivoAnulacion: motivo.trim(),
-        anuladaEn: new Date().toISOString(),
-        anuladaPor: `${activeUser.nombre} (${activeUser.rol})`,
-        actualizadoEn: nextHlc(settings.dispositivoId),
-        dispositivoId: settings.dispositivoId,
-        autor: `${activeUser.nombre} (${activeUser.rol})`,
-      });
+      const updated = stampSyncMeta<VentaHuevo>(
+        {
+          ...prev,
+          estado: 'anulada',
+          motivoAnulacion: motivo.trim(),
+          anuladaEn: new Date().toISOString(),
+          anuladaPor: `${activeUser.nombre} (${activeUser.rol})`,
+          actualizadoEn: nextHlc(settings.dispositivoId),
+          dispositivoId: settings.dispositivoId,
+          autor: `${activeUser.nombre} (${activeUser.rol})`,
+        },
+        prev as unknown as SyncMeta & Record<string, unknown>
+      );
+      await db.ventasHuevo.put(updated);
       void queueCloudSyncMutation('ventasHuevo', ventaId, settings.granjaId, 'upsert', true);
+      await recordHistorialCambio(
+        'ventasHuevo',
+        'edito',
+        updated as unknown as Record<string, unknown>,
+        prev as unknown as Record<string, unknown>
+      );
       await reloadAllFromDexie(settings);
       showToast(
         `Factura N° ${prev.numeroFactura || 'S/N'} anulada. Huevos devueltos a Bodega.`
       );
     },
-    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast]
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      recordHistorialCambio,
+      reloadAllFromDexie,
+      settings,
+      showToast,
+      stampSyncMeta,
+    ]
   );
 
   const handleReabrirFactura = useCallback(
@@ -2238,22 +2504,40 @@ function AppContent() {
       }
       const prev = await db.ventasHuevo.get(ventaId);
       if (!prev || prev.eliminadoEn) return;
-      await db.ventasHuevo.put({
-        ...prev,
-        estado: 'pendiente',
-        reabiertaEn: new Date().toISOString(),
-        reabiertaPor: `${activeUser.nombre} (${activeUser.rol})`,
-        motivoReapertura: motivo.trim(),
-        fechaCancelacion: null,
-        actualizadoEn: nextHlc(settings.dispositivoId),
-        dispositivoId: settings.dispositivoId,
-        autor: `${activeUser.nombre} (${activeUser.rol})`,
-      });
+      const updated = stampSyncMeta<VentaHuevo>(
+        {
+          ...prev,
+          estado: 'pendiente',
+          reabiertaEn: new Date().toISOString(),
+          reabiertaPor: `${activeUser.nombre} (${activeUser.rol})`,
+          motivoReapertura: motivo.trim(),
+          fechaCancelacion: null,
+          actualizadoEn: nextHlc(settings.dispositivoId),
+          dispositivoId: settings.dispositivoId,
+          autor: `${activeUser.nombre} (${activeUser.rol})`,
+        },
+        prev as unknown as SyncMeta & Record<string, unknown>
+      );
+      await db.ventasHuevo.put(updated);
       void queueCloudSyncMutation('ventasHuevo', ventaId, settings.granjaId, 'upsert', true);
+      await recordHistorialCambio(
+        'ventasHuevo',
+        'edito',
+        updated as unknown as Record<string, unknown>,
+        prev as unknown as Record<string, unknown>
+      );
       await reloadAllFromDexie(settings);
       showToast(`Factura N° ${prev.numeroFactura || 'S/N'} reabierta.`);
     },
-    [activeUser.nombre, activeUser.rol, reloadAllFromDexie, settings, showToast]
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      recordHistorialCambio,
+      reloadAllFromDexie,
+      settings,
+      showToast,
+      stampSyncMeta,
+    ]
   );
 
   const handleUndo = async () => {
@@ -2267,12 +2551,19 @@ function AppContent() {
       ...(undoEntry.extraOps ?? []),
     ];
     for (const op of ops) {
+      const currentBeforeUndo = (await db.table(op.tabla).get(op.newRecordId)) as
+        | (SyncMeta & Record<string, unknown>)
+        | undefined;
       if (op.prevRecord) {
-        await db.table(op.tabla).put({
+        const restored = {
           ...op.prevRecord,
           actualizadoEn: nextHlc(settings.dispositivoId),
-        });
+        };
+        await db.table(op.tabla).put(restored);
         void queueCloudSyncMutation(op.tabla, op.newRecordId, settings.granjaId, 'upsert');
+        if (currentBeforeUndo) {
+          await recordHistorialCambio(op.tabla, 'edito', restored, currentBeforeUndo);
+        }
         const loteId = typeof op.prevRecord.loteId === 'string' ? op.prevRecord.loteId : null;
         if (
           loteId &&
@@ -2292,6 +2583,9 @@ function AppContent() {
       } else {
         await db.table(op.tabla).delete(op.newRecordId);
         void queueCloudSyncMutation(op.tabla, op.newRecordId, settings.granjaId, 'delete');
+        if (currentBeforeUndo) {
+          await recordHistorialCambio(op.tabla, 'elimino', currentBeforeUndo, currentBeforeUndo);
+        }
       }
     }
     setUndoEntry(null);
@@ -3857,6 +4151,7 @@ function AppContent() {
           huevosPorPanal={huevosPorPanal}
           diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
           modoVista={settings.modoVistaBodega}
+          historialPorRegistro={historialPorRegistro}
           onChangeModoVista={(modo) => handleUpdateSettings({ modoVistaBodega: modo })}
           onSaveAjuste={(ajuste) =>
             putSyncRecord('ajustesBodega', ajuste, 'Ajuste de inventario en bodega guardado.')
@@ -3927,6 +4222,7 @@ function AppContent() {
           dispositivoId={settings.dispositivoId}
           activeUser={activeUser}
           avesEncasetadasByLote={avesEncasetadasByLote}
+          historialPorRegistro={historialPorRegistro}
           onSelectLote={async (id) => {
             await handleUpdateSettings({ activeLoteId: id });
           }}
@@ -3957,6 +4253,7 @@ function AppContent() {
           registrosLevante={registrosLevante}
           registrosProduccion={registrosProduccion}
           registrosAlimentoDia={registrosAlimentoDia}
+          historialPorRegistro={historialPorRegistro}
           onSaveProducto={(prod) =>
             putSyncRecord(
               'productosConcentrado',
@@ -3978,6 +4275,17 @@ function AppContent() {
               editingMov: editingMov ?? null,
             })
           }
+        />
+      );
+    }
+
+    if (subVistaMas === 'historial') {
+      return (
+        <HistorialCambiosView
+          entries={historialCambios}
+          activeUser={activeUser}
+          actorUid={firebaseUser?.uid || settings.cachedAuthUid || activeUser.id}
+          farmMembers={farmMembers}
         />
       );
     }
@@ -4290,6 +4598,7 @@ function AppContent() {
           dispositivoId={settings.dispositivoId}
           activeUser={activeUser}
           avesEncasetadasByLote={{}}
+          historialPorRegistro={historialPorRegistro}
           onSelectLote={async (id) => handleUpdateSettings({ activeLoteId: id })}
           onSaveLote={async (lote) => {
             await putSyncRecord('lotes', lote, `Lote ${lote.numeroLote} creado.`);
@@ -4398,6 +4707,7 @@ function AppContent() {
           alertasConfig={alertasConfig}
           huevosPorPanal={huevosPorPanal}
           huevosEnBodegaTotalHuevos={bodegaEstado.totalSaldoActualHuevos}
+          historialPorRegistro={historialPorRegistro}
           onOpenBodegaHuevo={() => goToTab('mas', 'bodega')}
           onOpenBodegaConcentrado={() => goToTab('mas', 'concentrado')}
           offlineBanner={<OfflineStatusBanner />}
@@ -4543,6 +4853,7 @@ function AppContent() {
         nextReciboPreview={nextReciboPreview.numeroRecibo}
         serieDispositivo={deviceSerieLetra}
         gastosGenerales={gastosGenerales}
+        historialPorRegistro={historialPorRegistro}
         gastosRecurrentes={gastosRecurrentes}
         categoriasGastoConfig={categoriasGastoConfig}
         initialTab={moneyInitialTab}
@@ -4566,9 +4877,26 @@ function AppContent() {
         }
         onSavePreciosBulk={async (recs) => {
           if (recs.length === 0) return;
-          await db.preciosCalidad.bulkPut(recs);
+          const stampedList: PrecioCalidadHuevo[] = [];
+          const prevList: Array<(SyncMeta & Record<string, unknown>) | undefined> = [];
           for (const r of recs) {
-            void queueCloudSyncMutation('preciosCalidad', r.id, settings.granjaId, 'upsert');
+            const prevP = (await db.preciosCalidad.get(r.id)) as
+              | (SyncMeta & Record<string, unknown>)
+              | undefined;
+            prevList.push(prevP);
+            stampedList.push(stampSyncMeta(r, prevP));
+          }
+          await db.preciosCalidad.bulkPut(stampedList);
+          for (let i = 0; i < stampedList.length; i++) {
+            const stamped = stampedList[i];
+            const prevP = prevList[i];
+            void queueCloudSyncMutation('preciosCalidad', stamped.id, settings.granjaId, 'upsert');
+            await recordHistorialCambio(
+              'preciosCalidad',
+              prevP && !prevP.eliminadoEn ? 'edito' : 'creo',
+              stamped as unknown as Record<string, unknown>,
+              prevP ?? null
+            );
           }
           await reloadAllFromDexie(settings);
           showToast(
@@ -5167,44 +5495,67 @@ function AppContent() {
             const prevVenta = (await db.ventasHuevo.get(ventaConFolio.id)) as
               | (SyncMeta & Record<string, unknown>)
               | undefined;
+            const stampedVenta = stampSyncMeta(ventaConFolio, prevVenta);
             const extraOps: UndoExtraOp[] = [];
-            await db.ventasHuevo.put(ventaConFolio);
+            await db.ventasHuevo.put(stampedVenta);
             void queueCloudSyncMutation(
               'ventasHuevo',
-              ventaConFolio.id,
+              stampedVenta.id,
               settings.granjaId,
               'upsert',
               true
             );
+            await recordHistorialCambio(
+              'ventasHuevo',
+              prevVenta && !prevVenta.eliminadoEn ? 'edito' : 'creo',
+              stampedVenta as unknown as Record<string, unknown>,
+              prevVenta ?? null
+            );
             if (preciosNuevos.length > 0) {
+              const stampedPrecios: PrecioCalidadHuevo[] = [];
               for (const p of preciosNuevos) {
                 const prevP = (await db.preciosCalidad.get(p.id)) as
                   | (SyncMeta & Record<string, unknown>)
                   | undefined;
+                const sp = stampSyncMeta(p, prevP);
+                stampedPrecios.push(sp);
                 extraOps.push({
                   tabla: 'preciosCalidad',
                   prevRecord: prevP ?? null,
-                  newRecordId: p.id,
+                  newRecordId: sp.id,
                 });
-                void queueCloudSyncMutation('preciosCalidad', p.id, settings.granjaId, 'upsert');
+                void queueCloudSyncMutation('preciosCalidad', sp.id, settings.granjaId, 'upsert');
+                await recordHistorialCambio(
+                  'preciosCalidad',
+                  prevP && !prevP.eliminadoEn ? 'edito' : 'creo',
+                  sp as unknown as Record<string, unknown>,
+                  prevP ?? null
+                );
               }
-              await db.preciosCalidad.bulkPut(preciosNuevos);
+              await db.preciosCalidad.bulkPut(stampedPrecios);
             }
             if (clienteActualizado) {
               const prevCli = (await db.clientesHuevo.get(clienteActualizado.id)) as
                 | (SyncMeta & Record<string, unknown>)
                 | undefined;
+              const stampedCli = stampSyncMeta(clienteActualizado, prevCli);
               extraOps.push({
                 tabla: 'clientesHuevo',
                 prevRecord: prevCli ?? null,
-                newRecordId: clienteActualizado.id,
+                newRecordId: stampedCli.id,
               });
-              await db.clientesHuevo.put(clienteActualizado);
+              await db.clientesHuevo.put(stampedCli);
               void queueCloudSyncMutation(
                 'clientesHuevo',
-                clienteActualizado.id,
+                stampedCli.id,
                 settings.granjaId,
                 'upsert'
+              );
+              await recordHistorialCambio(
+                'clientesHuevo',
+                prevCli && !prevCli.eliminadoEn ? 'edito' : 'creo',
+                stampedCli as unknown as Record<string, unknown>,
+                prevCli ?? null
               );
             }
             setEditingVentaForPrecio(null);
@@ -5342,28 +5693,42 @@ function AppContent() {
             const prevGasto = (await db.gastosGenerales.get(gasto.id)) as
               | (SyncMeta & Record<string, unknown>)
               | undefined;
+            const stampedGasto = stampSyncMeta(gasto, prevGasto);
             const extraOps: UndoExtraOp[] = [];
-            await db.gastosGenerales.put(gasto);
-            void queueCloudSyncMutation('gastosGenerales', gasto.id, settings.granjaId, 'upsert');
+            await db.gastosGenerales.put(stampedGasto);
+            void queueCloudSyncMutation('gastosGenerales', stampedGasto.id, settings.granjaId, 'upsert');
+            await recordHistorialCambio(
+              'gastosGenerales',
+              prevGasto && !prevGasto.eliminadoEn ? 'edito' : 'creo',
+              stampedGasto as unknown as Record<string, unknown>,
+              prevGasto ?? null
+            );
 
             if (recurrente) {
               const prevRec = (await db.gastosRecurrentes.get(recurrente.id)) as
                 | (SyncMeta & Record<string, unknown>)
                 | undefined;
+              const stampedRec = stampSyncMeta(recurrente, prevRec);
               extraOps.push({
                 tabla: 'gastosRecurrentes',
                 prevRecord: prevRec ?? null,
-                newRecordId: recurrente.id,
+                newRecordId: stampedRec.id,
               });
-              await db.gastosRecurrentes.put(recurrente);
+              await db.gastosRecurrentes.put(stampedRec);
               void queueCloudSyncMutation(
                 'gastosRecurrentes',
-                recurrente.id,
+                stampedRec.id,
                 settings.granjaId,
                 'upsert'
               );
-            } else if (gasto.recurrenteOrigenId) {
-              const origRec = await db.gastosRecurrentes.get(gasto.recurrenteOrigenId);
+              await recordHistorialCambio(
+                'gastosRecurrentes',
+                prevRec && !prevRec.eliminadoEn ? 'edito' : 'creo',
+                stampedRec as unknown as Record<string, unknown>,
+                prevRec ?? null
+              );
+            } else if (stampedGasto.recurrenteOrigenId) {
+              const origRec = await db.gastosRecurrentes.get(stampedGasto.recurrenteOrigenId);
               if (origRec) {
                 extraOps.push({
                   tabla: 'gastosRecurrentes',
@@ -5371,17 +5736,21 @@ function AppContent() {
                   newRecordId: origRec.id,
                 });
                 const baseFecha =
-                  gasto.fecha > origRec.proximoVencimiento
-                    ? gasto.fecha
+                  stampedGasto.fecha > origRec.proximoVencimiento
+                    ? stampedGasto.fecha
                     : origRec.proximoVencimiento;
-                await db.gastosRecurrentes.put({
-                  ...origRec,
-                  ultimaAplicacion: gasto.fecha,
-                  proximoVencimiento: getNextFechaRecurrente(baseFecha, origRec.frecuencia),
-                  actualizadoEn: nextHlc(settings.dispositivoId),
-                  dispositivoId: settings.dispositivoId,
-                  autor: `${activeUser.nombre} (${activeUser.rol})`,
-                });
+                const updatedOrigRec = stampSyncMeta<GastoRecurrente>(
+                  {
+                    ...origRec,
+                    ultimaAplicacion: stampedGasto.fecha,
+                    proximoVencimiento: getNextFechaRecurrente(baseFecha, origRec.frecuencia),
+                    actualizadoEn: nextHlc(settings.dispositivoId),
+                    dispositivoId: settings.dispositivoId,
+                    autor: `${activeUser.nombre} (${activeUser.rol})`,
+                  },
+                  origRec as unknown as SyncMeta & Record<string, unknown>
+                );
+                await db.gastosRecurrentes.put(updatedOrigRec);
                 void queueCloudSyncMutation(
                   'gastosRecurrentes',
                   origRec.id,
@@ -5402,13 +5771,13 @@ function AppContent() {
             }
 
             await reloadAllFromDexie(settings);
-            const msg = gasto.revisadoPorAdmin
+            const msg = stampedGasto.revisadoPorAdmin
               ? 'Gasto general guardado.'
               : 'Gasto registrado (Pendiente de revisión por Admin).';
             showToast(msg, {
               tabla: 'gastosGenerales',
               prevRecord: prevGasto ?? null,
-              newRecordId: gasto.id,
+              newRecordId: stampedGasto.id,
               label: msg,
               extraOps,
             });
@@ -5424,6 +5793,7 @@ function AppContent() {
           dispositivoId={settings.dispositivoId}
           huevosPorPanal={huevosPorPanal}
           nextReciboPreview={nextReciboPreview.numeroRecibo}
+          historialPorRegistro={historialPorRegistro}
           onClose={() => setSelectedFacturaId(null)}
           onSaveAbono={handleSaveAbono}
           onDeleteAbono={handleDeleteAbono}

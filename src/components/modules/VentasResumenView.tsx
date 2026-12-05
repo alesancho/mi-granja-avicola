@@ -16,6 +16,7 @@ import { FARM_CHART_COLORS, FARM_UI } from '../../theme/farmTheme';
 import {
   ClienteHuevo,
   CobroAbono,
+  HistorialCambio,
   Lote,
   MetodoCosteoHuevo,
   OtraSalidaHuevo,
@@ -30,6 +31,7 @@ import {
   VentaSemanaResumen,
   computeResumenDinero,
   computeVentasEstado,
+  formatRegistroAutoria,
   getCalidadLabel,
   getDiaVida,
   getSemanaVida,
@@ -57,6 +59,7 @@ interface VentasResumenViewProps {
   farmWeightedAvgCostCOP?: number | null;
   asignacionesPorVentaId?: Record<string, VentaLoteAsignacion[]>;
   isAdmin?: boolean;
+  historialPorRegistro?: Record<string, HistorialCambio[]>;
   onOpenFactura: (ventaId: string) => void;
   onShareFacturaPng: (vc: VentaHuevoCalculada) => void;
   onCompletarValorVenta?: (venta: VentaHuevo) => void;
@@ -81,6 +84,7 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
   farmWeightedAvgCostCOP = null,
   asignacionesPorVentaId,
   isAdmin = true,
+  historialPorRegistro,
   onOpenFactura,
   onShareFacturaPng,
   onCompletarValorVenta,
@@ -814,6 +818,11 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
                       .map((it) => `${getCalidadLabel(it.calidad)}: ${formatInteger(it.cantidadHuevos)} huevos`)
                       .join(' · ')}
                   </p>
+                  {formatRegistroAutoria(vc.raw, historialPorRegistro?.[vc.raw.id]) && (
+                    <p className="mt-0.5 text-[12px] text-[#5E4630] dark:text-[#DFCEB4]">
+                      {formatRegistroAutoria(vc.raw, historialPorRegistro?.[vc.raw.id])}
+                    </p>
+                  )}
                 </button>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -906,11 +915,18 @@ export const VentasResumenView: React.FC<VentasResumenViewProps> = ({
           <div className="divide-y divide-[#E8D9B8] px-4 dark:divide-[#4A3625]">
             {otrasSalidasActivas.slice(0, 15).map((o) => (
               <div key={o.id} className="flex items-center justify-between gap-2 py-2.5 text-[13px]">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span>{formatDateCO(o.fecha)}</span>
-                  <QualityEggChip calidad={o.calidad} compact />
-                  <strong>{formatInteger(o.cantidadHuevos)} huevos</strong>
-                </span>
+                <div className="min-w-0">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span>{formatDateCO(o.fecha)}</span>
+                    <QualityEggChip calidad={o.calidad} compact />
+                    <strong>{formatInteger(o.cantidadHuevos)} huevos</strong>
+                  </span>
+                  {formatRegistroAutoria(o, historialPorRegistro?.[o.id]) && (
+                    <p className={FARM_UI.helperText}>
+                      {formatRegistroAutoria(o, historialPorRegistro?.[o.id])}
+                    </p>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[#5E4630] dark:text-[#DFCEB4]">
                     {o.motivo === 'consumo_propio'

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Edit3, Plus, Trash2 } from 'lucide-react';
 import {
   DEFAULT_EGG_WEIGHTS,
+  HistorialCambio,
   LINEAS_GENETICAS,
   LineaGenetica,
   Lote,
@@ -9,7 +10,12 @@ import {
   RangoAltitud,
   UserProfile,
 } from '../../types/farm';
-import { getDiaVida, getFechaInicioSemana19, getSemanaVida } from '../../utils/calculations';
+import {
+  formatRegistroAutoria,
+  getDiaVida,
+  getFechaInicioSemana19,
+  getSemanaVida,
+} from '../../utils/calculations';
 import {
   formatDateCO,
   formatDateTimeCO,
@@ -31,6 +37,7 @@ interface LotsViewProps {
   dispositivoId: string;
   activeUser: UserProfile;
   avesEncasetadasByLote: Record<string, number>;
+  historialPorRegistro?: Record<string, HistorialCambio[]>;
   onSelectLote: (loteId: string) => void;
   onSaveLote: (lote: Lote, isNew: boolean) => void;
   onDeleteLote: (loteId: string) => void;
@@ -71,6 +78,7 @@ export const LotsView: React.FC<LotsViewProps> = ({
   dispositivoId,
   activeUser,
   avesEncasetadasByLote,
+  historialPorRegistro,
   onSelectLote,
   onSaveLote,
   onDeleteLote,
@@ -579,7 +587,8 @@ export const LotsView: React.FC<LotsViewProps> = ({
                 </div>
 
                 <p className={`mt-3 ${FARM_UI.helperText}`}>
-                  Último cambio por {lote.autor} · {formatDateTimeCO(lote.creadoEn)}
+                  {formatRegistroAutoria(lote, historialPorRegistro?.[lote.id]) ||
+                    `Último cambio por ${lote.autor} · ${formatDateTimeCO(lote.creadoEn)}`}
                 </p>
               </div>
             );

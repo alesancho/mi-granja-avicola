@@ -32,6 +32,9 @@ export interface SyncMeta {
   actualizadoEn: string; // Reloj Lógico Híbrido (HLC): epochMs13-counter4-dispositivoId
   eliminadoEn: string | null; // Borrado lógico
   autor: string; // Nombre y rol de quien creó o editó
+  creadoPor?: string; // Nombre de quien creó el registro
+  editadoPor?: string | null; // Nombre de quien realizó la última edición
+  editadoEn?: string | null; // Marca ISO de la última edición
   esEjemplo?: boolean; // Marcador para datos de demostración
 }
 
@@ -774,7 +777,8 @@ export type SyncTableName =
   | 'cierresRecogida'
   | 'registrosAlimentoDia'
   | 'alertasProductivas'
-  | 'resumenesSemana';
+  | 'resumenesSemana'
+  | 'historialCambios';
 
 export interface RecogidaHuevo extends SyncMeta {
   loteId: string;
@@ -933,6 +937,7 @@ export type SubVistaMas =
   | 'exportar'
   | 'respaldo'
   | 'nube'
+  | 'historial'
   | 'ajustes'
   | 'usuarios';
 
@@ -1179,4 +1184,36 @@ export interface CleanupVersionCheckResult {
   noticeMsg: string | null;
 }
 
+export type HistorialCambioAccion = 'creo' | 'edito' | 'elimino';
 
+export type HistorialCambioTipoDato =
+  | 'recogida'
+  | 'alimento'
+  | 'venta'
+  | 'abono'
+  | 'gasto'
+  | 'lote'
+  | 'bodega_huevo'
+  | 'bodega_concentrado'
+  | 'precio'
+  | 'aves_manejo';
+
+export interface HistorialCambio extends SyncMeta {
+  fecha: string; // YYYY-MM-DD local
+  hora: string; // HH:mm
+  fechaHoraISO: string; // ISO completo para ordenar de más reciente a más antigua
+  autorNombre: string;
+  autorRol: RolUsuario;
+  autorUid: string;
+  accion: HistorialCambioAccion;
+  tipoDato: HistorialCambioTipoDato;
+  registroTabla: SyncTableName;
+  registroId: string;
+  loteId?: string | null;
+  loteNombre?: string | null;
+  resumenCorto: string;
+  detalleCompleto: string;
+  valorAnterior?: string | null;
+  valorNuevo?: string | null;
+  contieneDinero: boolean;
+}

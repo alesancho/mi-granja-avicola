@@ -24,6 +24,7 @@ import {
   CategoriaGastoConfig,
   GastoGeneral,
   GastoRecurrente,
+  HistorialCambio,
   Lote,
   RegistroDiarioLevante,
   RegistroDiarioProduccion,
@@ -34,6 +35,7 @@ import {
 import {
   computeGastosGeneralesEstado,
   computeRepartoGastoPorLote,
+  formatRegistroAutoria,
 } from '../../utils/calculations';
 import {
   addDaysISO,
@@ -54,6 +56,7 @@ interface GastosViewProps {
   gastosRecurrentes: GastoRecurrente[];
   ventasHuevo: VentaHuevo[];
   categoriasConfig: CategoriaGastoConfig[];
+  historialPorRegistro?: Record<string, HistorialCambio[]>;
   onOpenNuevoGasto: (editing?: GastoGeneral | null, fromRecurrente?: GastoRecurrente | null) => void;
   onDeleteGasto: (id: string) => void;
   onAprobarGasto: (gasto: GastoGeneral) => Promise<void>;
@@ -72,6 +75,7 @@ export const GastosView: React.FC<GastosViewProps> = ({
   gastosRecurrentes,
   ventasHuevo,
   categoriasConfig,
+  historialPorRegistro,
   onOpenNuevoGasto,
   onDeleteGasto,
   onAprobarGasto,
@@ -216,6 +220,11 @@ export const GastosView: React.FC<GastosViewProps> = ({
                             ? ' · Toda la granja'
                             : ` · ${g.loteIds.map((id) => loteMap.get(id) ?? id).join(', ')}`}
                         </p>
+                        {formatRegistroAutoria(g, historialPorRegistro?.[g.id]) && (
+                          <p className={FARM_UI.helperText}>
+                            {formatRegistroAutoria(g, historialPorRegistro?.[g.id])}
+                          </p>
+                        )}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -589,6 +598,11 @@ export const GastosView: React.FC<GastosViewProps> = ({
                         {formatDateCO(rec.proximoVencimiento)} ·{' '}
                         {rec.activo ? 'Activo' : 'Pausado'}
                       </p>
+                      {formatRegistroAutoria(rec, historialPorRegistro?.[rec.id]) && (
+                        <p className={FARM_UI.helperText}>
+                          {formatRegistroAutoria(rec, historialPorRegistro?.[rec.id])}
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -666,6 +680,11 @@ export const GastosView: React.FC<GastosViewProps> = ({
                       {reparto.length > 1 && (
                         <p className="mt-0.5 text-[13px] text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
                           Reparto: {reparto.map((r) => `${r.numeroLote} ${formatNumber(r.porcentaje, 0)}%`).join(' · ')}
+                        </p>
+                      )}
+                      {formatRegistroAutoria(g, historialPorRegistro?.[g.id]) && (
+                        <p className="mt-0.5 text-[12px] text-[#5E4630] dark:text-[#DFCEB4]">
+                          {formatRegistroAutoria(g, historialPorRegistro?.[g.id])}
                         </p>
                       )}
                     </div>

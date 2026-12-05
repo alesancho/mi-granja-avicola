@@ -339,6 +339,52 @@
         "autorUid": { "type": "string", "maxLength": 128 }
       },
       "required": ["id", "granjaId", "creadoEn", "autor", "autorEmail", "scope", "resumen", "cantidadRegistros", "autorUid"]
+    },
+    "HistorialCambio": {
+      "title": "HistorialCambio",
+      "description": "Registro inmutable de cambios no monetarios (creación, edición o eliminación) visible al Operario solo para sus propios movimientos del día y al Administrador por 90 días.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 140 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "hora": { "type": "string", "maxLength": 10 },
+        "fechaHoraISO": { "type": "string", "maxLength": 64 },
+        "autorNombre": { "type": "string", "maxLength": 120 },
+        "autorRol": { "type": "string", "enum": ["Administrador", "Operario"] },
+        "autorUid": { "type": "string", "maxLength": 128 },
+        "accion": { "type": "string", "enum": ["creo", "edito", "elimino"] },
+        "tipoDato": { "type": "string", "enum": ["recogida", "alimento", "venta", "abono", "gasto", "lote", "bodega_huevo", "bodega_concentrado", "precio", "aves_manejo"] },
+        "registroTabla": { "type": "string", "maxLength": 60 },
+        "registroId": { "type": "string", "maxLength": 140 },
+        "resumenCorto": { "type": "string", "maxLength": 300 },
+        "detalleCompleto": { "type": "string", "maxLength": 800 },
+        "contieneDinero": { "type": "boolean" }
+      },
+      "required": ["id", "granjaId", "fecha", "hora", "fechaHoraISO", "autorNombre", "autorRol", "autorUid", "accion", "tipoDato", "registroTabla", "registroId", "resumenCorto", "detalleCompleto", "contieneDinero"]
+    },
+    "HistorialCambioAdmin": {
+      "title": "HistorialCambioAdmin",
+      "description": "Registro inmutable de cambios con montos de dinero (ventas, abonos, gastos, precios) visible exclusivamente para el Administrador por 90 días.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 140 },
+        "granjaId": { "type": "string", "maxLength": 64 },
+        "fecha": { "type": "string", "maxLength": 20 },
+        "hora": { "type": "string", "maxLength": 10 },
+        "fechaHoraISO": { "type": "string", "maxLength": 64 },
+        "autorNombre": { "type": "string", "maxLength": 120 },
+        "autorRol": { "type": "string", "enum": ["Administrador", "Operario"] },
+        "autorUid": { "type": "string", "maxLength": 128 },
+        "accion": { "type": "string", "enum": ["creo", "edito", "elimino"] },
+        "tipoDato": { "type": "string", "enum": ["recogida", "alimento", "venta", "abono", "gasto", "lote", "bodega_huevo", "bodega_concentrado", "precio", "aves_manejo"] },
+        "registroTabla": { "type": "string", "maxLength": 60 },
+        "registroId": { "type": "string", "maxLength": 140 },
+        "resumenCorto": { "type": "string", "maxLength": 300 },
+        "detalleCompleto": { "type": "string", "maxLength": 800 },
+        "contieneDinero": { "type": "boolean" }
+      },
+      "required": ["id", "granjaId", "fecha", "hora", "fechaHoraISO", "autorNombre", "autorRol", "autorUid", "accion", "tipoDato", "registroTabla", "registroId", "resumenCorto", "detalleCompleto", "contieneDinero"]
     }
   },
   "firestore": {
@@ -429,6 +475,14 @@
     "/farms/{farmId}/bitacora_borrados/{logId}": {
       "schema": { "$ref": "#/entities/BitacoraBorrado" },
       "description": "Bitácora inmutable de borrados administrativos."
+    },
+    "/farms/{farmId}/historial_cambios/{entryId}": {
+      "schema": { "$ref": "#/entities/HistorialCambio" },
+      "description": "Historial inmutable de cambios no monetarios (90 días, Operario solo lee propios sin dinero)."
+    },
+    "/farms/{farmId}/historial_cambios_admin/{entryId}": {
+      "schema": { "$ref": "#/entities/HistorialCambioAdmin" },
+      "description": "Historial inmutable de cambios financieros (90 días, exclusivamente Administrador)."
     }
   }
 }

@@ -15,6 +15,7 @@ import {
   FASE_CONCENTRADO_LABELS,
   FASES_CONCENTRADO,
   FaseConcentrado,
+  HistorialCambio,
   Lote,
   MovimientoConcentrado,
   ProductoConcentrado,
@@ -23,7 +24,7 @@ import {
   RegistroDiarioProduccion,
   UserProfile,
 } from '../../types/farm';
-import { computeConcentradoEstado } from '../../utils/calculations';
+import { computeConcentradoEstado, formatRegistroAutoria } from '../../utils/calculations';
 import { formatCOP, formatDateCO, formatNumber } from '../../utils/formatters';
 import { nextHlc } from '../../utils/hlc';
 import { ConfirmModal } from '../ui/ConfirmModal';
@@ -41,6 +42,7 @@ interface BodegaConcentradoViewProps {
   registrosLevante: RegistroDiarioLevante[];
   registrosProduccion: RegistroDiarioProduccion[];
   registrosAlimentoDia?: RegistroAlimentoDia[];
+  historialPorRegistro?: Record<string, HistorialCambio[]>;
   onSaveProducto: (prod: ProductoConcentrado) => Promise<void>;
   onDeleteMovimiento: (id: string) => void;
   onOpenMovModal: (
@@ -60,6 +62,7 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
   registrosLevante,
   registrosProduccion,
   registrosAlimentoDia = [],
+  historialPorRegistro,
   onSaveProducto,
   onDeleteMovimiento,
   onOpenMovModal,
@@ -651,6 +654,11 @@ export const BodegaConcentradoView: React.FC<BodegaConcentradoViewProps> = ({
                             {[e.proveedor, e.numeroFactura ? `Doc ${e.numeroFactura}` : '']
                               .filter(Boolean)
                               .join(' · ')}
+                          </span>
+                        )}
+                        {rawMov && formatRegistroAutoria(rawMov, historialPorRegistro?.[rawMov.id]) && (
+                          <span className={`block ${FARM_UI.helperText}`}>
+                            {formatRegistroAutoria(rawMov, historialPorRegistro?.[rawMov.id])}
                           </span>
                         )}
                       </td>

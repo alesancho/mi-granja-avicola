@@ -12,6 +12,10 @@
    - Puede crear/editar `alimento_dia`, `aves_dia`, `clientes` (creación básica), `movimientos_huevo` (`clasificacion` y `otra_salida`), `movimientos_concentrado` (`entrada` con `precioPendiente == true`), `ventas` (cantidades únicamente, `valorPendiente == true`), `cierres_dia` únicamente de tipo `recogida_lote`, `contadores` (incremento consecutivo) y `resumenes_semana`.
    - En `alertas`, el Operario solo puede marcar/desmarcar la lista de verificación (`checklist`).
    - El Operario **NO** puede leer ni escribir `precios`, `abonos`, `gastos` ni `ventas_valores`; **NO** puede cerrar la bodega del día (`tipoCierre == 'bodega'`), **NO** puede modificar `lotes`, `config`, `guias`, `members`, ni ajustar inventario físico (`ajuste`).
+8. **Historial de cambios inmutable (90 días y aislamiento monetario)**:
+   - Toda línea de historial en `historial_cambios` y `historial_cambios_admin` es de solo creación (`allow update: if false`).
+   - Ningún usuario (ni Administrador ni Operario) puede editar líneas del historial ni borrarlas antes de los 90 días (`existing().serverUpdatedAt < request.time - duration.value(90, 'd')`).
+   - El Operario solo puede leer (`get`/`list`) sus propios registros no monetarios (`autorUid == request.auth.uid && contieneDinero == false`) en `historial_cambios` y nunca puede leer ni escribir en `historial_cambios_admin`.
 
 ## 2. "Dirty Dozen" — Cargas de prueba adversaria (todas deben retornar `PERMISSION_DENIED`)
 1. Usuario sin autenticar intenta leer `farms/G1/recogidas`.
@@ -26,3 +30,8 @@
 10. Operario intenta crear una recogida suplantando identidad (`autorUid` distinto de `request.auth.uid`).
 11. Operario intenta enviar un "campo fantasma" (`ghostField: true`) en `recogidas` o `ventas` (rechazado por `hasOnly()`).
 12. Operario intenta crear `alimento_dia` con un ID arbitrario que no cumple `${loteId}_${fecha}`.
+13. Administrador o Operario intenta hacer `updateDoc` sobre `farms/G1/historial_cambios/{entryId}`.
+14. Administrador intenta borrar (`deleteDoc`) un registro de `historial_cambios` creado hace menos de 90 días.
+15. Operario intenta leer o listar `farms/G1/historial_cambios` sin filtrar por su propio `autorUid` o intentando leer un documento de otro usuario o con `contieneDinero: true`.
+16. Operario intenta leer o crear un documento en `farms/G1/historial_cambios_admin`.
+
