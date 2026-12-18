@@ -1,19 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertTriangle,
   CheckCircle2,
   Cloud,
   CloudOff,
-  Copy,
-  Download,
   History,
-  QrCode,
-  Radio,
   RefreshCw,
-  Share2,
-  Smartphone,
-  Upload,
   UploadCloud,
 } from 'lucide-react';
 import {
@@ -21,27 +13,16 @@ import {
   CloudMigrationState,
   CloudSyncState,
   CloudUsageStats,
-  LinkedDevice,
   SyncConflict,
-  SyncPackagePayload,
   UserProfile,
 } from '../../types/farm';
-import {
-  applySyncPayload,
-  buildEncryptedSyncFile,
-  decryptSyncFile,
-  isWebRTCSupported,
-  SYNC_TABLES,
-  SyncApplySummary,
-} from '../../services/syncService';
-import { getSavedMigrationState } from '../../services/firebaseSync';
+import { getSavedMigrationState, queueCloudSyncMutation } from '../../services/firebaseSync';
 import { db } from '../../db/dexieDb';
 import { formatCOP, formatDateTimeCO, formatInteger, formatNumber } from '../../utils/formatters';
 import { nextHlc } from '../../utils/hlc';
 import { filterConflictsForRole } from '../../utils/roleAccess';
 import { FARM_UI } from '../../theme/farmTheme';
 import { HenNestIllustration } from '../ui/FarmIllustrations';
-import { QrScannerModal } from '../ui/QrScannerModal';
 import { HelpButton } from '../ui/TutorialModal';
 
 interface SyncViewProps {
@@ -50,9 +31,6 @@ interface SyncViewProps {
   activeUser: UserProfile;
   unsyncedCount: number;
   conflictos: SyncConflict[];
-  linkedDevices: LinkedDevice[];
-  onJoinFarmCode: (code: string) => Promise<void>;
-  onSyncExported: (maxHlc: string) => Promise<void>;
   onDataChanged: () => Promise<void>;
   onOpenBodega?: () => void;
   onOpenConcentrado?: () => void;
@@ -118,9 +96,6 @@ export const SyncView: React.FC<SyncViewProps> = ({
   activeUser,
   unsyncedCount,
   conflictos,
-  linkedDevices,
-  onJoinFarmCode,
-  onSyncExported,
   onDataChanged,
   onOpenBodega,
   onOpenConcentrado,
@@ -133,23 +108,12 @@ export const SyncView: React.FC<SyncViewProps> = ({
 }) => {
   const isAdmin = activeUser.rol === 'Administrador';
   const [tab, setTab] = useState<'sincronizar' | 'conflictos'>(initialSection);
-  const [joinCode, setJoinCode] = useState('');
-  const [showQrScanner, setShowQrScanner] = useState<'join' | 'rtc' | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [lastSummary, setLastSummary] = useState<SyncApplySummary | null>(null);
   const [migrationState, setMigrationState] = useState<CloudMigrationState | null>(null);
   const [migratingCloud, setMigratingCloud] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
-
-  // WebRTC cercano (Opción B)
-  const webRtcAvailable = isWebRTCSupported();
-  const [rtcState, setRtcState] = useState<'idle' | 'creating_offer' | 'waiting_answer' | 'connected'>('idle');
-  const [rtcPc, setRtcPc] = useState<RTCPeerConnection | null>(null);
-  const [rtcLocalSignal, setRtcLocalSignal] = useState('');
-  const [rtcRemoteInput, setRtcRemoteInput] = useState('');
-  const [rtcStatus, setRtcStatus] = useState<string | null>(null);
 
   useEffect(() => {
     setTab(initialSection);
@@ -161,116 +125,10 @@ export const SyncView: React.FC<SyncViewProps> = ({
     }
   }, [isAdmin]);
 
-  useEffect(() => {
-    return () => {
-      rtcPc?.close();
-    };
-  }, [rtcPc]);
-
   const activeConflicts = filterConflictsForRole(
     conflictos.filter((c) => !c.resueltoEn),
     activeUser.rol
   );
-  const qrPayload = JSON.stringify({
-    app: 'granja-contable',
-    granjaId: settings.granjaId,
-  });
-
-  // Opción A: Compartir cambios (.granja)
-  const handleShareChanges = async (allHistory = false) => {
-    setBusy(true);
-    setErrorMsg(null);
-    setStatusMsg(null);
-    try {
-      const since = allHistory ? '' : settings.lastExportedSyncHlc;
-      const { blob, filename, recordCount, maxHlc } = await buildEncryptedSyncFile(settings, since);
-      if (recordCount === 0) {
-        setStatusMsg('No hay cambios nuevos por compartir desde el último envío.');
-        setBusy(false);
-        return;
-      }
-
-      const file = new File([blob], filename, { type: 'application/octet-stream' });
-      const navShare = navigator as Navigator & {
-        canShare?: (data: ShareData) => boolean;
-      };
-
-      let shared = false;
-      if (navShare.share && (!navShare.canShare || navShare.canShare({ files: [file] }))) {
-        try {
-          await navShare.share({
-            title: `Cambios ${settings.granjaNombre}`,
-            text: `Paquete de sincronización (${recordCount} registros). Ábrelo en Ecohuevos.`,
-            files: [file],
-          });
-          shared = true;
-        } catch {
-          // Si canceló o el navegador no soporta archivos en share, pasamos a descarga directa
-        }
-      }
-
-      if (!shared) {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        a.click();
-        URL.revokeObjectURL(url);
-      }
-
-      if (maxHlc) {
-        await onSyncExported(maxHlc);
-      }
-      setStatusMsg(
-        `Paquete ${filename} listo (${recordCount} cambios). Compártelo por WhatsApp, correo o Bluetooth.`
-      );
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Error generando el archivo de cambios.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // Recibir archivo .granja
-  const handleReceiveFile = async (file: File) => {
-    setBusy(true);
-    setErrorMsg(null);
-    setStatusMsg(null);
-    setLastSummary(null);
-    try {
-      const buf = await file.arrayBuffer();
-      const payload = await decryptSyncFile(buf, settings.granjaId);
-      const summary = await applySyncPayload(payload, settings);
-      setLastSummary(summary);
-      await onDataChanged();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'No se pudo procesar el archivo recibido.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleJoinCodeSubmit = async (rawCode: string) => {
-    setErrorMsg(null);
-    setStatusMsg(null);
-    let parsedCode = rawCode.trim().toUpperCase();
-    try {
-      const obj = JSON.parse(rawCode) as { app?: string; granjaId?: string };
-      if (obj.app === 'granja-contable' && obj.granjaId) {
-        parsedCode = obj.granjaId.trim().toUpperCase();
-      }
-    } catch {
-      // Es código plano de 8 caracteres
-    }
-
-    if (!/^[A-Z0-9]{6,12}$/.test(parsedCode)) {
-      setErrorMsg('Código de granja inválido. Debe tener 8 letras o números.');
-      return;
-    }
-    await onJoinFarmCode(parsedCode);
-    setJoinCode('');
-    setStatusMsg(`Este teléfono quedó vinculado a la granja ${parsedCode}.`);
-  };
 
   // Resolución manual de conflicto
   const handleResolveConflict = async (conflict: SyncConflict, choice: 'local' | 'remote') => {
@@ -284,133 +142,8 @@ export const SyncView: React.FC<SyncViewProps> = ({
     };
     await db.table(conflict.tabla).put(resolvedRecord);
     await db.conflictos.update(conflict.id, { resueltoEn: new Date().toISOString() });
+    await queueCloudSyncMutation(conflict.tabla, conflict.registroId, settings.granjaId, 'upsert');
     await onDataChanged();
-  };
-
-  // Opción B: WebRTC directo por QR
-  const waitIceComplete = (pc: RTCPeerConnection): Promise<void> =>
-    new Promise((resolve) => {
-      if (pc.iceGatheringState === 'complete') {
-        resolve();
-        return;
-      }
-      const timeout = setTimeout(resolve, 2500);
-      pc.onicegatheringstatechange = () => {
-        if (pc.iceGatheringState === 'complete') {
-          clearTimeout(timeout);
-          resolve();
-        }
-      };
-    });
-
-  const startRtcHost = async () => {
-    try {
-      rtcPc?.close();
-      const pc = new RTCPeerConnection({ iceServers: [] });
-      const channel = pc.createDataChannel('granja-sync');
-      channel.onopen = async () => {
-        setRtcState('connected');
-        setRtcStatus('Conectado con el otro teléfono. Enviando cambios...');
-        // Enviar todos los registros de la granja
-        const records: SyncPackagePayload['records'] = {};
-        let maxHlc = '';
-        for (const t of SYNC_TABLES) {
-          const rows = await db.table(t).toArray();
-          const mine = rows.filter((r: { granjaId: string }) => r.granjaId === settings.granjaId);
-          if (mine.length > 0) {
-            records[t] = mine;
-            for (const r of mine) if (r.actualizadoEn > maxHlc) maxHlc = r.actualizadoEn;
-          }
-        }
-        const payload: SyncPackagePayload = {
-          format: 'granja-contable-sync-v1',
-          granjaId: settings.granjaId,
-          emisorDispositivoId: settings.dispositivoId,
-          emisorNombre: settings.dispositivoNombre,
-          generadoEn: new Date().toISOString(),
-          maxHlc,
-          records,
-        };
-        channel.send(JSON.stringify(payload));
-        setRtcStatus('Cambios enviados por Wi-Fi local.');
-      };
-      channel.onmessage = async (ev) => {
-        try {
-          const incoming = JSON.parse(String(ev.data)) as SyncPackagePayload;
-          const summary = await applySyncPayload(incoming, settings);
-          setLastSummary(summary);
-          await onDataChanged();
-        } catch {
-          setRtcStatus('Error recibiendo datos por conexión cercana.');
-        }
-      };
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await waitIceComplete(pc);
-      setRtcPc(pc);
-      setRtcLocalSignal(btoa(unescape(encodeURIComponent(JSON.stringify(pc.localDescription)))));
-      setRtcState('waiting_answer');
-      setRtcStatus('Muestra este QR al otro teléfono para que lo escanee.');
-    } catch {
-      setRtcStatus('No se pudo iniciar la conexión cercana en este navegador.');
-    }
-  };
-
-  const handleRtcIncomingSignal = async (encoded: string) => {
-    try {
-      const desc = JSON.parse(decodeURIComponent(escape(atob(encoded.trim())))) as RTCSessionDescriptionInit;
-      if (desc.type === 'offer') {
-        rtcPc?.close();
-        const pc = new RTCPeerConnection({ iceServers: [] });
-        pc.ondatachannel = (ev) => {
-          const ch = ev.channel;
-          ch.onopen = async () => {
-            setRtcState('connected');
-            setRtcStatus('Conectado. Intercambiando cambios...');
-            const records: SyncPackagePayload['records'] = {};
-            let maxHlc = '';
-            for (const t of SYNC_TABLES) {
-              const rows = await db.table(t).toArray();
-              const mine = rows.filter((r: { granjaId: string }) => r.granjaId === settings.granjaId);
-              if (mine.length > 0) {
-                records[t] = mine;
-                for (const r of mine) if (r.actualizadoEn > maxHlc) maxHlc = r.actualizadoEn;
-              }
-            }
-            ch.send(
-              JSON.stringify({
-                format: 'granja-contable-sync-v1',
-                granjaId: settings.granjaId,
-                emisorDispositivoId: settings.dispositivoId,
-                emisorNombre: settings.dispositivoNombre,
-                generadoEn: new Date().toISOString(),
-                maxHlc,
-                records,
-              } satisfies SyncPackagePayload)
-            );
-          };
-          ch.onmessage = async (msg) => {
-            const incoming = JSON.parse(String(msg.data)) as SyncPackagePayload;
-            const summary = await applySyncPayload(incoming, settings);
-            setLastSummary(summary);
-            await onDataChanged();
-          };
-        };
-        await pc.setRemoteDescription(desc);
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        await waitIceComplete(pc);
-        setRtcPc(pc);
-        setRtcLocalSignal(btoa(unescape(encodeURIComponent(JSON.stringify(pc.localDescription)))));
-        setRtcState('waiting_answer');
-        setRtcStatus('Ahora muestra este QR de respuesta al primer teléfono.');
-      } else if (desc.type === 'answer' && rtcPc) {
-        await rtcPc.setRemoteDescription(desc);
-        setRtcStatus('Respuesta aplicada, completando enlace...');
-      }
-    } catch {
-      setRtcStatus('El código de conexión cercano no es válido.');
-    }
   };
 
   return (
@@ -418,15 +151,15 @@ export const SyncView: React.FC<SyncViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className={`text-xl sm:text-2xl ${FARM_UI.headingText}`}>
-            Sincronización en la nube y copias
+            Sincronización en la nube
           </h1>
           <p className={`text-sm ${FARM_UI.mutedText}`}>
-            Sincronización automática en tiempo real con Firebase (plan gratuito) y copias locales .granja
+            Sincronización automática en tiempo real con Firebase para todos los teléfonos autorizados de la granja
           </p>
         </div>
         <HelpButton
-          title="Nube y copias de seguridad"
-          body="Cuando tienes internet, tus cambios se envían automáticamente a la nube y los demás teléfonos autorizados los reciben al instante. Sin señal, la app guarda todo en el teléfono y lo sube al reconectar. Además puedes descargar copias locales .granja."
+          title="Sincronización en la nube"
+          body="Cuando tienes internet, tus cambios se envían automáticamente a la nube y los demás teléfonos autorizados los reciben al instante. Sin señal, la app guarda todo en el teléfono y lo sube al reconectar."
         />
       </div>
 
@@ -469,19 +202,6 @@ export const SyncView: React.FC<SyncViewProps> = ({
       {statusMsg && (
         <div className={`px-4 py-3 text-sm font-semibold ${FARM_UI.alertSuccess}`}>
           {statusMsg}
-        </div>
-      )}
-      {lastSummary && (
-        <div className={`p-4 ${FARM_UI.alertSuccess}`}>
-          <div className="flex items-center gap-2 font-bold">
-            <CheckCircle2 className="h-5 w-5" strokeWidth={2} />
-            Datos recibidos de {lastSummary.emisorNombre}
-          </div>
-          <p className="mt-1 text-sm">
-            Nuevos: <strong>{lastSummary.nuevos}</strong> · Actualizados:{' '}
-            <strong>{lastSummary.actualizados}</strong> · Conflictos:{' '}
-            <strong>{lastSummary.conflictos}</strong>
-          </p>
         </div>
       )}
 
@@ -709,229 +429,6 @@ export const SyncView: React.FC<SyncViewProps> = ({
               </div>
             </div>
           )}
-
-          {/* Opción A: Copias locales .granja */}
-          <div className={`p-5 ${FARM_UI.card}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className={`text-base ${FARM_UI.headingText}`}>
-                1. Copia de respaldo / compartir sin nube (.granja)
-              </h2>
-              <span className="rounded-full border border-[#E8D9B8] bg-[#FFF8EC] px-3 py-1 text-[13px] font-bold text-[#5E4630] tabular-nums dark:border-[#4A3625] dark:bg-[#312317] dark:text-[#DFCEB4]">
-                {unsyncedCount} sin compartir
-              </span>
-            </div>
-            <p className={`mt-1 text-sm ${FARM_UI.mutedText}`}>
-              Genera un archivo cifrado liviano solo con los cambios recientes para enviarlo por
-              WhatsApp, Bluetooth o correo.
-            </p>
-
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleShareChanges(false)}
-                className={`${FARM_UI.btnPrimary} !min-h-[52px]`}
-              >
-                <Share2 className="h-5 w-5" strokeWidth={2} />
-                Compartir cambios ({unsyncedCount})
-              </button>
-
-              <label className={`cursor-pointer ${FARM_UI.btnSecondary} !min-h-[52px]`}>
-                <Upload className="h-5 w-5" strokeWidth={2} />
-                Recibir cambios (.granja)
-                <input
-                  type="file"
-                  accept=".granja"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) handleReceiveFile(f);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            </div>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => handleShareChanges(true)}
-              className="mt-3 inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-bold text-[#1F4A2A] hover:underline dark:text-[#7CD481]"
-            >
-              <Download className="h-4 w-4" strokeWidth={2} />
-              Enviar copia completa de la granja (teléfono nuevo)
-            </button>
-          </div>
-
-          {/* Emparejamiento QR y código de granja */}
-          <div className={`p-5 ${FARM_UI.card}`}>
-            <div className="flex items-center gap-2">
-              <QrCode className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
-              <h2 className={`text-base ${FARM_UI.headingText}`}>
-                2. Código de granja (emparejar teléfonos)
-              </h2>
-            </div>
-
-            <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row sm:items-start">
-              <div className="rounded-2xl border border-[#E8D9B8] bg-white p-3">
-                <QRCodeSVG value={qrPayload} size={140} />
-              </div>
-
-              <div className="w-full flex-1 space-y-3">
-                <div>
-                  <p className={`text-[13px] font-semibold ${FARM_UI.mutedText}`}>
-                    Código actual de esta granja:
-                  </p>
-                  <div className="mt-1 flex items-center gap-2">
-                    <span className="rounded-2xl border border-[#E8D9B8] bg-[#FFF8EC] px-4 py-2 text-xl font-extrabold tracking-widest text-[#2B1D10] tabular-nums dark:border-[#4A3625] dark:bg-[#1A120B] dark:text-[#FFF8EC]">
-                      {settings.granjaId}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => navigator.clipboard?.writeText(settings.granjaId)}
-                      className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border-2 border-[#E8D9B8] text-[#5E4630] hover:bg-[#FFF8EC] dark:border-[#4A3625] dark:text-[#DFCEB4] dark:hover:bg-[#312317]"
-                      aria-label="Copiar código"
-                    >
-                      <Copy className="h-4 w-4" strokeWidth={2} />
-                    </button>
-                  </div>
-                </div>
-
-                {!isAdmin && (
-                  <p className={`text-[13px] ${FARM_UI.mutedText}`}>
-                    Escanea el QR del administrador o escribe su código de 8 caracteres para unirte:
-                  </p>
-                )}
-
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowQrScanner('join')}
-                    className={FARM_UI.btnSecondary}
-                  >
-                    <QrCode className="h-4 w-4" strokeWidth={2} />
-                    Escanear QR
-                  </button>
-                  <input
-                    type="text"
-                    value={joinCode}
-                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                    placeholder="Código 8 letras"
-                    maxLength={12}
-                    className={`${FARM_UI.input} !w-40 !text-sm font-bold uppercase tracking-wider`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleJoinCodeSubmit(joinCode)}
-                    disabled={!joinCode.trim()}
-                    className={FARM_UI.btnPrimary}
-                  >
-                    Unirme
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Opción B: Sincronizar cerca por Wi-Fi (WebRTC sin servidor) */}
-          {webRtcAvailable && (
-            <div className={`p-5 ${FARM_UI.card}`}>
-              <div className="flex items-center gap-2">
-                <Radio className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
-                <h2 className={`text-base ${FARM_UI.headingText}`}>
-                  3. Sincronizar cerca (mismo Wi-Fi, sin internet)
-                </h2>
-              </div>
-              <p className={`mt-1 text-[13px] ${FARM_UI.mutedText}`}>
-                Conecta dos teléfonos que estén en la misma red Wi-Fi intercambiando un código QR.
-              </p>
-
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={startRtcHost}
-                  className={FARM_UI.btnPrimary}
-                >
-                  Iniciar envío cercano
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowQrScanner('rtc')}
-                  className={FARM_UI.btnSecondary}
-                >
-                  Escanear QR cercano
-                </button>
-              </div>
-
-              {rtcStatus && (
-                <p className="mt-3 text-[13px] font-bold text-[#2E7D32] dark:text-[#7CD481]">
-                  {rtcStatus}
-                </p>
-              )}
-
-              {rtcLocalSignal && (
-                <div className={`mt-4 flex flex-col items-center gap-3 p-4 ${FARM_UI.cardSoft}`}>
-                  <QRCodeSVG value={rtcLocalSignal} size={200} level="L" />
-                  <button
-                    type="button"
-                    onClick={() => navigator.clipboard?.writeText(rtcLocalSignal)}
-                    className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-[13px]`}
-                  >
-                    Copiar código de enlace ({rtcState})
-                  </button>
-                </div>
-              )}
-
-              <div className="mt-3 flex gap-2">
-                <input
-                  type="text"
-                  value={rtcRemoteInput}
-                  onChange={(e) => setRtcRemoteInput(e.target.value)}
-                  placeholder="O pega aquí el código del otro teléfono"
-                  className={`${FARM_UI.input} !min-h-[44px] flex-1 !text-[13px]`}
-                />
-                <button
-                  type="button"
-                  onClick={() => handleRtcIncomingSignal(rtcRemoteInput)}
-                  disabled={!rtcRemoteInput.trim()}
-                  className={`${FARM_UI.btnSecondary} !min-h-[44px] !px-4 text-[13px]`}
-                >
-                  Conectar
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Dispositivos vinculados */}
-          <div className={`p-5 ${FARM_UI.card}`}>
-            <div className="flex items-center gap-2">
-              <Smartphone className="h-5 w-5 text-[#5E4630] dark:text-[#F2A81D]" strokeWidth={2} />
-              <h2 className={`text-base ${FARM_UI.headingText}`}>
-                Teléfonos sincronizados
-              </h2>
-            </div>
-            {linkedDevices.length === 0 ? (
-              <p className={`mt-2 text-sm ${FARM_UI.mutedText}`}>
-                Aún no has recibido datos de otros teléfonos.
-              </p>
-            ) : (
-              <div className="mt-3 divide-y divide-[#E8D9B8] dark:divide-[#4A3625]">
-                {linkedDevices.map((d) => (
-                  <div key={d.id} className="flex items-center justify-between py-2.5 text-sm">
-                    <div>
-                      <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">{d.nombre}</p>
-                      <p className={`text-[13px] ${FARM_UI.mutedText}`}>
-                        Última vez: {formatDateTimeCO(d.ultimaSincronizacionFecha)}
-                      </p>
-                    </div>
-                    <span className={`text-[13px] font-bold tabular-nums ${FARM_UI.mutedText}`}>
-                      {d.totalRegistrosRecibidos} reg.
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       ) : (
         /* Pantalla Conflictos lado a lado */
@@ -1166,17 +663,7 @@ export const SyncView: React.FC<SyncViewProps> = ({
         </div>
       )}
 
-      <QrScannerModal
-        open={showQrScanner !== null}
-        title={showQrScanner === 'join' ? 'Escanear QR de la granja' : 'Escanear QR cercano'}
-        onScan={(text) => {
-          const mode = showQrScanner;
-          setShowQrScanner(null);
-          if (mode === 'join') handleJoinCodeSubmit(text);
-          else handleRtcIncomingSignal(text);
-        }}
-        onClose={() => setShowQrScanner(null)}
-      />
+      <div className="hidden" aria-hidden="true" />
     </div>
   );
 };

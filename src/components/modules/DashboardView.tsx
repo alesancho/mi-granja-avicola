@@ -123,6 +123,7 @@ interface DashboardViewProps {
   onGoToTab: (tab: NavTabPrincipal, subMas?: SubVistaMas) => void;
   onDownloadExcel: () => void;
   cloudHistoryLoaded?: boolean;
+  isBodegaSyncReady?: boolean;
   loadingFullHistory?: boolean;
   onLoadFullHistory?: () => Promise<unknown>;
 }
@@ -182,6 +183,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onGoToTab,
   onDownloadExcel,
   cloudHistoryLoaded = true,
+  isBodegaSyncReady = true,
   loadingFullHistory = false,
   onLoadFullHistory,
 }) => {
@@ -503,7 +505,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         clasificacionesConAlertaNegativa.length > 0 ||
         missingLevanteDates.length > 0 ||
         missingProduccionDates.length > 0 ||
-        backupDue) && (
+        (isAdmin && backupDue)) && (
         <div className="space-y-2">
           {concentradoEstado.alertaFarmPocosDias && (
             <div className={`${FARM_UI.alertDanger} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
@@ -692,7 +694,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
 
-          {clasificacionesConAlertaNegativa.length > 0 && (
+          {isBodegaSyncReady && clasificacionesConAlertaNegativa.length > 0 && (
             <div className={`${FARM_UI.alertDanger} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
               <div className="flex items-center gap-2 font-bold">
                 <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
@@ -724,13 +726,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
 
-          {backupDue && (
-            <div className={`${FARM_UI.card} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]`}>
-              <span className="font-semibold">Recordatorio semanal: guarda un respaldo de tu granja.</span>
+          {isAdmin && backupDue && (
+            <div className={`${FARM_UI.alertWarning} flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]`}>
+              <span className="font-bold">Hace 7 días que no descargas un respaldo.</span>
               <button
                 type="button"
-                onClick={() => onGoToTab('mas', 'ajustes')}
-                className="min-h-[44px] font-extrabold text-[#1F4A2A] underline dark:text-[#7CD481]"
+                onClick={() => onGoToTab('mas', 'respaldo')}
+                className="min-h-[44px] font-extrabold text-[#2B1D10] underline dark:text-[#FFF8EC]"
               >
                 Ir a Respaldos
               </button>

@@ -1354,3 +1354,906 @@ export async function parseExcelImport(file: File): Promise<{
 
   return { levanteRows, prodRows };
 }
+
+function stableExcelSlug(raw: string): string {
+  return (
+    raw
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'item'
+  );
+}
+
+function deterministicExcelId(prefix: string, ...parts: Array<string | number>): string {
+  const joined = parts.map((p) => String(p ?? '').trim()).join('|');
+  let hash = 2166136261;
+  for (let i = 0; i < joined.length; i++) {
+    hash ^= joined.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const hex = (hash >>> 0).toString(16).padStart(8, '0');
+  const slug = stableExcelSlug(parts[0] ? String(parts[0]) : prefix);
+  return `xl-${prefix}-${slug}-${hex}`.slice(0, 120);
+}
+
+function parseExcelDateCell(val: unknown): string | null {
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  if (typeof val === 'number' && val > 20000 && val < 80000) {
+    const utc = Math.round((val - 25569) * 86400 * 1000);
+    const dt = new Date(utc);
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.toISOString().slice(0, 10);
+    }
+  }
+  if (typeof val === 'string') {
+    const s = val.trim();
+    const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (dmy) {
+      return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    }
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  }
+  return null;
+}
+
+function numCell(v: unknown, fallback = 0): number {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : fallback;
+  if (typeof v === 'string') {
+    const cleaned = v.replace(/[$\s]/g, '').replace(/,/g, '');
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  return fallback;
+}
+
+function strCell(v: unknown): string {
+  if (v === undefined || v === null) return '';
+  return String(v).trim();
+}
+
+function parseCalidadFromExcelLabel(labelRaw: string): SalidaHuevo['tipo'] {
+  const s = labelRaw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (s === 'aaaa') return 'AAAA';
+  if (s === 'aaa') return 'AAA';
+  if (s === 'aa') return 'AA';
+  if (s === 'a') return 'A';
+  if (s === 'b') return 'B';
+  if (s === 'c') return 'C';
+  if (s === 'congolo') return 'Congolo';
+  if (s.includes('revoltura') && s.includes('grande')) return 'revolturaGrande';
+  if (s.includes('revoltura') && s.includes('mediana')) return 'revolturaMediana';
+  if (s.includes('revoltura') && (s.includes('pequena') || s.includes('peq'))) return 'revolturaPequena';
+  if (s.includes('color')) return 'problemaColor';
+  if (s.includes('cascara')) return 'problemaCascara';
+  if (s.includes('vencido')) return 'vencido';
+  if (s.includes('roto')) return 'roto';
+  if (s.includes('sin clasificar')) return 'Sin clasificar';
+  return 'A';
+}
+
+export interface FullExcelBackupContext {
+  farmId: string;
+  dispositivoId: string;
+  autor: string;
+  cloudCollections?: Partial<Record<string, Array<Record<string, unknown> & { id: string }>>>;
+  categoriasGastoConfig?: CategoriaGastoConfig[];
+  huevosPorPanal?: number;
+}
+
+export function parseFullExcelBackupFromWorkbook(
+  wb: XLSX.WorkBook,
+  fileName: string,
+  ctx: FullExcelBackupContext
+): {
+  sourceType: 'excel';
+  fileName: string;
+  exportedAt: null;
+  sourceFarmId: string;
+  collections: Partial<Record<string, Array<Record<string, unknown> & { id: string }>>>;
+  totalRecords: number;
+  warnings: string[];
+} {
+  const nowIso = new Date().toISOString();
+  const hpp = ctx.huevosPorPanal || 30;
+  const cloud = ctx.cloudCollections ?? {};
+  const warnings: string[] = [];
+
+  const mkMeta = (id: string, extra?: Partial<{ creadoEn: string; actualizadoEn: string; autor: string }>) => ({
+    id,
+    granjaId: ctx.farmId,
+    dispositivoId: ctx.dispositivoId || 'excel-import',
+    creadoEn: extra?.creadoEn || nowIso,
+    actualizadoEn: extra?.actualizadoEn || `${Date.now()}-0001-${ctx.dispositivoId || 'excel'}`,
+    eliminadoEn: null,
+    autor: extra?.autor || ctx.autor || 'Administrador',
+  });
+
+  // 1. Lotes ('Iniciar')
+  const cloudLotes = cloud.lotes ?? [];
+  const cloudLoteByNum = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const l of cloudLotes) {
+    if (l.eliminadoEn) continue;
+    const key = strCell(l.numeroLote).toLowerCase();
+    if (key) cloudLoteByNum.set(key, l);
+  }
+
+  const parsedLotes: Array<Record<string, unknown> & { id: string }> = [];
+  const loteIdByNum = new Map<string, string>();
+  for (const [k, v] of cloudLoteByNum.entries()) {
+    loteIdByNum.set(k, v.id);
+  }
+
+  const wsIniciar = wb.Sheets['Iniciar'];
+  if (wsIniciar) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsIniciar);
+    for (const r of rows) {
+      const numeroLote = strCell(r['Número de lote']);
+      const fechaNac = parseExcelDateCell(r['Fecha nacimiento']);
+      if (!numeroLote || !fechaNac) continue;
+      const key = numeroLote.toLowerCase();
+      const existing = cloudLoteByNum.get(key);
+      const id = existing?.id || deterministicExcelId('lote', key, fechaNac);
+      loteIdByNum.set(key, id);
+
+      const presRaw = strCell(r['Presentación alimento']).toLowerCase();
+      const presentacionAlimento = presRaw.includes('50')
+        ? 'bulto_50'
+        : presRaw.includes('kilo') || presRaw === 'kg'
+        ? 'kilos'
+        : 'bulto_40';
+      const altRaw = strCell(r['Altitud']);
+      const altitud =
+        altRaw === '0-1.000' || altRaw === '>1.400' ? altRaw : '1.001-1.400';
+
+      parsedLotes.push({
+        ...(existing ?? mkMeta(id)),
+        id,
+        granjaId: ctx.farmId,
+        razonSocial: strCell(r['Razón social']),
+        numeroLote,
+        lineaGenetica: strCell(r['Línea genética']) || 'Isa Brown',
+        fechaNacimiento: fechaNac,
+        pollitasRecibidas: Math.max(0, Math.round(numCell(r['Pollitas recibidas'], 0))),
+        avesEncasetadasManual:
+          r['Aves encasetadas'] !== undefined && r['Aves encasetadas'] !== ''
+            ? Math.max(0, Math.round(numCell(r['Aves encasetadas'], 0)))
+            : null,
+        numeroGalpon: strCell(r['Galpón']),
+        localizacion: strCell(r['Localización']),
+        altitud,
+        tipoAlojamiento: strCell(r['Alojamiento']),
+        equipoComederosBebederos: strCell(r['Comederos y bebederos']),
+        programaLuz: strCell(r['Programa luz']),
+        marcaAlimento: strCell(r['Marca alimento']),
+        presentacionAlimento,
+        semanaTrasladoProduccion: Math.max(12, Math.round(numCell(r['Sem. traslado'], 18))),
+        directorProduccion: strCell(r['Director producción']),
+        servicioTecnico: strCell(r['Servicio técnico']),
+        granjaLevante: strCell(existing?.granjaLevante),
+        granjaProduccion: strCell(existing?.granjaProduccion),
+        pesosHuevoConfig: existing?.pesosHuevoConfig,
+      });
+    }
+  }
+
+  const resolveLoteId = (loteNameRaw: string): string => {
+    const key = loteNameRaw.trim().toLowerCase();
+    if (key && loteIdByNum.has(key)) return loteIdByNum.get(key)!;
+    if (loteIdByNum.size === 1) return Array.from(loteIdByNum.values())[0];
+    return deterministicExcelId('lote', key || 'principal');
+  };
+
+  // 2. Manejos ('Manejos')
+  const cloudManejos = cloud.manejosSanitarios ?? [];
+  const cloudManejoByKey = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const m of cloudManejos) {
+    if (m.eliminadoEn) continue;
+    cloudManejoByKey.set(
+      `${m.loteId}::${Number(m.diaVida)}::${strCell(m.descripcion).toLowerCase()}`,
+      m
+    );
+  }
+  const parsedManejos: Array<Record<string, unknown> & { id: string }> = [];
+  const wsManejos = wb.Sheets['Manejos'];
+  if (wsManejos) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsManejos);
+    for (const r of rows) {
+      const desc = strCell(r['Descripción']);
+      const diaVida = Math.round(numCell(r['Día vida'], 0));
+      if (!desc || diaVida <= 0) continue;
+      const loteId = resolveLoteId(strCell(r['Lote']));
+      const nk = `${loteId}::${diaVida}::${desc.toLowerCase()}`;
+      const existing = cloudManejoByKey.get(nk);
+      const id = existing?.id || deterministicExcelId('man', loteId, diaVida, desc);
+      const viaRaw = strCell(r['Vía']).toLowerCase();
+      const via =
+        viaRaw === 'ocular' || viaRaw === 'pico' || viaRaw === 'inyectada' || viaRaw === 'spray'
+          ? viaRaw
+          : 'agua';
+      parsedManejos.push({
+        ...(existing ?? mkMeta(id)),
+        id,
+        granjaId: ctx.farmId,
+        loteId,
+        diaVida,
+        fechaEjecutada: parseExcelDateCell(r['Fecha ejecutada']),
+        descripcion: desc,
+        via,
+        dosisPedir: strCell(r['Dosis']),
+        proveedorEjecutante: strCell(r['Proveedor / Ejecutante']),
+        identificacionProducto: strCell(r['Producto (Marca/Lote)']),
+        jornales: numCell(r['Jornales'], 0),
+        costoLote: numCell(r['Costo COP'], 0),
+        observaciones: strCell(r['Observaciones']),
+      });
+    }
+  }
+
+  // 3. Levante ('Levante')
+  const cloudLevByKey = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const r of cloud.registrosLevante ?? []) {
+    if (!r.eliminadoEn) cloudLevByKey.set(`${r.loteId}::${r.fecha}`, r);
+  }
+  const parsedLev: Array<Record<string, unknown> & { id: string }> = [];
+  const wsLev = wb.Sheets['Levante'];
+  if (wsLev) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsLev);
+    for (const r of rows) {
+      const fecha = parseExcelDateCell(r['Fecha']);
+      if (!fecha) continue;
+      const loteId = resolveLoteId(strCell(r['Lote']));
+      const existing = cloudLevByKey.get(`${loteId}::${fecha}`);
+      const id = existing?.id || deterministicExcelId('lev', loteId, fecha);
+      parsedLev.push({
+        ...(existing ?? mkMeta(id)),
+        id,
+        granjaId: ctx.farmId,
+        loteId,
+        fecha,
+        mortalidad: Math.max(0, Math.round(numCell(r['Mortalidad'], 0))),
+        seleccion: Math.max(0, Math.round(numCell(r['Selección'], 0))),
+        avesVendidasTrasladadas: Math.max(0, Math.round(numCell(r['Vend/Trasl'], 0))),
+        litrosAgua: Math.max(0, numCell(r['Agua (L)'], 0)),
+        documentoEntradaAlimento: strCell(r['Doc. alimento']),
+        valorPorBulto: Math.max(0, numCell(r['Valor bulto COP'], 0)),
+        bultosEntran: Math.max(0, numCell(r['Bultos entran'], 0)),
+        consumoModo: 'kg',
+        consumoCantidad: Math.max(0, numCell(r['Consumo kg'], 0)),
+        bultosTrasladados: Math.max(0, numCell(r['Bultos trasl.'], 0)),
+        pesoPromedioG:
+          r['Peso ave g'] !== undefined && r['Peso ave g'] !== '' ? numCell(r['Peso ave g'], 0) : null,
+        uniformidadPct:
+          r['Uniformidad %'] !== undefined && r['Uniformidad %'] !== ''
+            ? numCell(r['Uniformidad %'], 0)
+            : null,
+        observaciones: strCell(r['Observaciones']),
+      });
+    }
+  }
+
+  // 4. PROD ('PROD' -> registrosProduccion + clasificacionesHuevo)
+  const cloudProdByKey = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const r of cloud.registrosProduccion ?? []) {
+    if (!r.eliminadoEn) cloudProdByKey.set(`${r.loteId}::${r.fecha}`, r);
+  }
+  const cloudClasifByKey = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const c of cloud.clasificacionesHuevo ?? []) {
+    if (!c.eliminadoEn) cloudClasifByKey.set(`${c.loteId}::${c.fecha}`, c);
+  }
+  const parsedProd: Array<Record<string, unknown> & { id: string }> = [];
+  const parsedClasif: Array<Record<string, unknown> & { id: string }> = [];
+  const wsProd = wb.Sheets['PROD'];
+  if (wsProd) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsProd);
+    for (const r of rows) {
+      const fecha = parseExcelDateCell(r['Fecha']);
+      if (!fecha) continue;
+      const loteId = resolveLoteId(strCell(r['Lote']));
+
+      const exProd = cloudProdByKey.get(`${loteId}::${fecha}`);
+      const prodId = exProd?.id || deterministicExcelId('prod', loteId, fecha);
+      parsedProd.push({
+        ...(exProd ?? mkMeta(prodId)),
+        id: prodId,
+        granjaId: ctx.farmId,
+        loteId,
+        fecha,
+        huevosProducidos: Math.max(0, Math.round(numCell(r['Huevos prod.'], 0))),
+        mortalidad: Math.max(0, Math.round(numCell(r['Mort'], 0))),
+        seleccion: Math.max(0, Math.round(numCell(r['Sel'], 0))),
+        avesVendidasTrasladadas: Number(exProd?.avesVendidasTrasladadas ?? 0),
+        descarteCantidad: Math.max(0, Math.round(numCell(r['Descarte'], 0))),
+        descartePrecioPromedio: Number(exProd?.descartePrecioPromedio ?? 0),
+        descarteComprador: strCell(exProd?.descarteComprador),
+        litrosAgua: Math.max(0, numCell(r['Agua (L)'], 0)),
+        documentoEntradaAlimento: strCell(exProd?.documentoEntradaAlimento),
+        valorPorBulto: Number(exProd?.valorPorBulto ?? 0),
+        bultosEntran: Number(exProd?.bultosEntran ?? 0),
+        consumoModo: 'kg',
+        consumoCantidad: Math.max(0, numCell(r['Consumo kg'], 0)),
+        bultosTrasladados: Number(exProd?.bultosTrasladados ?? 0),
+        observaciones: strCell(exProd?.observaciones),
+      });
+
+      const aaaa = Math.max(0, Math.round(numCell(r['AAAA'], 0)));
+      const aaa = Math.max(0, Math.round(numCell(r['AAA'], 0)));
+      const aa = Math.max(0, Math.round(numCell(r['AA'], 0)));
+      const a = Math.max(0, Math.round(numCell(r['A'], 0)));
+      const b = Math.max(0, Math.round(numCell(r['B'], 0)));
+      const c = Math.max(0, Math.round(numCell(r['C'], 0)));
+      const congolo = Math.max(0, Math.round(numCell(r['Congolo'], 0)));
+      const revTotal = Math.max(0, Math.round(numCell(r['Revoltura'], 0)));
+      const noConfTotal = Math.max(0, Math.round(numCell(r['No conforme'], 0)));
+
+      if (aaaa + aaa + aa + a + b + c + congolo + revTotal + noConfTotal > 0) {
+        const exClas = cloudClasifByKey.get(`${loteId}::${fecha}`);
+        const clasId = exClas?.id || deterministicExcelId('clas', loteId, fecha);
+        const exRevSum =
+          Number(exClas?.revolturaGrande ?? 0) +
+          Number(exClas?.revolturaMediana ?? 0) +
+          Number(exClas?.revolturaPequena ?? 0);
+        const exNoConfSum =
+          Number(exClas?.problemaColor ?? 0) +
+          Number(exClas?.problemaCascara ?? 0) +
+          Number(exClas?.vencido ?? 0) +
+          Number(exClas?.roto ?? 0);
+
+        parsedClasif.push({
+          ...(exClas ?? mkMeta(clasId)),
+          id: clasId,
+          granjaId: ctx.farmId,
+          loteId,
+          fecha,
+          AAAA: aaaa,
+          AAA: aaa,
+          AA: aa,
+          A: a,
+          B: b,
+          C: c,
+          Congolo: congolo,
+          revolturaGrande: exClas && exRevSum === revTotal ? Number(exClas.revolturaGrande ?? 0) : 0,
+          revolturaMediana:
+            exClas && exRevSum === revTotal ? Number(exClas.revolturaMediana ?? 0) : revTotal,
+          revolturaPequena: exClas && exRevSum === revTotal ? Number(exClas.revolturaPequena ?? 0) : 0,
+          problemaColor: exClas && exNoConfSum === noConfTotal ? Number(exClas.problemaColor ?? 0) : 0,
+          problemaCascara:
+            exClas && exNoConfSum === noConfTotal ? Number(exClas.problemaCascara ?? 0) : noConfTotal,
+          vencido: exClas && exNoConfSum === noConfTotal ? Number(exClas.vencido ?? 0) : 0,
+          roto: exClas && exNoConfSum === noConfTotal ? Number(exClas.roto ?? 0) : 0,
+          observaciones: strCell(exClas?.observaciones),
+        });
+      }
+    }
+  }
+
+  // 5. RECOGIDAS
+  const cloudRecogidas = cloud.recogidasHuevo ?? [];
+  const cloudRecByKey = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const rec of cloudRecogidas) {
+    if (!rec.eliminadoEn) {
+      cloudRecByKey.set(`${rec.loteId}::${rec.fecha}::${strCell(rec.hora)}::${Number(rec.cantidad)}`, rec);
+    }
+  }
+  const parsedRecogidas: Array<Record<string, unknown> & { id: string }> = [];
+  const wsRec = wb.Sheets['RECOGIDAS'];
+  if (wsRec) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsRec);
+    rows.forEach((r, idx) => {
+      const fecha = parseExcelDateCell(r['Fecha']);
+      const cantidad = Math.round(numCell(r['Cantidad'], 0));
+      if (!fecha || cantidad <= 0) return;
+      const hora = strCell(r['Hora']) || '12:00';
+      const loteId = resolveLoteId(strCell(r['Lote']));
+      const nk = `${loteId}::${fecha}::${hora}::${cantidad}`;
+      const existing = cloudRecByKey.get(nk);
+      const id = existing?.id || deterministicExcelId('rec', loteId, fecha, hora, cantidad, idx);
+      parsedRecogidas.push({
+        ...(existing ?? mkMeta(id, { autor: strCell(r['Autor']) || ctx.autor })),
+        id,
+        granjaId: ctx.farmId,
+        loteId,
+        fecha,
+        hora,
+        cantidad,
+        autor: strCell(r['Autor']) || existing?.autor || ctx.autor,
+      });
+    });
+  }
+
+  // 6. CLIENTES (desde CARTERA + VENTAS + ABONOS)
+  const cloudClientes = cloud.clientesHuevo ?? [];
+  const clientByNormName = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const c of cloudClientes) {
+    if (!c.eliminadoEn && c.nombre) {
+      clientByNormName.set(strCell(c.nombre).toLowerCase(), c);
+    }
+  }
+  const parsedClientesMap = new Map<string, Record<string, unknown> & { id: string }>();
+  const ensureClient = (nombreRaw: string, telefono = ''): string => {
+    const nombre = nombreRaw.trim() || 'Cliente general';
+    const key = nombre.toLowerCase();
+    const existing = clientByNormName.get(key) || parsedClientesMap.get(key);
+    if (existing) {
+      if (telefono && !existing.telefono) {
+        parsedClientesMap.set(key, { ...existing, telefono });
+      }
+      return existing.id;
+    }
+    const id = deterministicExcelId('cli', key);
+    const created = {
+      ...mkMeta(id),
+      nombre,
+      telefono,
+      notas: '',
+    };
+    parsedClientesMap.set(key, created);
+    return id;
+  };
+
+  const wsCartera = wb.Sheets['CARTERA'];
+  if (wsCartera) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsCartera);
+    for (const r of rows) {
+      const nom = strCell(r['Cliente']);
+      if (!nom || nom.toUpperCase() === 'TOTAL') continue;
+      ensureClient(nom, strCell(r['Teléfono']));
+    }
+  }
+
+  // 7. VENTAS
+  const cloudVentas = cloud.ventasHuevo ?? [];
+  const cloudVentaByFactura = new Map<string, Record<string, unknown> & { id: string }>();
+  const cloudVentaByFallback = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const v of cloudVentas) {
+    if (v.eliminadoEn) continue;
+    const fac = strCell(v.numeroFactura);
+    if (fac && !fac.toUpperCase().includes('PENDIENTE')) {
+      cloudVentaByFactura.set(`${fac.toLowerCase()}::${v.fecha}`, v);
+    }
+    cloudVentaByFallback.set(
+      `${v.fecha}::${strCell(v.clienteNombre).toLowerCase()}::${Number(v.totalHuevos || 0)}`,
+      v
+    );
+  }
+
+  const parsedVentas: Array<Record<string, unknown> & { id: string }> = [];
+  const wsVentas = wb.Sheets['VENTAS'];
+  if (wsVentas) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsVentas);
+    const grouped = new Map<string, Array<Record<string, unknown>>>();
+    for (const r of rows) {
+      const fecha = parseExcelDateCell(r['Fecha']);
+      const cli = strCell(r['Cliente']);
+      if (!fecha || !cli || strCell(r['Fecha']).toUpperCase() === 'TOTAL') continue;
+      const fac = strCell(r['Factura']);
+      const gKey = `${fecha}::${cli.toLowerCase()}::${fac}`;
+      const arr = grouped.get(gKey) ?? [];
+      arr.push(r);
+      grouped.set(gKey, arr);
+    }
+
+    for (const [, groupRows] of grouped.entries()) {
+      const first = groupRows[0];
+      const fecha = parseExcelDateCell(first['Fecha'])!;
+      const clienteNombre = strCell(first['Cliente']);
+      const clienteId = ensureClient(clienteNombre);
+      const numeroFactura = strCell(first['Factura']);
+      const estadoStr = strCell(first['Estado']).toUpperCase();
+      const anulada = estadoStr === 'ANULADA';
+      const loteStr = strCell(first['Lote / Bodega']);
+      const loteId =
+        loteStr && !loteStr.toLowerCase().includes('bodega')
+          ? resolveLoteId(loteStr)
+          : undefined;
+      const fechaLimitePago = parseExcelDateCell(first['Fecha límite pago']);
+      const formaPagoRaw = strCell(first['Forma pago']).toLowerCase();
+      const formaPago =
+        formaPagoRaw === 'transferencia' || formaPagoRaw === 'credito' || formaPagoRaw === 'mixto'
+          ? formaPagoRaw
+          : 'efectivo';
+
+      const items = groupRows.map((gr) => {
+        const calidad = parseCalidadFromExcelLabel(strCell(gr['Calidad']));
+        const cantidad = numCell(gr['Cantidad'], 0);
+        const unitRaw = strCell(gr['Unidad']).toLowerCase();
+        const unidad = unitRaw.includes('panal')
+          ? 'bandejas_30'
+          : unitRaw.includes('docena')
+          ? 'docenas'
+          : 'huevos';
+        const cantidadHuevos =
+          numCell(gr['Huevos'], 0) ||
+          (unidad === 'bandejas_30'
+            ? Math.round(cantidad * hpp)
+            : unidad === 'docenas'
+            ? Math.round(cantidad * 12)
+            : Math.round(cantidad));
+        const precioPorUnidadCOP = numCell(gr['Precio COP'], 0);
+        const subtotalCOP = Math.round(cantidad * precioPorUnidadCOP);
+        return {
+          calidad,
+          cantidad,
+          unidad,
+          cantidadHuevos,
+          precioPorUnidadCOP,
+          subtotalCOP,
+        };
+      });
+
+      const totalHuevos = items.reduce((acc, it) => acc + it.cantidadHuevos, 0);
+      const subtotalVentaCOP = items.reduce((acc, it) => acc + it.subtotalCOP, 0);
+      const descuentoCOP = numCell(first['Descuento COP'], 0);
+      const totalCobrarCOP = Math.max(0, subtotalVentaCOP - descuentoCOP);
+      const pagadoCol = numCell(first['Pagado COP'], 0);
+      const saldoCol = numCell(first['Saldo COP'], 0);
+      const valorPagadoInicialCOP =
+        formaPago === 'credito'
+          ? 0
+          : Math.min(totalCobrarCOP, Math.max(0, totalCobrarCOP - saldoCol || pagadoCol));
+
+      const exFac = numeroFactura
+        ? cloudVentaByFactura.get(`${numeroFactura.toLowerCase()}::${fecha}`)
+        : undefined;
+      const exFb = cloudVentaByFallback.get(
+        `${fecha}::${clienteNombre.toLowerCase()}::${totalHuevos}`
+      );
+      const existing = exFac || exFb;
+      const id =
+        existing?.id ||
+        deterministicExcelId('ven', fecha, clienteNombre, numeroFactura || String(totalHuevos));
+
+      parsedVentas.push({
+        ...(existing ?? mkMeta(id)),
+        id,
+        granjaId: ctx.farmId,
+        ...(loteId ? { loteId } : {}),
+        fecha,
+        clienteId,
+        clienteNombre,
+        numeroFactura: numeroFactura || String(existing?.numeroFactura || 'PENDIENTE'),
+        serieDispositivo: strCell(existing?.serieDispositivo),
+        numeroPendiente: !numeroFactura || numeroFactura.toUpperCase().includes('PENDIENTE'),
+        items,
+        totalHuevos,
+        subtotalVentaCOP,
+        descuentoCOP,
+        totalCobrarCOP,
+        formaPago,
+        valorPagadoInicialCOP: Number(existing?.valorPagadoInicialCOP ?? valorPagadoInicialCOP),
+        fechaLimitePago,
+        fechaCancelacion: estadoStr === 'PAGADA' ? fecha : null,
+        estado: anulada ? 'anulada' : estadoStr === 'PAGADA' ? 'pagada' : 'pendiente',
+        valorPendiente: false,
+        notas: strCell(first['Notas']),
+        asignacionesLote: Array.isArray(existing?.asignacionesLote) ? existing.asignacionesLote : [],
+      });
+    }
+  }
+
+  // 8. ABONOS
+  const parsedAbonos: Array<Record<string, unknown> & { id: string }> = [];
+  const cloudAbonoByKey = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const a of cloud.cobrosAbono ?? []) {
+    if (!a.eliminadoEn) {
+      const rec = strCell(a.numeroRecibo);
+      if (rec) cloudAbonoByKey.set(`${rec.toLowerCase()}::${a.fecha}::${Number(a.montoCOP)}`, a);
+    }
+  }
+  const ventaIdByFac = new Map<string, string>();
+  for (const v of [...cloudVentas, ...parsedVentas]) {
+    if (v.numeroFactura) ventaIdByFac.set(strCell(v.numeroFactura).toLowerCase(), v.id);
+  }
+  const wsAbonos = wb.Sheets['ABONOS'];
+  if (wsAbonos) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsAbonos);
+    rows.forEach((r, idx) => {
+      const fecha = parseExcelDateCell(r['Fecha abono']);
+      const montoCOP = numCell(r['Valor COP'], 0);
+      if (!fecha || montoCOP <= 0 || strCell(r['Recibo N°']).toUpperCase() === 'TOTAL') return;
+      const numeroRecibo = strCell(r['Recibo N°']);
+      const fac = strCell(r['Factura N°']);
+      const clienteNombre = strCell(r['Cliente']);
+      const clienteId = ensureClient(clienteNombre);
+      const ventaId = (fac && ventaIdByFac.get(fac.toLowerCase())) || deterministicExcelId('ven-ref', fac || clienteNombre, fecha);
+      const existing = numeroRecibo
+        ? cloudAbonoByKey.get(`${numeroRecibo.toLowerCase()}::${fecha}::${montoCOP}`)
+        : undefined;
+      const id = existing?.id || deterministicExcelId('abo', numeroRecibo || clienteNombre, fecha, montoCOP, idx);
+      parsedAbonos.push({
+        ...(existing ?? mkMeta(id)),
+        id,
+        granjaId: ctx.farmId,
+        ventaId: existing?.ventaId || ventaId,
+        clienteId,
+        numeroRecibo: numeroRecibo || 'PENDIENTE',
+        serieDispositivo: strCell(existing?.serieDispositivo),
+        numeroPendiente: !numeroRecibo || numeroRecibo.toUpperCase().includes('PENDIENTE'),
+        fecha,
+        montoCOP,
+        formaPago: strCell(r['Forma pago']).toLowerCase() === 'transferencia' ? 'transferencia' : 'efectivo',
+        notas: strCell(r['Notas']),
+      });
+    });
+  }
+
+  // 9. PRECIOS
+  const parsedPrecios: Array<Record<string, unknown> & { id: string }> = [];
+  const cloudPrecioByKey = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const p of cloud.preciosCalidad ?? []) {
+    if (!p.eliminadoEn) cloudPrecioByKey.set(`${p.calidad}::${p.fechaVigencia}`, p);
+  }
+  const wsPrecios = wb.Sheets['PRECIOS'];
+  if (wsPrecios) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsPrecios);
+    for (const r of rows) {
+      const estado = strCell(r['Estado']).toLowerCase();
+      if (estado === 'vigente hoy') continue;
+      const fechaVigencia = parseExcelDateCell(r['Fecha vigencia']);
+      if (!fechaVigencia) continue;
+      const calidad = parseCalidadFromExcelLabel(strCell(r['Calidad']));
+      const precioPorHuevoCOP = numCell(r['Precio huevo COP'], 0);
+      if (precioPorHuevoCOP <= 0) continue;
+      const existing = cloudPrecioByKey.get(`${calidad}::${fechaVigencia}`);
+      const id = existing?.id || deterministicExcelId('pre', calidad, fechaVigencia);
+      parsedPrecios.push({
+        ...(existing ?? mkMeta(id)),
+        id,
+        granjaId: ctx.farmId,
+        calidad,
+        precioPorHuevoCOP,
+        precioBandejaCOP: Math.round(precioPorHuevoCOP * hpp),
+        precioDocenaCOP: Math.round(precioPorHuevoCOP * 12),
+        precioAnteriorPorHuevoCOP:
+          r['Precio anterior huevo COP'] !== undefined && r['Precio anterior huevo COP'] !== ''
+            ? numCell(r['Precio anterior huevo COP'], 0)
+            : null,
+        fechaVigencia,
+        origen: existing?.origen || 'manual',
+        notas: strCell(r['Notas y quién cambió']),
+      });
+    }
+  }
+
+  // 10. CIERRES
+  const parsedCierres: Array<Record<string, unknown> & { id: string }> = [];
+  const cloudCierreByFecha = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const c of cloud.cierresDia ?? []) {
+    if (!c.eliminadoEn) cloudCierreByFecha.set(strCell(c.fecha), c);
+  }
+  const wsCierres = wb.Sheets['CIERRES'];
+  if (wsCierres) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsCierres);
+    for (const r of rows) {
+      const fecha = parseExcelDateCell(r['Fecha']);
+      if (!fecha) continue;
+      const confirmado = strCell(r['Estado cierre']).toLowerCase() === 'confirmado';
+      const existing = cloudCierreByFecha.get(fecha);
+      if (!confirmado && !existing) continue;
+      const id = existing?.id || deterministicExcelId('cie', fecha);
+      parsedCierres.push({
+        ...(existing ?? mkMeta(id)),
+        id,
+        granjaId: ctx.farmId,
+        fecha,
+        confirmado,
+        sinVentas: strCell(r['Actividad ventas']).toLowerCase().includes('sin ventas'),
+        saldoInicialHuevos: Math.round(numCell(r['Saldo inicial (h.)'], 0)),
+        entraHoyHuevos: Math.round(numCell(r['Entra (h.)'], 0)),
+        vendidoHoyHuevos: Math.round(numCell(r['Vendido (h.)'], 0)),
+        otrasSalidasHoyHuevos: Math.round(numCell(r['Otras salidas (h.)'], 0)),
+        ajustesHoyHuevos: Math.round(numCell(r['Ajustes (h.)'], 0)),
+        saldoFinalHuevos: Math.round(numCell(r['Saldo final (h.)'], 0)),
+        vendidoCOP: Math.round(numCell(r['Vendido COP'], 0)),
+        ingresadoCOP: Math.round(numCell(r['Ingresado COP'], 0)),
+        porCobrarCOP: Math.round(numCell(r['Por cobrar COP'], 0)),
+        saldoFinalPorCalidad: existing?.saldoFinalPorCalidad ?? {},
+        saldoConcentradoPorProducto: existing?.saldoConcentradoPorProducto ?? {},
+        notas: strCell(r['Notas']),
+      });
+    }
+  }
+
+  // 11. INVENTARIOS
+  const parsedInv: Array<Record<string, unknown> & { id: string }> = [];
+  const wsInv = wb.Sheets['INVENTARIOS'];
+  if (wsInv) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsInv);
+    rows.forEach((r, idx) => {
+      const fecha = parseExcelDateCell(r['Fecha']);
+      if (!fecha) return;
+      const loteId = resolveLoteId(strCell(r['Lote']));
+      const categoria = strCell(r['Categoría']) || 'alimento_sacos';
+      const tipoRaw = strCell(r['Movimiento']);
+      const tipoMovimiento =
+        tipoRaw === 'otros_ingresos' || tipoRaw === 'salida' ? tipoRaw : 'entrada';
+      const cantidad = numCell(r['Cantidad'], 0);
+      const id = deterministicExcelId('inv', loteId, fecha, categoria, tipoMovimiento, cantidad, idx);
+      parsedInv.push({
+        ...mkMeta(id),
+        loteId,
+        fecha,
+        categoria,
+        tipoMovimiento,
+        cantidad,
+        numeroDocumento: strCell(r['Documento']),
+        valorVentaSacosCOP: numCell(r['Venta sacos COP'], 0),
+        observaciones: strCell(r['Observaciones']),
+      });
+    });
+  }
+
+  // 12. GASTOS
+  const parsedGastos: Array<Record<string, unknown> & { id: string }> = [];
+  const cloudGastoByKey = new Map<string, Record<string, unknown> & { id: string }>();
+  for (const g of cloud.gastosGenerales ?? []) {
+    if (!g.eliminadoEn) {
+      cloudGastoByKey.set(`${g.fecha}::${strCell(g.descripcion).toLowerCase()}::${Number(g.valorCOP)}`, g);
+    }
+  }
+  const catByNombre = new Map<string, string>();
+  for (const cat of ctx.categoriasGastoConfig ?? []) {
+    catByNombre.set(cat.nombre.toLowerCase(), cat.id);
+  }
+  const wsGastos = wb.Sheets['GASTOS'];
+  if (wsGastos) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsGastos);
+    rows.forEach((r, idx) => {
+      const fechaRaw = strCell(r['Fecha']).toUpperCase();
+      if (fechaRaw.startsWith('TOTAL') || fechaRaw.startsWith('RESUMEN')) return;
+      const fecha = parseExcelDateCell(r['Fecha']);
+      const valorCOP = numCell(r['Valor COP'], 0);
+      if (!fecha || valorCOP <= 0) return;
+      const catNombre = strCell(r['Categoría']);
+      const descripcion = strCell(r['Descripción']) || catNombre || 'Gasto importado';
+      const existing = cloudGastoByKey.get(`${fecha}::${descripcion.toLowerCase()}::${valorCOP}`);
+      const id = existing?.id || deterministicExcelId('gas', fecha, descripcion, valorCOP, idx);
+      parsedGastos.push({
+        ...(existing ?? mkMeta(id)),
+        id,
+        granjaId: ctx.farmId,
+        fecha,
+        categoriaId: existing?.categoriaId || catByNombre.get(catNombre.toLowerCase()) || 'otro',
+        nombrePersonalizado: strCell(r['Personalizado']) || undefined,
+        descripcion,
+        valorCOP,
+        proveedor: strCell(r['Proveedor']),
+        formaPago: strCell(r['Forma pago']) || 'efectivo',
+        loteIds: existing?.loteIds ?? ['GRANJA'],
+        revisadoPorAdmin: strCell(r['Revisado Admin']).toLowerCase() === 'sí' || strCell(r['Revisado Admin']).toLowerCase() === 'si',
+      });
+    });
+  }
+
+  // 13. CONCENTRADO + COMPRAS
+  const parsedProdConc: Array<Record<string, unknown> & { id: string }> = [];
+  const parsedMovConc: Array<Record<string, unknown> & { id: string }> = [];
+  const prodConcByName = new Map<string, string>();
+  for (const p of cloud.productosConcentrado ?? []) {
+    if (!p.eliminadoEn && p.nombre) {
+      prodConcByName.set(strCell(p.nombre).toLowerCase(), p.id);
+    }
+  }
+  const wsConc = wb.Sheets['CONCENTRADO'];
+  if (wsConc) {
+    const aoa = XLSX.utils.sheet_to_json<unknown[]>(wsConc, { header: 1 });
+    let idx = 1;
+    while (idx < aoa.length && Array.isArray(aoa[idx]) && aoa[idx].length > 0 && strCell(aoa[idx][0])) {
+      const row = aoa[idx];
+      const nombre = strCell(row[0]);
+      const faseRaw = strCell(row[1]).toLowerCase();
+      const fase = faseRaw.includes('inici')
+        ? 'iniciacion'
+        : faseRaw.includes('pre')
+        ? 'prepostura'
+        : faseRaw.includes('fase 2') || faseRaw.includes('postura 2')
+        ? 'postura_2'
+        : faseRaw.includes('postura')
+        ? 'postura_1'
+        : 'levante';
+      const key = nombre.toLowerCase();
+      const id = prodConcByName.get(key) || deterministicExcelId('pconc', key);
+      prodConcByName.set(key, id);
+      parsedProdConc.push({
+        ...mkMeta(id),
+        nombre,
+        fase,
+        marca: strCell(row[2]),
+        kgPorBulto: Math.max(1, numCell(row[3], 40)),
+        stockMinimoBultos: 0,
+        activo: true,
+      });
+      idx += 1;
+    }
+  }
+
+  const wsCompras = wb.Sheets['COMPRAS'];
+  if (wsCompras) {
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wsCompras);
+    rows.forEach((r, idx) => {
+      if (strCell(r['Fecha']).toUpperCase() === 'TOTAL') return;
+      const fecha = parseExcelDateCell(r['Fecha']);
+      if (!fecha) return;
+      const prodLabel = strCell(r['Producto']).replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const productoId =
+        prodConcByName.get(prodLabel.toLowerCase()) || deterministicExcelId('pconc', prodLabel || 'conc');
+      const bultos = numCell(r['Bultos recibidos'], 0);
+      const kg = numCell(r['Kilos'], bultos * 40);
+      const precioBulto = numCell(r['Precio/bulto COP'], 0);
+      const totalCOP = numCell(r['Total COP'], Math.round(bultos * precioBulto));
+      const id = deterministicExcelId('mconc', fecha, prodLabel, strCell(r['Factura / Remisión']), bultos, idx);
+      parsedMovConc.push({
+        ...mkMeta(id),
+        fecha,
+        productoId,
+        tipo: 'entrada',
+        cantidadBultos: bultos,
+        cantidadKg: kg,
+        proveedor: strCell(r['Proveedor']),
+        numeroFactura: strCell(r['Factura / Remisión']),
+        precioPorBultoCOP: precioBulto,
+        totalCOP,
+        formaPago: strCell(r['Forma pago']) || 'efectivo',
+        precioPendiente: strCell(r['Estado']).toLowerCase().includes('pendiente'),
+        notas: strCell(r['Notas']),
+      });
+    });
+  }
+
+  const collections: Partial<Record<string, Array<Record<string, unknown> & { id: string }>>> = {};
+  const putIfNonEmpty = (key: string, arr: Array<Record<string, unknown> & { id: string }>) => {
+    if (arr.length > 0) collections[key] = arr;
+  };
+
+  putIfNonEmpty('lotes', parsedLotes);
+  putIfNonEmpty('manejosSanitarios', parsedManejos);
+  putIfNonEmpty('registrosLevante', parsedLev);
+  putIfNonEmpty('registrosProduccion', parsedProd);
+  putIfNonEmpty('clasificacionesHuevo', parsedClasif);
+  putIfNonEmpty('recogidasHuevo', parsedRecogidas);
+  putIfNonEmpty('clientesHuevo', Array.from(parsedClientesMap.values()));
+  putIfNonEmpty('ventasHuevo', parsedVentas);
+  putIfNonEmpty('cobrosAbono', parsedAbonos);
+  putIfNonEmpty('preciosCalidad', parsedPrecios);
+  putIfNonEmpty('cierresDia', parsedCierres);
+  putIfNonEmpty('movimientosInventario', parsedInv);
+  putIfNonEmpty('gastosGenerales', parsedGastos);
+  putIfNonEmpty('productosConcentrado', parsedProdConc);
+  putIfNonEmpty('movimientosConcentrado', parsedMovConc);
+
+  const totalRecords = Object.values(collections).reduce((acc, arr) => acc + (arr?.length ?? 0), 0);
+  if (totalRecords === 0) {
+    warnings.push('No se encontraron filas reconocibles en las hojas del Excel seleccionado.');
+  }
+
+  return {
+    sourceType: 'excel',
+    fileName,
+    exportedAt: null,
+    sourceFarmId: ctx.farmId,
+    collections,
+    totalRecords,
+    warnings,
+  };
+}
+
+export async function parseFullExcelBackup(
+  file: File,
+  ctx: FullExcelBackupContext
+): Promise<ReturnType<typeof parseFullExcelBackupFromWorkbook>> {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+  return parseFullExcelBackupFromWorkbook(wb, file.name, ctx);
+}
+

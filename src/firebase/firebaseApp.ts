@@ -49,6 +49,7 @@ export interface CloudTechnicalError {
 
 const LAST_CLOUD_ERROR_STORAGE_KEY = 'ecohuevos_last_cloud_error_v1';
 const LAST_SYNC_AT_STORAGE_KEY = 'ecohuevos_last_sync_at_v1';
+const LAST_FULL_DOWNLOAD_AT_STORAGE_KEY = 'ecohuevos_last_full_download_at_v1';
 
 let lastCloudErrorState: CloudTechnicalError | null = null;
 try {
@@ -68,8 +69,17 @@ try {
   lastSuccessfulSyncState = null;
 }
 
+let lastFullDownloadAtState: string | null = null;
+try {
+  lastFullDownloadAtState =
+    typeof localStorage !== 'undefined' ? localStorage.getItem(LAST_FULL_DOWNLOAD_AT_STORAGE_KEY) : null;
+} catch {
+  lastFullDownloadAtState = null;
+}
+
 const cloudErrorListeners = new Set<(err: CloudTechnicalError | null) => void>();
 const lastSyncListeners = new Set<(iso: string | null) => void>();
+const lastFullDownloadListeners = new Set<(iso: string | null) => void>();
 
 export function getLastCloudError(): CloudTechnicalError | null {
   return lastCloudErrorState;
@@ -118,6 +128,31 @@ export function recordLastSuccessfulSync(iso?: string): string {
     // Ignorar en navegadores restringidos
   }
   lastSyncListeners.forEach((cb) => cb(next));
+  return next;
+}
+
+export function getLastFullDownloadAt(): string | null {
+  return lastFullDownloadAtState;
+}
+
+export function subscribeLastFullDownloadAt(cb: (iso: string | null) => void): () => void {
+  lastFullDownloadListeners.add(cb);
+  return () => {
+    lastFullDownloadListeners.delete(cb);
+  };
+}
+
+export function recordLastFullDownloadAt(iso?: string): string {
+  const next = iso || new Date().toISOString();
+  lastFullDownloadAtState = next;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(LAST_FULL_DOWNLOAD_AT_STORAGE_KEY, next);
+    }
+  } catch {
+    // Ignorar en navegadores restringidos
+  }
+  lastFullDownloadListeners.forEach((cb) => cb(next));
   return next;
 }
 

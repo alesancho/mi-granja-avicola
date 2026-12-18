@@ -27,8 +27,11 @@ interface OtraSalidaModalProps {
   activeUser: UserProfile;
   saldoPorCalidad: SaldoHuevoCalidad[];
   huevosPorPanal?: number;
+  isOnline?: boolean;
+  isStaleOnline?: boolean;
+  onSyncBeforeSave?: () => Promise<SaldoHuevoCalidad[] | null>;
   onClose: () => void;
-  onSaveOtraSalida: (rec: OtraSalidaHuevo) => Promise<void>;
+  onSaveOtraSalida: (rec: OtraSalidaHuevo) => Promise<boolean | void>;
 }
 
 const MOTIVOS: { id: MotivoOtraSalida; label: string }[] = [
@@ -45,6 +48,9 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
   activeUser,
   saldoPorCalidad,
   huevosPorPanal = 30,
+  isOnline = true,
+  isStaleOnline = false,
+  onSyncBeforeSave,
   onClose,
   onSaveOtraSalida,
 }) => {
@@ -68,6 +74,8 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
   const [notas, setNotas] = useState('');
   const [confirmOverride, setConfirmOverride] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [syncingBeforeSave, setSyncingBeforeSave] = useState(false);
 
   if (!open) return null;
 
@@ -87,15 +95,32 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
       setErrorMsg('Escribe una cantidad mayor a 0.');
       return;
     }
-    if (superaSaldo) {
-      const detalle = `${getCalidadLabel(calidad)}: salen ${formatPanalesYHuevos(huevosConv, huevosPorPanal)}, en bodega hay ${formatPanalesYHuevos(saldoDisp, huevosPorPanal)}`;
+    let effectiveSaldoDisp = saldoDisp;
+    if (isOnline && isStaleOnline && onSyncBeforeSave) {
+      setSyncingBeforeSave(true);
+      setSaving(true);
+      try {
+        const freshList = await onSyncBeforeSave();
+        if (freshList) {
+          const found = freshList.find((s) => s.calidad === calidad);
+          if (found) effectiveSaldoDisp = found.saldo;
+        }
+      } finally {
+        setSyncingBeforeSave(false);
+      }
+    }
+
+    if (huevosConv > effectiveSaldoDisp) {
+      const detalle = `${getCalidadLabel(calidad)}: salen ${formatPanalesYHuevos(huevosConv, huevosPorPanal)}, en bodega hay ${formatPanalesYHuevos(effectiveSaldoDisp, huevosPorPanal)}`;
       if (!isAdmin) {
+        setSaving(false);
         setErrorMsg(
           `Saldo insuficiente en bodega (${detalle}). Solo un Administrador puede autorizarla.`
         );
         return;
       }
       if (!confirmOverride) {
+        setSaving(false);
         setErrorMsg(
           `Saldo insuficiente en bodega (${detalle}). Marca la confirmación de Administrador para guardar.`
         );
@@ -103,25 +128,32 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
       }
     }
 
-    const rec: OtraSalidaHuevo = {
-      id: generateUUID(),
-      granjaId,
-      dispositivoId,
-      creadoEn: new Date().toISOString(),
-      actualizadoEn: nextHlc(dispositivoId),
-      eliminadoEn: null,
-      autor: `${activeUser.nombre} (${activeUser.rol})`,
-      loteId: 'GRANJA',
-      fecha,
-      calidad,
-      cantidad: qtyNum,
-      unidad,
-      cantidadHuevos: huevosConv,
-      motivo,
-      notas: notas.trim(),
-    };
-    await onSaveOtraSalida(rec);
-    onClose();
+    setSaving(true);
+    try {
+      const rec: OtraSalidaHuevo = {
+        id: generateUUID(),
+        granjaId,
+        dispositivoId,
+        creadoEn: new Date().toISOString(),
+        actualizadoEn: nextHlc(dispositivoId),
+        eliminadoEn: null,
+        autor: `${activeUser.nombre} (${activeUser.rol})`,
+        loteId: 'GRANJA',
+        fecha,
+        calidad,
+        cantidad: qtyNum,
+        unidad,
+        cantidadHuevos: huevosConv,
+        motivo,
+        notas: notas.trim(),
+      };
+      const res = await onSaveOtraSalida(rec);
+      if (res !== false) {
+        onClose();
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -154,6 +186,19 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
         </div>
 
         <div className="space-y-3.5 p-5">
+          {!isOnline && (
+            <div className={`${FARM_UI.alertWarning} flex items-start gap-2 p-3 text-sm font-bold`}>
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+              <span>Estás sin conexión; el inventario puede no estar al día</span>
+            </div>
+          )}
+
+          {syncingBeforeSave && (
+            <div className="rounded-[14px] border border-[#0B5D73]/40 bg-[#E6F4F7] p-3 text-sm font-bold text-[#0B5D73] dark:border-[#66C7E0]/40 dark:bg-[#0D323C] dark:text-[#A5E3F2]">
+              Actualizando… un momento
+            </div>
+          )}
+
           {errorMsg && (
             <div className={`${FARM_UI.alertDanger} p-3 text-sm font-bold`}>
               {errorMsg}
@@ -294,11 +339,15 @@ export const OtraSalidaModal: React.FC<OtraSalidaModalProps> = ({
           </button>
           <button
             type="submit"
-            disabled={superaSaldo && !isAdmin}
+            disabled={saving || (superaSaldo && !isAdmin)}
             className={FARM_UI.btnPrimary}
           >
             <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
-            Guardar salida
+            {syncingBeforeSave
+              ? 'Actualizando… un momento'
+              : saving
+              ? 'Guardando...'
+              : 'Guardar salida'}
           </button>
         </div>
       </form>

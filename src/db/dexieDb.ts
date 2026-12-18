@@ -987,48 +987,85 @@ export async function clearLocalDeletionIds(
   });
 }
 
-export async function purgeLocalOperationalTables(granjaId?: string): Promise<void> {
+export async function purgeLocalOperationalTables(
+  granjaId?: string,
+  options?: { preservePendingOutbox?: boolean }
+): Promise<void> {
+  const preservePendingOutbox = options?.preservePendingOutbox !== false;
+  const operationalEntries: Array<[SyncTableName, Table<unknown, string>]> = [
+    ['lotes', db.lotes as unknown as Table<unknown, string>],
+    ['manejosSanitarios', db.manejosSanitarios as unknown as Table<unknown, string>],
+    ['registrosLevante', db.registrosLevante as unknown as Table<unknown, string>],
+    ['registrosProduccion', db.registrosProduccion as unknown as Table<unknown, string>],
+    ['clasificacionesHuevo', db.clasificacionesHuevo as unknown as Table<unknown, string>],
+    ['salidasHuevo', db.salidasHuevo as unknown as Table<unknown, string>],
+    ['movimientosInventario', db.movimientosInventario as unknown as Table<unknown, string>],
+    ['costosLevante', db.costosLevante as unknown as Table<unknown, string>],
+    ['costosProduccion', db.costosProduccion as unknown as Table<unknown, string>],
+    ['ventasSemanales', db.ventasSemanales as unknown as Table<unknown, string>],
+    ['clientesHuevo', db.clientesHuevo as unknown as Table<unknown, string>],
+    ['ventasHuevo', db.ventasHuevo as unknown as Table<unknown, string>],
+    ['cobrosAbono', db.cobrosAbono as unknown as Table<unknown, string>],
+    ['otrasSalidasHuevo', db.otrasSalidasHuevo as unknown as Table<unknown, string>],
+    ['ajustesBodega', db.ajustesBodega as unknown as Table<unknown, string>],
+    ['cierresDia', db.cierresDia as unknown as Table<unknown, string>],
+    ['pedidosHuevo', db.pedidosHuevo as unknown as Table<unknown, string>],
+    ['movimientosConcentrado', db.movimientosConcentrado as unknown as Table<unknown, string>],
+    ['gastosGenerales', db.gastosGenerales as unknown as Table<unknown, string>],
+    ['gastosRecurrentes', db.gastosRecurrentes as unknown as Table<unknown, string>],
+    ['recogidasHuevo', db.recogidasHuevo as unknown as Table<unknown, string>],
+    ['cierresRecogida', db.cierresRecogida as unknown as Table<unknown, string>],
+    ['registrosAlimentoDia', db.registrosAlimentoDia as unknown as Table<unknown, string>],
+    ['alertasProductivas', db.alertasProductivas as unknown as Table<unknown, string>],
+    ['resumenesSemana', db.resumenesSemana as unknown as Table<unknown, string>],
+  ];
+
   const tablesToClear: Table<unknown, string>[] = [
-    db.lotes,
-    db.manejosSanitarios,
-    db.registrosLevante,
-    db.registrosProduccion,
-    db.clasificacionesHuevo,
-    db.salidasHuevo,
-    db.movimientosInventario,
-    db.costosLevante,
-    db.costosProduccion,
-    db.ventasSemanales,
-    db.clientesHuevo,
-    db.ventasHuevo,
-    db.cobrosAbono,
-    db.otrasSalidasHuevo,
-    db.ajustesBodega,
-    db.cierresDia,
-    db.pedidosHuevo,
-    db.movimientosConcentrado,
-    db.gastosGenerales,
-    db.gastosRecurrentes,
-    db.recogidasHuevo,
-    db.cierresRecogida,
-    db.registrosAlimentoDia,
-    db.alertasProductivas,
-    db.resumenesSemana,
-    db.syncOutbox,
-  ] as unknown as Table<unknown, string>[];
+    ...operationalEntries.map(([, tbl]) => tbl),
+    db.syncOutbox as unknown as Table<unknown, string>,
+  ];
 
   await db.transaction('rw', tablesToClear, async () => {
-    if (!granjaId) {
-      await Promise.all(tablesToClear.map((t) => t.clear()));
-      return;
-    }
-    for (const tbl of tablesToClear) {
-      if (tbl === (db.syncOutbox as unknown as Table<unknown, string>)) {
-        await db.syncOutbox.where('granjaId').equals(granjaId).delete();
-      } else {
+    if (!preservePendingOutbox) {
+      if (!granjaId) {
+        await Promise.all(tablesToClear.map((t) => t.clear()));
+        return;
+      }
+      for (const [, tbl] of operationalEntries) {
         await tbl.where('granjaId').equals(granjaId).delete();
       }
+      await db.syncOutbox.where('granjaId').equals(granjaId).delete();
+      return;
     }
+
+    const outboxAll = await db.syncOutbox.toArray();
+    const pendingByTable = new Map<string, Set<string>>();
+    for (const item of outboxAll) {
+      if (granjaId && item.granjaId && item.granjaId !== granjaId) continue;
+      const set = pendingByTable.get(item.tableName) ?? new Set<string>();
+      set.add(item.docId);
+      pendingByTable.set(item.tableName, set);
+    }
+
+    for (const [tableName, tbl] of operationalEntries) {
+      const pendingIds = pendingByTable.get(tableName);
+      if (!pendingIds || pendingIds.size === 0) {
+        if (!granjaId) {
+          await tbl.clear();
+        } else {
+          await tbl.where('granjaId').equals(granjaId).delete();
+        }
+        continue;
+      }
+      const rows = (
+        granjaId ? await tbl.where('granjaId').equals(granjaId).toArray() : await tbl.toArray()
+      ) as Array<{ id: string }>;
+      const toDelete = rows.filter((r) => !pendingIds.has(r.id)).map((r) => r.id);
+      if (toDelete.length > 0) {
+        await tbl.bulkDelete(toDelete);
+      }
+    }
+    // NUNCA borrar db.syncOutbox cuando preservePendingOutbox está activo
   });
 }
 
@@ -1036,7 +1073,7 @@ export async function resetAndDeleteLocalDatabase(): Promise<void> {
   inMemorySettingsFallback = null;
   inMemoryMetaFallback.clear();
   try {
-    await purgeLocalOperationalTables();
+    await purgeLocalOperationalTables(undefined, { preservePendingOutbox: false });
     await Promise.all([
       db.guiasGeneticas.clear(),
       db.preciosCalidad.clear(),

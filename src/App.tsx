@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -6,11 +6,14 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Cloud,
   CloudDownload,
   CloudOff,
   Coins,
+  Download,
   Egg,
+  Eye,
   Lock,
   LogOut,
   Menu,
@@ -29,6 +32,7 @@ import { ConcentradoModalMode, ConcentradoMovModal } from './components/modules/
 import { DashboardView } from './components/modules/DashboardView';
 import { DetalleFacturaModal } from './components/modules/DetalleFacturaModal';
 import { ExcelExportModal } from './components/modules/ExcelExportModal';
+import { BackupRestoreModal } from './components/modules/BackupRestoreModal';
 import { GuiasView } from './components/modules/GuiasView';
 import { HistorialCambiosView } from './components/modules/HistorialCambiosView';
 import { InventariosView } from './components/modules/InventariosView';
@@ -71,23 +75,37 @@ import {
   FirebaseErrorBoundary,
   formatTechnicalErrorText,
   getLastCloudError,
+  getLastFullDownloadAt,
+  getLastSuccessfulSync,
   isFirestoreUsingMemoryCache,
   recordLastCloudError,
+  subscribeLastSuccessfulSync,
   testConnection,
 } from './firebase/firebaseApp';
 import {
+  AppUpdateState,
+  applyAppUpdate,
+  checkForAppUpdate,
+  getAppUpdateState,
+  shouldAutoUpdateOnOpen,
+  subscribeAppUpdate,
+} from './services/appUpdate';
+import {
   ExcelExportOptions,
   buildExcelWorkbook,
-  parseExcelImport,
   workbookToBlob,
 } from './services/excelService';
 import {
   ServerTimeoutError,
   addOrUpdateFarmMember,
+  adoptCloudRecordLocally,
   assignFacturaNumberTransactional,
   assignReciboNumberTransactional,
   bootstrapFirstFarm,
   buildCloudDocPathsFromDeletionPlan,
+  checkCloudRecordConflict,
+  clearCachedAuthMembershipSnapshot,
+  diagnosePendingCloudUploads,
   downloadFarmDataFromServer,
   executeCloudDeletionPlan,
   flushOutboxNow,
@@ -109,8 +127,9 @@ import {
   subscribeFirebaseAuth,
   switchGoogleAccount,
   syncResumenesSemanaForLote,
+  uploadPendingRecordsOneByOne,
+  verifyBodegaSaldoWithServer,
 } from './services/firebaseSync';
-import { countUnsyncedChanges } from './services/syncService';
 import {
   RESTRICTED_MONEY_SECTION_MESSAGE,
   detectDirectRouteFromLocation,
@@ -118,6 +137,13 @@ import {
   getVisibleNavTabs,
   isAdminRole,
 } from './utils/roleAccess';
+import {
+  ConflictChangeLine,
+  LastModifierSummary,
+  computeLastModifiersByDataType,
+  evaluateSyncFreshness,
+  needsTwelveHourFullDownload,
+} from './utils/syncFreshness';
 import { FARM_UI } from './theme/farmTheme';
 import {
   AjusteBodegaHuevo,
@@ -174,6 +200,7 @@ import {
 import {
   CarteraClienteResumen,
   SYNC_WINDOW_DAYS,
+  SaldoHuevoCalidad,
   VentaHuevoCalculada,
   buildHistorialCambioDraft,
   cleanNombrePersona,
@@ -334,6 +361,26 @@ function AppContent() {
     member: FarmMember;
     user: User;
   } | null>(null);
+  const lastSessionParamsRef = useRef<{
+    farmId: string;
+    farmName: string;
+    member: FarmMember;
+    user: User;
+  } | null>(null);
+
+  const [appUpdateState, setAppUpdateState] = useState<AppUpdateState>(getAppUpdateState);
+  const [lastSyncedAtState, setLastSyncedAtState] = useState<string | null>(() =>
+    getLastSuccessfulSync()
+  );
+  const [freshnessNowMs, setFreshnessNowMs] = useState<number>(() => Date.now());
+  const [isOnlineBrowser, setIsOnlineBrowser] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [backgroundFullSyncing, setBackgroundFullSyncing] = useState(false);
+  const appOpenedAtRef = useRef<number>(Date.now());
+  const reconnectInFlightRef = useRef<Promise<void> | null>(null);
+  const lastReconnectAtRef = useRef<number>(0);
 
   // Bloqueo local del teléfono con PIN de 4 dígitos
   const [isPhoneLocked, setIsPhoneLocked] = useState(false);
@@ -368,10 +415,36 @@ function AppContent() {
   } | null>(null);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showExcelModal, setShowExcelModal] = useState(false);
+  const [outboxExitModal, setOutboxExitModal] = useState<{
+    open: boolean;
+    count: number;
+    mode: 'signout' | 'switch_account' | 'revoked';
+    reason?: string;
+    busy: boolean;
+    errorMsg: string | null;
+  } | null>(null);
+  const [backupRestoreModal, setBackupRestoreModal] = useState<{
+    open: boolean;
+    file: File | null;
+  }>({ open: false, file: null });
   const [showNuevaVenta, setShowNuevaVenta] = useState(false);
   const [editingVentaForPrecio, setEditingVentaForPrecio] = useState<VentaHuevo | null>(null);
   const [showOtraSalida, setShowOtraSalida] = useState(false);
   const [selectedFacturaId, setSelectedFacturaId] = useState<string | null>(null);
+  const [selectedFacturaBaselineHlc, setSelectedFacturaBaselineHlc] = useState<string | null>(null);
+  const [pendingConflict, setPendingConflict] = useState<{
+    tabla: SyncTableName;
+    recordId: string;
+    recordLabel: string;
+    remoteAutor: string;
+    remoteUpdatedAtLabel: string;
+    remoteDoc: Record<string, unknown>;
+    changeLines: ConflictChangeLine[];
+    showDiff: boolean;
+    resolving: boolean;
+    onForceSave: () => Promise<void>;
+    onAfterAdopt?: () => void;
+  } | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<GeneratedReceiptPng | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [undoEntry, setUndoEntry] = useState<UndoEntry | null>(null);
@@ -517,8 +590,7 @@ function AppContent() {
         .sort((a, b) => (b.fechaHoraISO || '').localeCompare(a.fechaHoraISO || ''))
     );
     setDeletionCheckpoint(savedCheckpoint);
-    const localUnsynced = await countUnsyncedChanges(nextCfg);
-    setUnsyncedCount(Math.max(outboxCount, localUnsynced));
+    setUnsyncedCount(outboxCount);
     setCloudSyncState((prev) => ({
       ...prev,
       pendingCount: outboxCount,
@@ -626,6 +698,204 @@ function AppContent() {
     [settings]
   );
 
+  const executeConfirmedAccessRevocationCleanup = useCallback(async (reason: string) => {
+    stopRealtimeCloudSync();
+    const curCfg = await loadSettings().catch(() => null);
+    if (curCfg?.granjaId) {
+      await purgeLocalOperationalTables(curCfg.granjaId, {
+        preservePendingOutbox: false,
+      }).catch(() => undefined);
+    }
+    await Promise.all([
+      db.syncOutbox.clear().catch(() => undefined),
+      db.preciosCalidad.clear().catch(() => undefined),
+      db.productosConcentrado.clear().catch(() => undefined),
+      db.guiasGeneticas.clear().catch(() => undefined),
+      db.historialCambios.clear().catch(() => undefined),
+      clearCachedAuthMembershipSnapshot(),
+    ]);
+    lastSessionParamsRef.current = null;
+    setLastSessionParams(null);
+    setAuthMember(null);
+    setAuthReason(reason || 'No tienes acceso a esta granja.');
+    setAuthStatus('no_access');
+  }, []);
+
+  const attachRealtimeListeners = useCallback(
+    (farmId: string, rol: FarmMember['rol'], effectiveSettings: AppSettings) => {
+      startRealtimeCloudSync({
+        farmId,
+        rol,
+        settings: effectiveSettings,
+        callbacks: {
+          onDataMerged: async (noticeMsg) => {
+            await reloadAllFromDexie();
+            if (noticeMsg) {
+              setToastMsg(noticeMsg);
+              setUndoEntry(null);
+            }
+          },
+          onSettingsUpdated: async (nextCfg) => {
+            setSettings(nextCfg);
+            await reloadAllFromDexie(nextCfg);
+          },
+          onUsageChanged: (stats) => {
+            setCloudUsageStats(stats);
+          },
+          onSyncStatusChanged: ({ pendingCount, syncing, quotaPausedUntil, lastSyncedAt }) => {
+            const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+            setCloudSyncState((prev) => ({
+              ...prev,
+              status: quotaPausedUntil
+                ? 'quota_exceeded'
+                : syncing
+                ? 'syncing'
+                : !isOnline || pendingCount > 0
+                ? 'offline_pending'
+                : 'connected',
+              pendingCount,
+              quotaPausedUntil,
+              lastSyncedAt,
+            }));
+            if (lastSyncedAt) {
+              setLastSyncedAtState(lastSyncedAt);
+            }
+          },
+          onRemoteError: (msg) => {
+            if (msg) {
+              setToastMsg(msg);
+              setUndoEntry(null);
+            }
+          },
+          onMemberRoleUpdated: async (updatedMember) => {
+            const curCfg = await loadSettings();
+            const prevRol = curCfg.cachedAuthRole;
+            const nextCfg: AppSettings = {
+              ...curCfg,
+              cachedAuthRole: updatedMember.rol,
+              cachedAuthName: updatedMember.nombre,
+            };
+            await saveSettings(nextCfg);
+            setSettings(nextCfg);
+            setAuthMember(updatedMember);
+            if (updatedMember.rol !== 'Administrador') {
+              setActiveTab((tab) => (tab === 'dinero' ? 'inicio' : tab));
+            }
+            await reloadAllFromDexie(nextCfg);
+            if (prevRol && prevRol !== updatedMember.rol) {
+              attachRealtimeListeners(farmId, updatedMember.rol, nextCfg);
+              setToastMsg(`Tu rol cambió a ${updatedMember.rol}.`);
+              setUndoEntry(null);
+            }
+          },
+          onAccessRevoked: (reason) => {
+            void (async () => {
+              const pending = await db.syncOutbox.count().catch(() => 0);
+              if (pending > 0) {
+                setOutboxExitModal({
+                  open: true,
+                  count: pending,
+                  mode: 'revoked',
+                  reason,
+                  busy: false,
+                  errorMsg: null,
+                });
+              } else {
+                await executeConfirmedAccessRevocationCleanup(reason);
+              }
+            })();
+          },
+        },
+      });
+    },
+    [executeConfirmedAccessRevocationCleanup, reloadAllFromDexie]
+  );
+
+  const reconnectAndCatchUpFromCloud = useCallback(
+    async (
+      reason: 'foreground' | 'online' | 'manual' | 'pre_save',
+      opts?: { force?: boolean }
+    ): Promise<void> => {
+      const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+      setIsOnlineBrowser(online);
+      if (!online) return;
+
+      const sess = lastSessionParamsRef.current;
+      if (!sess) return;
+
+      if (!opts?.force && reason === 'foreground' && Date.now() - lastReconnectAtRef.current < 5000) {
+        return;
+      }
+
+      if (reconnectInFlightRef.current) {
+        await reconnectInFlightRef.current;
+        return;
+      }
+
+      const task = (async () => {
+        lastReconnectAtRef.current = Date.now();
+        const curCfg = await loadSettings();
+        if (!curCfg.granjaId || curCfg.granjaId !== sess.farmId) return;
+
+        void checkForAppUpdate().then(async (st) => {
+          const pending = await db.syncOutbox.count().catch(() => 0);
+          if (
+            Date.now() - appOpenedAtRef.current < 15000 &&
+            shouldAutoUpdateOnOpen({
+              updateAvailable: st.updateAvailable,
+              pendingUploadCount: pending,
+              remoteVersion: st.remoteVersion,
+            })
+          ) {
+            void applyAppUpdate(true);
+          }
+        });
+
+        attachRealtimeListeners(sess.farmId, sess.member.rol, curCfg);
+        await flushOutboxNow().catch(() => undefined);
+
+        const needsFull = needsTwelveHourFullDownload(getLastFullDownloadAt());
+        if (needsFull && reason !== 'pre_save') {
+          setBackgroundFullSyncing(true);
+        }
+
+        try {
+          const dl = await downloadFarmDataFromServer({
+            farmId: sess.farmId,
+            rol: sess.member.rol,
+            settings: curCfg,
+            replaceLocal: false,
+            fullHistory: needsFull,
+            timeoutMs: reason === 'pre_save' ? 9000 : 12000,
+          });
+          setSettings(dl.nextSettings);
+          await reloadAllFromDexie(dl.nextSettings);
+          void purgeExpiredHistorialCloudAndLocal(sess.farmId, sess.member.rol);
+          if (sess.member.rol === 'Administrador') {
+            const resolved = await resolvePendingConsecutivosOnReconnect(
+              dl.nextSettings,
+              `${sess.member.nombre} (${sess.member.rol})`
+            ).catch(() => 0);
+            if (resolved > 0) {
+              await reloadAllFromDexie(dl.nextSettings);
+              setToastMsg(`${resolved} factura(s) o recibo(s) recibieron número oficial al reconectar.`);
+              setUndoEntry(null);
+            }
+          }
+          setFreshnessNowMs(Date.now());
+        } finally {
+          setBackgroundFullSyncing(false);
+        }
+      })();
+
+      reconnectInFlightRef.current = task.finally(() => {
+        reconnectInFlightRef.current = null;
+      });
+      await reconnectInFlightRef.current;
+    },
+    [attachRealtimeListeners, reloadAllFromDexie]
+  );
+
   // Autenticación Google + descarga inicial garantizada desde servidor + escucha en tiempo real
   const activateFarmRealtimeSession = useCallback(
     async (params: {
@@ -641,7 +911,7 @@ function AppContent() {
 
       // Un usuario que NO es dueño nunca sube datos locales vacíos/huérfanos ni pisa los de la nube
       if (isNonOwner && switchedFarm) {
-        await purgeLocalOperationalTables().catch(() => undefined);
+        await purgeLocalOperationalTables(cur.granjaId, { preservePendingOutbox: false }).catch(() => undefined);
         await Promise.all([
           db.preciosCalidad.clear().catch(() => undefined),
           db.productosConcentrado.clear().catch(() => undefined),
@@ -668,6 +938,7 @@ function AppContent() {
         cachedAuthUid: params.user.uid,
         cachedAuthRole: params.member.rol,
         cachedAuthName: params.member.nombre,
+        ...(params.skipInitialServerDownload ? { cloudHistoryLoaded: true } : {}),
         ...(isNonOwner && switchedFarm ? { activeLoteId: null, cloudHistoryLoaded: false } : {}),
       };
       await saveSettings(updatedCfg);
@@ -675,16 +946,19 @@ function AppContent() {
       setAuthMember(params.member);
       setAuthReason(null);
       setAuthError(null);
-      setLastSessionParams({
+      const sessObj = {
         farmId: params.farmId,
         farmName: params.farmName,
         member: params.member,
         user: params.user,
-      });
+      };
+      lastSessionParamsRef.current = sessObj;
+      setLastSessionParams(sessObj);
       setShowDiagnosticsFromError(false);
       setAuthStatus('member');
 
       const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+      setIsOnlineBrowser(online);
       const localLotesCount = await db.lotes
         .filter((l) => !l.eliminadoEn && l.granjaId === params.farmId)
         .count()
@@ -696,6 +970,12 @@ function AppContent() {
         !params.skipInitialServerDownload &&
         ((isNonOwner && (switchedFarm || !updatedCfg.cloudHistoryLoaded || localLotesCount === 0)) ||
           (!isNonOwner && localLotesCount === 0 && !updatedCfg.cloudHistoryLoaded));
+
+      const needs12hFullRefresh =
+        !params.skipInitialServerDownload &&
+        !needsServerDownload &&
+        online &&
+        needsTwelveHourFullDownload(getLastFullDownloadAt());
 
       let effectiveSettings = updatedCfg;
 
@@ -770,6 +1050,51 @@ function AppContent() {
           }));
           return;
         }
+      } else if (needs12hFullRefresh) {
+        setInitialDownloadState({
+          status: 'downloading',
+          label: 'Actualizando datos de la granja…',
+          pct: 12,
+          errorMsg: null,
+        });
+        try {
+          await flushOutboxNow().catch(() => undefined);
+          const dl = await downloadFarmDataFromServer({
+            farmId: params.farmId,
+            rol: params.member.rol,
+            settings: updatedCfg,
+            replaceLocal: false,
+            fullHistory: true,
+            timeoutMs: 15000,
+            onProgress: (p) => {
+              setInitialDownloadState({
+                status: 'downloading',
+                label: 'Actualizando datos de la granja…',
+                pct: Math.max(12, p.pct),
+                errorMsg: null,
+              });
+            },
+          });
+          effectiveSettings = dl.nextSettings;
+          setSettings(effectiveSettings);
+          await reloadAllFromDexie(effectiveSettings);
+          setInitialDownloadState({
+            status: 'ready',
+            label: 'Datos actualizados',
+            pct: 100,
+            errorMsg: null,
+          });
+        } catch {
+          await reloadAllFromDexie(effectiveSettings);
+          setInitialDownloadState({
+            status: 'ready',
+            label: 'Datos locales listos',
+            pct: 100,
+            errorMsg: null,
+          });
+          setToastMsg('No se pudo completar la descarga en la nube; trabajando con copia local.');
+          setUndoEntry(null);
+        }
       } else {
         await reloadAllFromDexie(effectiveSettings);
         setInitialDownloadState({
@@ -786,52 +1111,57 @@ function AppContent() {
         fullHistoryLoaded: Boolean(effectiveSettings.cloudHistoryLoaded),
       }));
 
-      startRealtimeCloudSync({
-        farmId: params.farmId,
-        rol: params.member.rol,
-        settings: effectiveSettings,
-        callbacks: {
-          onDataMerged: async (noticeMsg) => {
-            await reloadAllFromDexie();
-            if (noticeMsg) {
-              setToastMsg(noticeMsg);
-              setUndoEntry(null);
-            }
-          },
-          onSettingsUpdated: async (nextCfg) => {
-            setSettings(nextCfg);
-            await reloadAllFromDexie(nextCfg);
-          },
-          onUsageChanged: (stats) => {
-            setCloudUsageStats(stats);
-          },
-          onSyncStatusChanged: ({ pendingCount, syncing, quotaPausedUntil, lastSyncedAt }) => {
-            const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
-            setCloudSyncState((prev) => ({
-              ...prev,
-              status: quotaPausedUntil
-                ? 'quota_exceeded'
-                : syncing
-                ? 'syncing'
-                : !isOnline || pendingCount > 0
-                ? 'offline_pending'
-                : 'connected',
-              pendingCount,
-              quotaPausedUntil,
-              lastSyncedAt,
-            }));
-          },
-          onRemoteError: (msg) => {
-            if (msg) {
-              setToastMsg(msg);
-              setUndoEntry(null);
-            }
-          },
-        },
-      });
+      attachRealtimeListeners(params.farmId, params.member.rol, effectiveSettings);
+      lastReconnectAtRef.current = Date.now();
+
+      const needsInitialBackgroundFullSync =
+        !params.skipInitialServerDownload &&
+        !needsServerDownload &&
+        !needs12hFullRefresh &&
+        online &&
+        !effectiveSettings.cloudHistoryLoaded;
 
       if (online) {
         void flushOutboxNow();
+        if (needsInitialBackgroundFullSync) {
+          setBackgroundFullSyncing(true);
+          void flushOutboxNow()
+            .catch(() => undefined)
+            .then(() =>
+              downloadFarmDataFromServer({
+                farmId: params.farmId,
+                rol: params.member.rol,
+                settings: effectiveSettings,
+                replaceLocal: false,
+                fullHistory: true,
+                timeoutMs: 15000,
+              })
+            )
+            .then(async (dl) => {
+              setSettings(dl.nextSettings);
+              await reloadAllFromDexie(dl.nextSettings);
+              setFreshnessNowMs(Date.now());
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              setBackgroundFullSyncing(false);
+            });
+        } else if (!needsServerDownload && !needs12hFullRefresh && !params.skipInitialServerDownload) {
+          void downloadFarmDataFromServer({
+            farmId: params.farmId,
+            rol: params.member.rol,
+            settings: effectiveSettings,
+            replaceLocal: false,
+            fullHistory: false,
+            timeoutMs: 12000,
+          })
+            .then(async (dl) => {
+              setSettings(dl.nextSettings);
+              await reloadAllFromDexie(dl.nextSettings);
+              setFreshnessNowMs(Date.now());
+            })
+            .catch(() => undefined);
+        }
         void purgeExpiredHistorialCloudAndLocal(params.farmId, params.member.rol);
         if (params.member.rol === 'Administrador') {
           void resolvePendingConsecutivosOnReconnect(
@@ -847,7 +1177,7 @@ function AppContent() {
         }
       }
     },
-    [reloadAllFromDexie]
+    [attachRealtimeListeners, reloadAllFromDexie]
   );
 
   useEffect(() => {
@@ -866,6 +1196,7 @@ function AppContent() {
       setAuthError(null);
       if (!user) {
         stopRealtimeCloudSync();
+        lastSessionParamsRef.current = null;
         setAuthMember(null);
         setAuthReason(null);
         setInitialDownloadState({
@@ -911,15 +1242,14 @@ function AppContent() {
             ? err.message
             : 'No se pudo verificar tu acceso ni descargar los datos de la granja.';
         setAuthError(msg);
-        if (err instanceof ServerTimeoutError) {
-          setAuthStatus('download_error');
-        } else {
-          setAuthStatus('no_access');
-        }
+        // Un error temporal de permisos, red o arranque nunca debe borrar datos ni expulsar como sin acceso
+        setAuthStatus('download_error');
       }
     });
 
     const handleOnline = async () => {
+      setIsOnlineBrowser(true);
+      setFreshnessNowMs(Date.now());
       const pending = await db.syncOutbox.count();
       setCloudSyncState((prev) => ({
         ...prev,
@@ -930,25 +1260,12 @@ function AppContent() {
           ? 'syncing'
           : 'connected',
       }));
-      await flushOutboxNow();
-      const curCfg = await loadSettings();
-      if (curCfg.granjaId && curCfg.cachedAuthRole) {
-        void purgeExpiredHistorialCloudAndLocal(curCfg.granjaId, curCfg.cachedAuthRole);
-      }
-      if (curCfg.cachedAuthRole === 'Administrador' && curCfg.cachedAuthName) {
-        const resolved = await resolvePendingConsecutivosOnReconnect(
-          curCfg,
-          `${curCfg.cachedAuthName} (${curCfg.cachedAuthRole})`
-        );
-        if (resolved > 0) {
-          await reloadAllFromDexie(curCfg);
-          setToastMsg(`${resolved} factura(s) o recibo(s) recibieron número oficial al reconectar.`);
-          setUndoEntry(null);
-        }
-      }
+      await reconnectAndCatchUpFromCloud('online', { force: true }).catch(() => undefined);
     };
 
     const handleOffline = async () => {
+      setIsOnlineBrowser(false);
+      setFreshnessNowMs(Date.now());
       const pending = await db.syncOutbox.count();
       setCloudSyncState((prev) => ({
         ...prev,
@@ -957,8 +1274,20 @@ function AppContent() {
       }));
     };
 
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      setFreshnessNowMs(Date.now());
+      const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
+      setIsOnlineBrowser(onlineNow);
+      if (onlineNow) {
+        void reconnectAndCatchUpFromCloud('foreground');
+      }
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
 
     return () => {
       active = false;
@@ -967,8 +1296,72 @@ function AppContent() {
       stopRealtimeCloudSync();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
     };
-  }, [ready, activateFarmRealtimeSession, reloadAllFromDexie]);
+  }, [ready, activateFarmRealtimeSession, reconnectAndCatchUpFromCloud]);
+
+  // Suscripción a versión de la app, última sincronización y reloj de vigencia de datos
+  useEffect(() => {
+    const unsubUpdate = subscribeAppUpdate((st) => {
+      setAppUpdateState(st);
+    });
+    const unsubLastSync = subscribeLastSuccessfulSync((iso) => {
+      setLastSyncedAtState(iso);
+      setFreshnessNowMs(Date.now());
+    });
+    const timer = setInterval(() => {
+      setFreshnessNowMs(Date.now());
+    }, 30_000);
+    return () => {
+      unsubUpdate();
+      unsubLastSync();
+      clearInterval(timer);
+    };
+  }, []);
+
+  // Al abrir la app, revisar versión nueva y actualizar sola si no hay cambios sin subir
+  useEffect(() => {
+    if (!ready) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    let cancelled = false;
+    void checkForAppUpdate().then(async (st) => {
+      if (cancelled) return;
+      const pending = await db.syncOutbox.count().catch(() => 0);
+      if (
+        shouldAutoUpdateOnOpen({
+          updateAvailable: st.updateAvailable,
+          pendingUploadCount: pending,
+          remoteVersion: st.remoteVersion,
+        })
+      ) {
+        void applyAppUpdate(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready || !appUpdateState.updateAvailable) return;
+    if (Date.now() - appOpenedAtRef.current > 15_000) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    void db.syncOutbox
+      .count()
+      .then((pending) => {
+        if (
+          shouldAutoUpdateOnOpen({
+            updateAvailable: appUpdateState.updateAvailable,
+            pendingUploadCount: pending,
+            remoteVersion: appUpdateState.remoteVersion,
+          })
+        ) {
+          void applyAppUpdate(true);
+        }
+      })
+      .catch(() => undefined);
+  }, [ready, appUpdateState.updateAvailable, appUpdateState.remoteVersion]);
 
   const activeUser = useMemo<UserProfile>(() => {
     if (authMember) {
@@ -1324,6 +1717,184 @@ function AppContent() {
         ? ventasCalculadasAll.find((v) => v.raw.id === selectedFacturaId) ?? null
         : null,
     [selectedFacturaId, ventasCalculadasAll]
+  );
+
+  const openFacturaModal = useCallback(
+    (ventaId: string | null) => {
+      if (!ventaId) {
+        setSelectedFacturaId(null);
+        setSelectedFacturaBaselineHlc(null);
+        return;
+      }
+      const target = ventasHuevo.find((v) => v.id === ventaId);
+      setSelectedFacturaBaselineHlc(target?.actualizadoEn ?? null);
+      setSelectedFacturaId(ventaId);
+    },
+    [ventasHuevo]
+  );
+
+  const effectiveLastSyncAt = cloudSyncState.lastSyncedAt || lastSyncedAtState;
+  const syncFreshness = useMemo(
+    () =>
+      evaluateSyncFreshness({
+        lastSyncedAt: effectiveLastSyncAt,
+        isOnline: isOnlineBrowser,
+        nowMs: freshnessNowMs,
+      }),
+    [effectiveLastSyncAt, isOnlineBrowser, freshnessNowMs]
+  );
+
+  const lastModifiersSummary = useMemo<LastModifierSummary[]>(
+    () =>
+      computeLastModifiersByDataType({
+        isAdmin: isAdminRole(activeUser.rol),
+        lotes,
+        recogidasHuevo,
+        clasificacionesHuevo,
+        registrosAlimentoDia,
+        registrosLevante,
+        registrosProduccion,
+        otrasSalidasHuevo,
+        ajustesBodega,
+        cierresDia,
+        productosConcentrado,
+        movimientosConcentrado,
+        clientesHuevo,
+        ventasHuevo,
+        cobrosAbono,
+        preciosCalidad,
+        gastosGenerales,
+      }),
+    [
+      activeUser.rol,
+      lotes,
+      recogidasHuevo,
+      clasificacionesHuevo,
+      registrosAlimentoDia,
+      registrosLevante,
+      registrosProduccion,
+      otrasSalidasHuevo,
+      ajustesBodega,
+      cierresDia,
+      productosConcentrado,
+      movimientosConcentrado,
+      clientesHuevo,
+      ventasHuevo,
+      cobrosAbono,
+      preciosCalidad,
+      gastosGenerales,
+    ]
+  );
+
+  const isBodegaSyncReady =
+    Boolean(settings.cloudHistoryLoaded) &&
+    !backgroundFullSyncing &&
+    initialDownloadState.status !== 'downloading' &&
+    initialDownloadState.status !== 'error';
+
+  const handleSyncBeforeEggInventorySave = useCallback(async (): Promise<SaldoHuevoCalidad[] | null> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+    await reconnectAndCatchUpFromCloud('pre_save', { force: true });
+    const [lRows, cRows, vRows, oRows, aRows, sRows, cobRows, recRows, cfg] = await Promise.all([
+      db.lotes.toArray(),
+      db.clasificacionesHuevo.toArray(),
+      db.ventasHuevo.toArray(),
+      db.otrasSalidasHuevo.toArray(),
+      db.ajustesBodega.toArray(),
+      db.salidasHuevo.toArray(),
+      db.cobrosAbono.toArray(),
+      db.recogidasHuevo.toArray(),
+      loadSettings(),
+    ]);
+    const freshEstado = computeBodegaEstado(
+      lRows.filter((l) => !l.eliminadoEn),
+      cRows,
+      vRows,
+      oRows,
+      aRows,
+      sRows,
+      todayISO(),
+      cfg.diasAlertaVejezHuevo,
+      cobRows,
+      recRows
+    );
+    return freshEstado.saldoActualPorCalidad;
+  }, [reconnectAndCatchUpFromCloud]);
+
+  const handleSyncBeforeCierreSave = useCallback(async (): Promise<boolean> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+    const maxHlc = <T extends SyncMeta>(rows: T[]) =>
+      rows.reduce((m, r) => (r.actualizadoEn > m ? r.actualizadoEn : m), '');
+    const sigBefore = `${clasificacionesHuevo.length}-${ventasHuevo.length}-${otrasSalidasHuevo.length}-${ajustesBodega.length}-${recogidasHuevo.length}-${cierresDia.length}-${maxHlc(clasificacionesHuevo)}-${maxHlc(ventasHuevo)}`;
+    await reconnectAndCatchUpFromCloud('pre_save', { force: true });
+    const [cRows, vRows, oRows, aRows, recRows, cieRows] = await Promise.all([
+      db.clasificacionesHuevo.toArray(),
+      db.ventasHuevo.toArray(),
+      db.otrasSalidasHuevo.toArray(),
+      db.ajustesBodega.toArray(),
+      db.recogidasHuevo.toArray(),
+      db.cierresDia.toArray(),
+    ]);
+    const sigAfter = `${cRows.length}-${vRows.length}-${oRows.length}-${aRows.length}-${recRows.length}-${cieRows.length}-${maxHlc(cRows)}-${maxHlc(vRows)}`;
+    return sigBefore !== sigAfter;
+  }, [
+    ajustesBodega.length,
+    cierresDia.length,
+    clasificacionesHuevo,
+    otrasSalidasHuevo.length,
+    recogidasHuevo.length,
+    reconnectAndCatchUpFromCloud,
+    ventasHuevo,
+  ]);
+
+  const runWithCloudConflictGuard = useCallback(
+    async (params: {
+      tabla: SyncTableName;
+      recordId: string;
+      recordLabel: string;
+      localRecord: Record<string, unknown>;
+      baselineActualizadoEn?: string | null;
+      onCommit: () => Promise<void>;
+      onAfterAdopt?: () => void;
+    }): Promise<boolean> => {
+      const conflict = await checkCloudRecordConflict({
+        farmId: settings.granjaId,
+        tableName: params.tabla,
+        recordId: params.recordId,
+        localRecord: params.localRecord,
+        baselineActualizadoEn: params.baselineActualizadoEn,
+        currentUid: firebaseUser?.uid ?? settings.cachedAuthUid ?? null,
+        currentAuthorName: activeUser.nombre,
+        isAdmin: isAdminRole(activeUser.rol),
+      });
+
+      if (conflict.hasConflict && conflict.remoteDoc) {
+        setPendingConflict({
+          tabla: params.tabla,
+          recordId: params.recordId,
+          recordLabel: params.recordLabel,
+          remoteAutor: conflict.remoteAutor || 'Otra persona',
+          remoteUpdatedAtLabel: conflict.remoteUpdatedAtLabel || 'Reciente',
+          remoteDoc: conflict.remoteDoc,
+          changeLines: conflict.changeLines ?? [],
+          showDiff: false,
+          resolving: false,
+          onForceSave: params.onCommit,
+          onAfterAdopt: params.onAfterAdopt,
+        });
+        return false;
+      }
+
+      await params.onCommit();
+      return true;
+    },
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      firebaseUser?.uid,
+      settings.cachedAuthUid,
+      settings.granjaId,
+    ]
   );
 
   const avesEncasetadasByLote = useMemo(() => {
@@ -2108,24 +2679,45 @@ function AppContent() {
   );
 
   const handleSaveAlimentoDia = useCallback(
-    async (rec: RegistroAlimentoDia) => {
+    async (
+      rec: RegistroAlimentoDia,
+      baselineActualizadoEn?: string | null
+    ): Promise<boolean> => {
       const normalized: RegistroAlimentoDia = {
         ...rec,
         id: `${rec.loteId}_${rec.fecha}`,
       };
-      await putSyncRecord(
-        'registrosAlimentoDia',
-        normalized,
-        'Alimento y agua del día guardados.'
-      );
-      void syncResumenesSemanaForLote(
-        normalized.loteId,
-        settings,
-        `${activeUser.nombre} (${activeUser.rol})`
-      );
-      await syncAlertasProductivasForDates(normalized.loteId, [normalized.fecha]);
+      const commit = async () => {
+        await putSyncRecord(
+          'registrosAlimentoDia',
+          normalized,
+          'Alimento y agua del día guardados.'
+        );
+        void syncResumenesSemanaForLote(
+          normalized.loteId,
+          settings,
+          `${activeUser.nombre} (${activeUser.rol})`
+        );
+        await syncAlertasProductivasForDates(normalized.loteId, [normalized.fecha]);
+      };
+
+      return runWithCloudConflictGuard({
+        tabla: 'registrosAlimentoDia',
+        recordId: normalized.id,
+        recordLabel: `Alimento y agua (${normalized.fecha})`,
+        localRecord: normalized as unknown as Record<string, unknown>,
+        baselineActualizadoEn,
+        onCommit: commit,
+      });
     },
-    [activeUser.nombre, activeUser.rol, putSyncRecord, settings, syncAlertasProductivasForDates]
+    [
+      activeUser.nombre,
+      activeUser.rol,
+      putSyncRecord,
+      runWithCloudConflictGuard,
+      settings,
+      syncAlertasProductivasForDates,
+    ]
   );
 
   const handleDeleteAlimentoDia = useCallback(
@@ -2257,111 +2849,147 @@ function AppContent() {
 
   const handleSaveAbono = useCallback(
     async (abono: CobroAbono) => {
-      const [latestAbonos, latestVenta] = await Promise.all([
-        db.cobrosAbono.toArray(),
-        db.ventasHuevo.get(abono.ventaId),
-      ]);
-      if (!latestVenta || latestVenta.eliminadoEn) {
-        showToast('No se encontró la factura seleccionada.');
-        return;
-      }
-      const latestCalc = computeVentasEstado(
-        [latestVenta],
-        latestAbonos,
-        todayISO(),
-        settings.diasAlertaCobro,
-        { includeAnuladas: true }
-      )[0];
-      if (!latestCalc) return;
-      if (latestCalc.anulada) {
-        showToast('No puedes registrar abonos sobre una factura anulada.');
-        return;
-      }
-      if (latestCalc.bloqueadaEdicion) {
-        showToast('Esta factura ya está pagada y cerrada. Reábrela si necesitas ajustar.');
-        return;
-      }
-      const val = validateNuevoAbono(latestCalc.saldoPorCobrarCOP, abono.montoCOP);
-      if (!val.ok) {
-        showToast(val.error || 'No se pudo registrar el abono.');
-        return;
-      }
-
-      const freshRecibo = await assignReciboNumberTransactional({
-        settings,
-        autor: `${activeUser.nombre} (${activeUser.rol})`,
-        deviceSerieLetra,
-        localAbonos: latestAbonos,
-      });
-      const abonoConRecibo = stampSyncMeta<CobroAbono>({
-        ...abono,
-        numeroRecibo: freshRecibo.numeroRecibo,
-        serieDispositivo: freshRecibo.serieDispositivo,
-        numeroPendiente: freshRecibo.numeroPendiente,
-      });
-      await db.cobrosAbono.put(abonoConRecibo);
-      void queueCloudSyncMutation('cobrosAbono', abonoConRecibo.id, settings.granjaId, 'upsert', true);
-      await recordHistorialCambio(
-        'cobrosAbono',
-        'creo',
-        abonoConRecibo as unknown as Record<string, unknown>,
-        null
-      );
-
-      const nuevoSaldo = Math.max(0, latestCalc.saldoPorCobrarCOP - abonoConRecibo.montoCOP);
-      let closedVentaMsg = '';
-      if (nuevoSaldo === 0) {
-        const closedVenta = stampSyncMeta<VentaHuevo>(
-          {
-            ...latestVenta,
-            estado: 'pagada_cerrada',
-            fechaCancelacion: abonoConRecibo.fecha,
-            reabiertaEn: null,
-            actualizadoEn: nextHlc(settings.dispositivoId),
-            dispositivoId: settings.dispositivoId,
-            autor: `${activeUser.nombre} (${activeUser.rol})`,
-          },
-          latestVenta as unknown as SyncMeta & Record<string, unknown>
-        );
-        await db.ventasHuevo.put(closedVenta);
-        void queueCloudSyncMutation('ventasHuevo', latestVenta.id, settings.granjaId, 'upsert', true);
-        await recordHistorialCambio(
-          'ventasHuevo',
-          'edito',
-          closedVenta as unknown as Record<string, unknown>,
-          latestVenta as unknown as Record<string, unknown>
-        );
-        closedVentaMsg = ' Factura pagada y cerrada automáticamente.';
-      }
-
-      await reloadAllFromDexie(settings);
-      showToast(
-        abonoConRecibo.numeroPendiente
-          ? `Abono guardado (${abonoConRecibo.numeroRecibo}). Se numerará al volver la conexión.${closedVentaMsg}`
-          : `Abono N° ${abonoConRecibo.numeroRecibo} guardado.${closedVentaMsg}`
-      );
-
-      if (
-        activeUser.rol === 'Administrador' &&
-        !abonoConRecibo.numeroPendiente &&
-        !isPendienteNumero(abonoConRecibo.numeroRecibo)
-      ) {
-        const updatedAllAbonos = [...latestAbonos, abonoConRecibo];
-        const updatedVenta: VentaHuevo =
-          nuevoSaldo === 0
-            ? { ...latestVenta, estado: 'pagada_cerrada', fechaCancelacion: abonoConRecibo.fecha }
-            : latestVenta;
-        const updatedCalc = computeVentasEstado(
-          [updatedVenta],
-          updatedAllAbonos,
+      const commitAbono = async () => {
+        const [latestAbonos, latestVenta] = await Promise.all([
+          db.cobrosAbono.toArray(),
+          db.ventasHuevo.get(abono.ventaId),
+        ]);
+        if (!latestVenta || latestVenta.eliminadoEn) {
+          showToast('No se encontró la factura seleccionada.');
+          return;
+        }
+        const latestCalc = computeVentasEstado(
+          [latestVenta],
+          latestAbonos,
           todayISO(),
           settings.diasAlertaCobro,
           { includeAnuladas: true }
         )[0];
-        if (updatedCalc) {
-          await openAbonoPng(updatedCalc, abonoConRecibo);
+        if (!latestCalc) return;
+        if (latestCalc.anulada) {
+          showToast('No puedes registrar abonos sobre una factura anulada.');
+          return;
         }
+        if (latestCalc.bloqueadaEdicion) {
+          showToast('Esta factura ya está pagada y cerrada. Reábrela si necesitas ajustar.');
+          return;
+        }
+        const val = validateNuevoAbono(latestCalc.saldoPorCobrarCOP, abono.montoCOP);
+        if (!val.ok) {
+          showToast(val.error || 'No se pudo registrar el abono.');
+          return;
+        }
+
+        const freshRecibo = await assignReciboNumberTransactional({
+          settings,
+          autor: `${activeUser.nombre} (${activeUser.rol})`,
+          deviceSerieLetra,
+          localAbonos: latestAbonos,
+        });
+        const abonoConRecibo = stampSyncMeta<CobroAbono>({
+          ...abono,
+          numeroRecibo: freshRecibo.numeroRecibo,
+          serieDispositivo: freshRecibo.serieDispositivo,
+          numeroPendiente: freshRecibo.numeroPendiente,
+        });
+        await db.cobrosAbono.put(abonoConRecibo);
+        void queueCloudSyncMutation('cobrosAbono', abonoConRecibo.id, settings.granjaId, 'upsert', true);
+        await recordHistorialCambio(
+          'cobrosAbono',
+          'creo',
+          abonoConRecibo as unknown as Record<string, unknown>,
+          null
+        );
+
+        const nuevoSaldo = Math.max(0, latestCalc.saldoPorCobrarCOP - abonoConRecibo.montoCOP);
+        let closedVentaMsg = '';
+        if (nuevoSaldo === 0) {
+          const closedVenta = stampSyncMeta<VentaHuevo>(
+            {
+              ...latestVenta,
+              estado: 'pagada_cerrada',
+              fechaCancelacion: abonoConRecibo.fecha,
+              reabiertaEn: null,
+              actualizadoEn: nextHlc(settings.dispositivoId),
+              dispositivoId: settings.dispositivoId,
+              autor: `${activeUser.nombre} (${activeUser.rol})`,
+            },
+            latestVenta as unknown as SyncMeta & Record<string, unknown>
+          );
+          await db.ventasHuevo.put(closedVenta);
+          void queueCloudSyncMutation('ventasHuevo', latestVenta.id, settings.granjaId, 'upsert', true);
+          await recordHistorialCambio(
+            'ventasHuevo',
+            'edito',
+            closedVenta as unknown as Record<string, unknown>,
+            latestVenta as unknown as Record<string, unknown>
+          );
+          closedVentaMsg = ' Factura pagada y cerrada automáticamente.';
+        }
+
+        await reloadAllFromDexie(settings);
+        showToast(
+          abonoConRecibo.numeroPendiente
+            ? `Abono guardado (${abonoConRecibo.numeroRecibo}). Se numerará al volver la conexión.${closedVentaMsg}`
+            : `Abono N° ${abonoConRecibo.numeroRecibo} guardado.${closedVentaMsg}`
+        );
+
+        if (
+          activeUser.rol === 'Administrador' &&
+          !abonoConRecibo.numeroPendiente &&
+          !isPendienteNumero(abonoConRecibo.numeroRecibo)
+        ) {
+          const updatedAllAbonos = [...latestAbonos, abonoConRecibo];
+          const updatedVenta: VentaHuevo =
+            nuevoSaldo === 0
+              ? { ...latestVenta, estado: 'pagada_cerrada', fechaCancelacion: abonoConRecibo.fecha }
+              : latestVenta;
+          const updatedCalc = computeVentasEstado(
+            [updatedVenta],
+            updatedAllAbonos,
+            todayISO(),
+            settings.diasAlertaCobro,
+            { includeAnuladas: true }
+          )[0];
+          if (updatedCalc) {
+            await openAbonoPng(updatedCalc, abonoConRecibo);
+          }
+        }
+      };
+
+      const prevVenta = await db.ventasHuevo.get(abono.ventaId);
+      if (prevVenta && !prevVenta.eliminadoEn) {
+        await runWithCloudConflictGuard({
+          tabla: 'ventasHuevo',
+          recordId: prevVenta.id,
+          recordLabel: `Factura ${prevVenta.numeroFactura || prevVenta.clienteNombre}`,
+          localRecord: {
+            ...(prevVenta as unknown as Record<string, unknown>),
+            estado: prevVenta.estado || 'pendiente',
+          },
+          baselineActualizadoEn: selectedFacturaBaselineHlc ?? prevVenta.actualizadoEn,
+          onCommit: async () => {
+            await runWithCloudConflictGuard({
+              tabla: 'cobrosAbono',
+              recordId: abono.id,
+              recordLabel: `Abono ${abono.fecha}`,
+              localRecord: abono as unknown as Record<string, unknown>,
+              baselineActualizadoEn: abono.actualizadoEn,
+              onCommit: commitAbono,
+            });
+          },
+        });
+        return;
       }
+
+      await runWithCloudConflictGuard({
+        tabla: 'cobrosAbono',
+        recordId: abono.id,
+        recordLabel: `Abono ${abono.fecha}`,
+        localRecord: abono as unknown as Record<string, unknown>,
+        baselineActualizadoEn: abono.actualizadoEn,
+        onCommit: commitAbono,
+      });
     },
     [
       activeUser.nombre,
@@ -2370,6 +2998,8 @@ function AppContent() {
       openAbonoPng,
       recordHistorialCambio,
       reloadAllFromDexie,
+      runWithCloudConflictGuard,
+      selectedFacturaBaselineHlc,
       settings,
       showToast,
       stampSyncMeta,
@@ -2388,56 +3018,66 @@ function AppContent() {
         dispositivoId: settings.dispositivoId,
         autor: `${activeUser.nombre} (${activeUser.rol})`,
       };
-      await db.cobrosAbono.put(deletedAbono);
-      void queueCloudSyncMutation('cobrosAbono', abonoId, settings.granjaId, 'delete');
-      await recordHistorialCambio(
-        'cobrosAbono',
-        'elimino',
-        deletedAbono as unknown as Record<string, unknown>,
-        prevAbono as unknown as Record<string, unknown>
-      );
 
-      const parentVenta = await db.ventasHuevo.get(prevAbono.ventaId);
-      if (parentVenta && !parentVenta.eliminadoEn && parentVenta.estado === 'pagada_cerrada') {
-        const remainingAbonos = await db.cobrosAbono
-          .filter((a) => !a.eliminadoEn && a.ventaId === parentVenta.id)
-          .toArray();
-        const recalc = computeVentasEstado(
-          [parentVenta],
-          remainingAbonos,
-          todayISO(),
-          settings.diasAlertaCobro,
-          { includeAnuladas: true }
-        )[0];
-        if (recalc && recalc.saldoPorCobrarCOP > 0) {
-          const reopenedVenta = stampSyncMeta<VentaHuevo>(
-            {
-              ...parentVenta,
-              estado: 'pendiente',
-              fechaCancelacion: null,
-              actualizadoEn: nextHlc(settings.dispositivoId),
-              dispositivoId: settings.dispositivoId,
-              autor: `${activeUser.nombre} (${activeUser.rol})`,
-            },
-            parentVenta as unknown as SyncMeta & Record<string, unknown>
-          );
-          await db.ventasHuevo.put(reopenedVenta);
-          void queueCloudSyncMutation('ventasHuevo', parentVenta.id, settings.granjaId, 'upsert');
-          await recordHistorialCambio(
-            'ventasHuevo',
-            'edito',
-            reopenedVenta as unknown as Record<string, unknown>,
-            parentVenta as unknown as Record<string, unknown>
-          );
-        }
-      }
-
-      await reloadAllFromDexie(settings);
-      showToast('Abono eliminado.', {
+      await runWithCloudConflictGuard({
         tabla: 'cobrosAbono',
-        prevRecord: prevAbono as unknown as SyncMeta & Record<string, unknown>,
-        newRecordId: abonoId,
-        label: 'Abono eliminado.',
+        recordId: abonoId,
+        recordLabel: `Abono ${prevAbono.numeroRecibo || prevAbono.fecha}`,
+        localRecord: deletedAbono as unknown as Record<string, unknown>,
+        baselineActualizadoEn: prevAbono.actualizadoEn,
+        onCommit: async () => {
+          await db.cobrosAbono.put(deletedAbono);
+          void queueCloudSyncMutation('cobrosAbono', abonoId, settings.granjaId, 'delete');
+          await recordHistorialCambio(
+            'cobrosAbono',
+            'elimino',
+            deletedAbono as unknown as Record<string, unknown>,
+            prevAbono as unknown as Record<string, unknown>
+          );
+
+          const parentVenta = await db.ventasHuevo.get(prevAbono.ventaId);
+          if (parentVenta && !parentVenta.eliminadoEn && parentVenta.estado === 'pagada_cerrada') {
+            const remainingAbonos = await db.cobrosAbono
+              .filter((a) => !a.eliminadoEn && a.ventaId === parentVenta.id)
+              .toArray();
+            const recalc = computeVentasEstado(
+              [parentVenta],
+              remainingAbonos,
+              todayISO(),
+              settings.diasAlertaCobro,
+              { includeAnuladas: true }
+            )[0];
+            if (recalc && recalc.saldoPorCobrarCOP > 0) {
+              const reopenedVenta = stampSyncMeta<VentaHuevo>(
+                {
+                  ...parentVenta,
+                  estado: 'pendiente',
+                  fechaCancelacion: null,
+                  actualizadoEn: nextHlc(settings.dispositivoId),
+                  dispositivoId: settings.dispositivoId,
+                  autor: `${activeUser.nombre} (${activeUser.rol})`,
+                },
+                parentVenta as unknown as SyncMeta & Record<string, unknown>
+              );
+              await db.ventasHuevo.put(reopenedVenta);
+              void queueCloudSyncMutation('ventasHuevo', parentVenta.id, settings.granjaId, 'upsert');
+              await recordHistorialCambio(
+                'ventasHuevo',
+                'edito',
+                reopenedVenta as unknown as Record<string, unknown>,
+                parentVenta as unknown as Record<string, unknown>
+              );
+            }
+          }
+
+          await reloadAllFromDexie(settings);
+          showToast('Abono eliminado.', {
+            tabla: 'cobrosAbono',
+            prevRecord: prevAbono as unknown as SyncMeta & Record<string, unknown>,
+            newRecordId: abonoId,
+            label: 'Abono eliminado.',
+          });
+        },
       });
     },
     [
@@ -2445,6 +3085,7 @@ function AppContent() {
       activeUser.rol,
       recordHistorialCambio,
       reloadAllFromDexie,
+      runWithCloudConflictGuard,
       settings,
       showToast,
       stampSyncMeta,
@@ -2472,24 +3113,36 @@ function AppContent() {
         },
         prev as unknown as SyncMeta & Record<string, unknown>
       );
-      await db.ventasHuevo.put(updated);
-      void queueCloudSyncMutation('ventasHuevo', ventaId, settings.granjaId, 'upsert', true);
-      await recordHistorialCambio(
-        'ventasHuevo',
-        'edito',
-        updated as unknown as Record<string, unknown>,
-        prev as unknown as Record<string, unknown>
-      );
-      await reloadAllFromDexie(settings);
-      showToast(
-        `Factura N° ${prev.numeroFactura || 'S/N'} anulada. Huevos devueltos a Bodega.`
-      );
+
+      await runWithCloudConflictGuard({
+        tabla: 'ventasHuevo',
+        recordId: ventaId,
+        recordLabel: `Factura ${prev.numeroFactura || prev.clienteNombre}`,
+        localRecord: updated as unknown as Record<string, unknown>,
+        baselineActualizadoEn: selectedFacturaBaselineHlc ?? prev.actualizadoEn,
+        onCommit: async () => {
+          await db.ventasHuevo.put(updated);
+          void queueCloudSyncMutation('ventasHuevo', ventaId, settings.granjaId, 'upsert', true);
+          await recordHistorialCambio(
+            'ventasHuevo',
+            'edito',
+            updated as unknown as Record<string, unknown>,
+            prev as unknown as Record<string, unknown>
+          );
+          await reloadAllFromDexie(settings);
+          showToast(
+            `Factura N° ${prev.numeroFactura || 'S/N'} anulada. Huevos devueltos a Bodega.`
+          );
+        },
+      });
     },
     [
       activeUser.nombre,
       activeUser.rol,
       recordHistorialCambio,
       reloadAllFromDexie,
+      runWithCloudConflictGuard,
+      selectedFacturaBaselineHlc,
       settings,
       showToast,
       stampSyncMeta,
@@ -2518,22 +3171,34 @@ function AppContent() {
         },
         prev as unknown as SyncMeta & Record<string, unknown>
       );
-      await db.ventasHuevo.put(updated);
-      void queueCloudSyncMutation('ventasHuevo', ventaId, settings.granjaId, 'upsert', true);
-      await recordHistorialCambio(
-        'ventasHuevo',
-        'edito',
-        updated as unknown as Record<string, unknown>,
-        prev as unknown as Record<string, unknown>
-      );
-      await reloadAllFromDexie(settings);
-      showToast(`Factura N° ${prev.numeroFactura || 'S/N'} reabierta.`);
+
+      await runWithCloudConflictGuard({
+        tabla: 'ventasHuevo',
+        recordId: ventaId,
+        recordLabel: `Factura ${prev.numeroFactura || prev.clienteNombre}`,
+        localRecord: updated as unknown as Record<string, unknown>,
+        baselineActualizadoEn: selectedFacturaBaselineHlc ?? prev.actualizadoEn,
+        onCommit: async () => {
+          await db.ventasHuevo.put(updated);
+          void queueCloudSyncMutation('ventasHuevo', ventaId, settings.granjaId, 'upsert', true);
+          await recordHistorialCambio(
+            'ventasHuevo',
+            'edito',
+            updated as unknown as Record<string, unknown>,
+            prev as unknown as Record<string, unknown>
+          );
+          await reloadAllFromDexie(settings);
+          showToast(`Factura N° ${prev.numeroFactura || 'S/N'} reabierta.`);
+        },
+      });
     },
     [
       activeUser.nombre,
       activeUser.rol,
       recordHistorialCambio,
       reloadAllFromDexie,
+      runWithCloudConflictGuard,
+      selectedFacturaBaselineHlc,
       settings,
       showToast,
       stampSyncMeta,
@@ -2970,9 +3635,13 @@ function AppContent() {
     ventasSemanales,
   ]);
 
-  // Exportar JSON completo (para Operario omite colecciones y cifras financieras)
+  // Exportar JSON completo (solo Administrador; contiene datos financieros)
   const handleExportJSON = async () => {
-    const adminExport = isAdminRole(activeUser.rol);
+    if (!isAdminRole(activeUser.rol)) {
+      showToast('Solo el Administrador puede descargar respaldos.');
+      return;
+    }
+    const adminExport = true;
     const rawLev = await db.registrosLevante.toArray();
     const rawProd = await db.registrosProduccion.toArray();
     const rawMovConc = await db.movimientosConcentrado.toArray();
@@ -2983,48 +3652,28 @@ function AppContent() {
       settings,
       usuarios: adminExport ? usuarios : [activeUser],
       lotes: await db.lotes.toArray(),
-      manejosSanitarios: adminExport
-        ? await db.manejosSanitarios.toArray()
-        : (await db.manejosSanitarios.toArray()).map((m) => ({ ...m, costoLote: 0 })),
-      registrosLevante: adminExport
-        ? rawLev
-        : rawLev.map((r) => ({ ...r, valorPorBulto: 0 })),
-      registrosProduccion: adminExport
-        ? rawProd
-        : rawProd.map((r) => ({
-            ...r,
-            valorPorBulto: 0,
-            descartePrecioPromedio: 0,
-            descarteComprador: '',
-          })),
+      manejosSanitarios: await db.manejosSanitarios.toArray(),
+      registrosLevante: rawLev,
+      registrosProduccion: rawProd,
       clasificacionesHuevo: await db.clasificacionesHuevo.toArray(),
-      salidasHuevo: adminExport ? await db.salidasHuevo.toArray() : [],
-      movimientosInventario: adminExport
-        ? await db.movimientosInventario.toArray()
-        : (await db.movimientosInventario.toArray()).map((m) => ({ ...m, valorVentaSacosCOP: 0 })),
-      costosLevante: adminExport ? await db.costosLevante.toArray() : [],
-      costosProduccion: adminExport ? await db.costosProduccion.toArray() : [],
-      ventasSemanales: adminExport ? await db.ventasSemanales.toArray() : [],
+      salidasHuevo: await db.salidasHuevo.toArray(),
+      movimientosInventario: await db.movimientosInventario.toArray(),
+      costosLevante: await db.costosLevante.toArray(),
+      costosProduccion: await db.costosProduccion.toArray(),
+      ventasSemanales: await db.ventasSemanales.toArray(),
       guiasGeneticas: await db.guiasGeneticas.toArray(),
-      clientesHuevo: adminExport ? await db.clientesHuevo.toArray() : [],
-      preciosCalidad: adminExport ? await db.preciosCalidad.toArray() : [],
-      ventasHuevo: adminExport ? await db.ventasHuevo.toArray() : [],
-      cobrosAbono: adminExport ? await db.cobrosAbono.toArray() : [],
-      otrasSalidasHuevo: adminExport ? await db.otrasSalidasHuevo.toArray() : [],
+      clientesHuevo: await db.clientesHuevo.toArray(),
+      preciosCalidad: await db.preciosCalidad.toArray(),
+      ventasHuevo: await db.ventasHuevo.toArray(),
+      cobrosAbono: await db.cobrosAbono.toArray(),
+      otrasSalidasHuevo: await db.otrasSalidasHuevo.toArray(),
       ajustesBodega: await db.ajustesBodega.toArray(),
-      cierresDia: adminExport ? await db.cierresDia.toArray() : [],
-      pedidosHuevo: adminExport ? await db.pedidosHuevo.toArray() : [],
+      cierresDia: await db.cierresDia.toArray(),
+      pedidosHuevo: await db.pedidosHuevo.toArray(),
       productosConcentrado: await db.productosConcentrado.toArray(),
-      movimientosConcentrado: adminExport
-        ? rawMovConc
-        : rawMovConc.map((m) => ({
-            ...m,
-            precioPorBultoCOP: 0,
-            totalCOP: 0,
-            valorVentaCOP: 0,
-          })),
-      gastosGenerales: adminExport ? await db.gastosGenerales.toArray() : [],
-      gastosRecurrentes: adminExport ? await db.gastosRecurrentes.toArray() : [],
+      movimientosConcentrado: rawMovConc,
+      gastosGenerales: await db.gastosGenerales.toArray(),
+      gastosRecurrentes: await db.gastosRecurrentes.toArray(),
       recogidasHuevo: await db.recogidasHuevo.toArray(),
       cierresRecogida: await db.cierresRecogida.toArray(),
       registrosAlimentoDia: await db.registrosAlimentoDia.toArray(),
@@ -3038,115 +3687,16 @@ function AppContent() {
     a.click();
     URL.revokeObjectURL(url);
     await handleUpdateSettings({ ultimoRespaldoAt: new Date().toISOString() });
-    showToast('Respaldo JSON guardado correctamente.');
+    showToast('Respaldo JSON guardado. Este archivo contiene dinero, guárdalo en un lugar privado.');
   };
 
-  // Importar JSON completo
+  // Abrir comparador de respaldo JSON / Excel contra la nube (solo Administrador, sin pisar datos)
   const handleImportJSON = async (file: File) => {
-    try {
-      const text = await file.text();
-      const data = JSON.parse(text) as Record<string, unknown>;
-      if (!Array.isArray(data.lotes)) {
-        showToast('El archivo JSON no corresponde a un respaldo válido.');
-        return;
-      }
-      await db.transaction(
-        'rw',
-        [
-          db.lotes,
-          db.manejosSanitarios,
-          db.registrosLevante,
-          db.registrosProduccion,
-          db.clasificacionesHuevo,
-          db.salidasHuevo,
-          db.movimientosInventario,
-          db.costosLevante,
-          db.costosProduccion,
-          db.ventasSemanales,
-          db.guiasGeneticas,
-          db.clientesHuevo,
-          db.preciosCalidad,
-          db.ventasHuevo,
-          db.cobrosAbono,
-          db.otrasSalidasHuevo,
-          db.ajustesBodega,
-          db.cierresDia,
-          db.pedidosHuevo,
-          db.productosConcentrado,
-          db.movimientosConcentrado,
-          db.gastosGenerales,
-          db.gastosRecurrentes,
-          db.recogidasHuevo,
-          db.cierresRecogida,
-          db.registrosAlimentoDia,
-          db.alertasProductivas,
-        ],
-        async () => {
-          if (Array.isArray(data.lotes)) await db.lotes.bulkPut(data.lotes as Lote[]);
-          if (Array.isArray(data.manejosSanitarios))
-            await db.manejosSanitarios.bulkPut(data.manejosSanitarios as ManejoSanitario[]);
-          if (Array.isArray(data.registrosLevante))
-            await db.registrosLevante.bulkPut(data.registrosLevante as RegistroDiarioLevante[]);
-          if (Array.isArray(data.registrosProduccion))
-            await db.registrosProduccion.bulkPut(data.registrosProduccion as RegistroDiarioProduccion[]);
-          if (Array.isArray(data.clasificacionesHuevo))
-            await db.clasificacionesHuevo.bulkPut(data.clasificacionesHuevo as ClasificacionHuevoDiaria[]);
-          if (Array.isArray(data.salidasHuevo))
-            await db.salidasHuevo.bulkPut(data.salidasHuevo as SalidaHuevo[]);
-          if (Array.isArray(data.movimientosInventario))
-            await db.movimientosInventario.bulkPut(data.movimientosInventario as MovimientoInventario[]);
-          if (Array.isArray(data.costosLevante))
-            await db.costosLevante.bulkPut(data.costosLevante as CostoLevanteSemana[]);
-          if (Array.isArray(data.costosProduccion))
-            await db.costosProduccion.bulkPut(data.costosProduccion as CostoProduccionSemana[]);
-          if (Array.isArray(data.ventasSemanales))
-            await db.ventasSemanales.bulkPut(data.ventasSemanales as VentaSemanal[]);
-          if (Array.isArray(data.guiasGeneticas))
-            await db.guiasGeneticas.bulkPut(data.guiasGeneticas as GuiaGeneticaCustom[]);
-          if (Array.isArray(data.clientesHuevo))
-            await db.clientesHuevo.bulkPut(data.clientesHuevo as ClienteHuevo[]);
-          if (Array.isArray(data.preciosCalidad))
-            await db.preciosCalidad.bulkPut(data.preciosCalidad as PrecioCalidadHuevo[]);
-          if (Array.isArray(data.ventasHuevo))
-            await db.ventasHuevo.bulkPut(data.ventasHuevo as VentaHuevo[]);
-          if (Array.isArray(data.cobrosAbono))
-            await db.cobrosAbono.bulkPut(data.cobrosAbono as CobroAbono[]);
-          if (Array.isArray(data.otrasSalidasHuevo))
-            await db.otrasSalidasHuevo.bulkPut(data.otrasSalidasHuevo as OtraSalidaHuevo[]);
-          if (Array.isArray(data.ajustesBodega))
-            await db.ajustesBodega.bulkPut(data.ajustesBodega as AjusteBodegaHuevo[]);
-          if (Array.isArray(data.cierresDia))
-            await db.cierresDia.bulkPut(data.cierresDia as CierreDiaBodega[]);
-          if (Array.isArray(data.pedidosHuevo))
-            await db.pedidosHuevo.bulkPut(data.pedidosHuevo as PedidoHuevo[]);
-          if (Array.isArray(data.productosConcentrado))
-            await db.productosConcentrado.bulkPut(data.productosConcentrado as ProductoConcentrado[]);
-          if (Array.isArray(data.movimientosConcentrado))
-            await db.movimientosConcentrado.bulkPut(data.movimientosConcentrado as MovimientoConcentrado[]);
-          if (Array.isArray(data.gastosGenerales))
-            await db.gastosGenerales.bulkPut(data.gastosGenerales as GastoGeneral[]);
-          if (Array.isArray(data.gastosRecurrentes))
-            await db.gastosRecurrentes.bulkPut(data.gastosRecurrentes as GastoRecurrente[]);
-          if (Array.isArray(data.recogidasHuevo))
-            await db.recogidasHuevo.bulkPut(data.recogidasHuevo as RecogidaHuevo[]);
-          if (Array.isArray(data.cierresRecogida))
-            await db.cierresRecogida.bulkPut(data.cierresRecogida as CierreRecogidaLote[]);
-          if (Array.isArray(data.registrosAlimentoDia))
-            await db.registrosAlimentoDia.bulkPut(data.registrosAlimentoDia as RegistroAlimentoDia[]);
-          if (Array.isArray(data.alertasProductivas))
-            await db.alertasProductivas.bulkPut(data.alertasProductivas as AlertaProductiva[]);
-        }
-      );
-      if (!Array.isArray(data.movimientosConcentrado)) {
-        await db.appMeta.delete('bodega_concentrado_migrated_v1');
-        await verifyAndMigrateBodegaConcentrado(settings);
-      }
-      await migrateRegistrosDiariosSeparados(settings, true);
-      await reloadAllFromDexie(settings);
-      showToast('Respaldo JSON restaurado en este teléfono.');
-    } catch {
-      showToast('No se pudo leer el archivo JSON. Verifica que no esté dañado.');
+    if (!isAdminRole(activeUser.rol)) {
+      showToast('Solo el Administrador puede importar respaldos.');
+      return;
     }
+    setBackupRestoreModal({ open: true, file });
   };
 
   // Exportar Excel (.xlsx)
@@ -3199,6 +3749,7 @@ function AppContent() {
         try {
           await navShare.share({ title: 'Ecohuevos Excel', files: [file] });
           await handleUpdateSettings({ ultimoRespaldoAt: new Date().toISOString() });
+          showToast('Excel guardado. Este archivo contiene dinero, guárdalo en un lugar privado.');
           return;
         } catch {
           // Fallback a descarga
@@ -3213,94 +3764,17 @@ function AppContent() {
     a.click();
     URL.revokeObjectURL(url);
     await handleUpdateSettings({ ultimoRespaldoAt: new Date().toISOString() });
+    showToast('Excel guardado. Este archivo contiene dinero, guárdalo en un lugar privado.');
   };
 
-  // Importar Excel (.xlsx) al lote activo
+  // Importar Excel (.xlsx) abriendo el comparador seguro contra la nube (sin sobrescribir nada)
   const handleImportExcel = async (file: File): Promise<string> => {
-    if (!activeLote) return 'Primero crea o selecciona un lote.';
-    const { levanteRows, prodRows } = await parseExcelImport(file);
-    const now = new Date().toISOString();
-
-    const levToPut: RegistroDiarioLevante[] = levanteRows.map((r) => ({
-      id: generateUUID(),
-      granjaId: settings.granjaId,
-      dispositivoId: settings.dispositivoId,
-      creadoEn: now,
-      actualizadoEn: nextHlc(settings.dispositivoId),
-      eliminadoEn: null,
-      autor: `${activeUser.nombre} (${activeUser.rol})`,
-      loteId: activeLote.id,
-      fecha: r.fecha,
-      mortalidad: r.mortalidad,
-      seleccion: r.seleccion,
-      avesVendidasTrasladadas: 0,
-      litrosAgua: r.litrosAgua,
-      documentoEntradaAlimento: '',
-      valorPorBulto: 0,
-      bultosEntran: 0,
-      consumoModo: 'kg',
-      consumoCantidad: r.consumoKg,
-      bultosTrasladados: 0,
-      pesoPromedioG: r.pesoPromedioG,
-      uniformidadPct: null,
-      observaciones: 'Importado desde Excel',
-    }));
-
-    const prodToPut: RegistroDiarioProduccion[] = prodRows.map((r) => ({
-      id: generateUUID(),
-      granjaId: settings.granjaId,
-      dispositivoId: settings.dispositivoId,
-      creadoEn: now,
-      actualizadoEn: nextHlc(settings.dispositivoId),
-      eliminadoEn: null,
-      autor: `${activeUser.nombre} (${activeUser.rol})`,
-      loteId: activeLote.id,
-      fecha: r.fecha,
-      mortalidad: r.mortalidad,
-      seleccion: r.seleccion,
-      avesVendidasTrasladadas: 0,
-      litrosAgua: r.litrosAgua,
-      documentoEntradaAlimento: '',
-      valorPorBulto: 0,
-      bultosEntran: 0,
-      consumoModo: 'kg',
-      consumoCantidad: r.consumoKg,
-      bultosTrasladados: 0,
-      huevosProducidos: r.huevosProducidos,
-      descarteCantidad: 0,
-      descartePrecioPromedio: 0,
-      descarteComprador: '',
-      observaciones: 'Importado desde Excel',
-    }));
-
-    if (levToPut.length > 0) {
-      await db.registrosLevante.bulkPut(levToPut);
-      for (const r of levToPut) {
-        void queueCloudSyncMutation('registrosLevante', r.id, settings.granjaId, 'upsert');
-      }
+    if (!isAdminRole(activeUser.rol)) {
+      return 'Solo el Administrador puede importar respaldos.';
     }
-    if (prodToPut.length > 0) {
-      await db.registrosProduccion.bulkPut(prodToPut);
-      for (const r of prodToPut) {
-        void queueCloudSyncMutation('registrosProduccion', r.id, settings.granjaId, 'upsert');
-      }
-    }
-    void syncResumenesSemanaForLote(
-      activeLote.id,
-      settings,
-      `${activeUser.nombre} (${activeUser.rol})`
-    );
-    await reloadAllFromDexie(settings);
-    return `Importados ${levToPut.length} días de levante y ${prodToPut.length} días de producción.`;
-  };
-
-  // Unirse a otro código de granja (respaldo manual / emparejamiento)
-  const handleJoinFarmCode = async (newCode: string) => {
-    const clean = newCode.trim().toUpperCase();
-    const next: AppSettings = { ...settings, granjaId: clean, lastExportedSyncHlc: '' };
-    setSettings(next);
-    await saveSettings(next);
-    await reloadAllFromDexie(next);
+    setShowExcelModal(false);
+    setBackupRestoreModal({ open: true, file });
+    return 'Abriendo comparación del respaldo Excel contra la nube…';
   };
 
   const handleLoadFullHistory = useCallback(async (): Promise<number> => {
@@ -3520,83 +3994,133 @@ function AppContent() {
     goToTab('inicio');
   }, [goToTab]);
 
+  const performSignOutGoogle = useCallback(
+    async (opts?: { wipeOutbox?: boolean }) => {
+      setIsAccountMenuOpen(false);
+      setAuthError(null);
+      setShowDiagnosticsFromError(false);
+      setInitialDownloadState({
+        status: 'idle',
+        label: 'Descargando datos de la granja…',
+        pct: 0,
+        errorMsg: null,
+      });
+      try {
+        if (opts?.wipeOutbox) {
+          const curCfg = await loadSettings().catch(() => null);
+          if (curCfg?.granjaId) {
+            await purgeLocalOperationalTables(curCfg.granjaId, {
+              preservePendingOutbox: false,
+            }).catch(() => undefined);
+          }
+          await db.syncOutbox.clear().catch(() => undefined);
+        }
+        await signOutGoogle();
+        const freshCfg = await loadSettings();
+        setSettings(freshCfg);
+        setActiveTab('inicio');
+        setSubVistaMas('menu');
+        setAuthMember(null);
+        setAuthReason(null);
+        setAuthStatus('signed_out');
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'No se pudo cerrar la sesión de Google.'
+        );
+      }
+    },
+    [showToast]
+  );
+
+  const performSwitchGoogleAccount = useCallback(
+    async (opts?: { wipeOutbox?: boolean }) => {
+      setIsAccountMenuOpen(false);
+      setAuthError(null);
+      try {
+        if (opts?.wipeOutbox) {
+          await db.syncOutbox.clear().catch(() => undefined);
+        }
+        const nextUser = await switchGoogleAccount();
+        setFirebaseUser(nextUser);
+        setAuthStatus('loading');
+        const res = await resolveUserFarmMembership(nextUser);
+        if (res.status === 'signed_out') {
+          setAuthStatus('signed_out');
+        } else if (res.status === 'no_farm_yet') {
+          stopRealtimeCloudSync();
+          setAuthMember(null);
+          setAuthStatus('no_farm_yet');
+        } else if (res.status === 'no_access') {
+          stopRealtimeCloudSync();
+          setAuthMember(null);
+          setAuthReason(res.reason);
+          setAuthStatus('no_access');
+        } else {
+          await activateFarmRealtimeSession({
+            farmId: res.farmId,
+            farmName: res.farmName,
+            member: res.member,
+            user: res.user,
+          });
+          setActiveTab('inicio');
+          setSubVistaMas('menu');
+          showToast(`Sesión iniciada con ${res.member.email}`);
+        }
+      } catch (err) {
+        const code =
+          err && typeof err === 'object' && 'code' in err
+            ? String((err as { code?: unknown }).code ?? '')
+            : '';
+        if (
+          code.includes('popup-closed-by-user') ||
+          code.includes('cancelled-popup-request')
+        ) {
+          return;
+        }
+        const msg =
+          err instanceof Error ? err.message : 'No se pudo cambiar la cuenta de Google.';
+        if (err instanceof ServerTimeoutError) {
+          setAuthError(msg);
+          setAuthStatus('download_error');
+          return;
+        }
+        showToast(msg);
+      }
+    },
+    [activateFarmRealtimeSession, showToast]
+  );
+
   const handleSignOutGoogle = useCallback(async () => {
     setIsAccountMenuOpen(false);
-    setAuthError(null);
-    setShowDiagnosticsFromError(false);
-    setInitialDownloadState({
-      status: 'idle',
-      label: 'Descargando datos de la granja…',
-      pct: 0,
-      errorMsg: null,
-    });
-    try {
-      await signOutGoogle();
-      const freshCfg = await loadSettings();
-      setSettings(freshCfg);
-      setActiveTab('inicio');
-      setSubVistaMas('menu');
-      setAuthMember(null);
-      setAuthReason(null);
-      setAuthStatus('signed_out');
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'No se pudo cerrar la sesión de Google.'
-      );
+    const pending = await db.syncOutbox.count().catch(() => 0);
+    if (pending > 0) {
+      setOutboxExitModal({
+        open: true,
+        count: pending,
+        mode: 'signout',
+        busy: false,
+        errorMsg: null,
+      });
+      return;
     }
-  }, [showToast]);
+    await performSignOutGoogle();
+  }, [performSignOutGoogle]);
 
   const handleSwitchGoogleAccount = useCallback(async () => {
     setIsAccountMenuOpen(false);
-    setAuthError(null);
-    try {
-      const nextUser = await switchGoogleAccount();
-      setFirebaseUser(nextUser);
-      setAuthStatus('loading');
-      const res = await resolveUserFarmMembership(nextUser);
-      if (res.status === 'signed_out') {
-        setAuthStatus('signed_out');
-      } else if (res.status === 'no_farm_yet') {
-        stopRealtimeCloudSync();
-        setAuthMember(null);
-        setAuthStatus('no_farm_yet');
-      } else if (res.status === 'no_access') {
-        stopRealtimeCloudSync();
-        setAuthMember(null);
-        setAuthReason(res.reason);
-        setAuthStatus('no_access');
-      } else {
-        await activateFarmRealtimeSession({
-          farmId: res.farmId,
-          farmName: res.farmName,
-          member: res.member,
-          user: res.user,
-        });
-        setActiveTab('inicio');
-        setSubVistaMas('menu');
-        showToast(`Sesión iniciada con ${res.member.email}`);
-      }
-    } catch (err) {
-      const code =
-        err && typeof err === 'object' && 'code' in err
-          ? String((err as { code?: unknown }).code ?? '')
-          : '';
-      if (
-        code.includes('popup-closed-by-user') ||
-        code.includes('cancelled-popup-request')
-      ) {
-        return;
-      }
-      const msg =
-        err instanceof Error ? err.message : 'No se pudo cambiar la cuenta de Google.';
-      if (err instanceof ServerTimeoutError) {
-        setAuthError(msg);
-        setAuthStatus('download_error');
-        return;
-      }
-      showToast(msg);
+    const pending = await db.syncOutbox.count().catch(() => 0);
+    if (pending > 0) {
+      setOutboxExitModal({
+        open: true,
+        count: pending,
+        mode: 'switch_account',
+        busy: false,
+        errorMsg: null,
+      });
+      return;
     }
-  }, [activateFarmRealtimeSession, showToast]);
+    await performSwitchGoogleAccount();
+  }, [performSwitchGoogleAccount]);
 
   const openNuevaEntradaConcentrado = (productoId?: string | null) => {
     setConcentradoModal({
@@ -3620,7 +4144,7 @@ function AppContent() {
       showToast('Solo el Administrador puede asignar precios y cobro.');
       return;
     }
-    setSelectedFacturaId(null);
+    openFacturaModal(null);
     setEditingVentaForPrecio(venta);
     setShowNuevaVenta(true);
   };
@@ -3633,6 +4157,148 @@ function AppContent() {
       <div className="flex items-start gap-2.5">
         <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" strokeWidth={2} />
         <span>{compatWarning}</span>
+      </div>
+    </div>
+  ) : null;
+
+  const outboxExitModalNode = outboxExitModal?.open ? (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="outbox-exit-title"
+    >
+      <div className="w-full max-w-md rounded-[20px] border border-[#E8D9B8] bg-[#FFFFFF] p-5 shadow-2xl dark:border-[#4A3625] dark:bg-[#261B12] sm:p-6">
+        <div className="flex items-start gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
+            <AlertTriangle className="h-6 w-6" strokeWidth={2} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2
+              id="outbox-exit-title"
+              className="font-display text-lg font-extrabold leading-snug text-[#2B1D10] dark:text-[#FFF8EC]"
+            >
+              Tienes {outboxExitModal.count} registros sin subir. Si cierras sesión se perderán.
+            </h2>
+            {outboxExitModal.reason && (
+              <p className="mt-1.5 text-[13px] font-semibold text-[#B3261E] dark:text-[#FFDAD6]">
+                {outboxExitModal.reason}
+              </p>
+            )}
+            <p className="mt-1.5 text-[13px] text-[#5E4630] dark:text-[#DFCEB4]">
+              Sube tus registros pendientes antes de salir para no perder tu trabajo.
+            </p>
+          </div>
+        </div>
+
+        {outboxExitModal.errorMsg && (
+          <p className={`${FARM_UI.alertDanger} mt-3 p-3 text-[13px] font-bold`}>
+            {outboxExitModal.errorMsg}
+          </p>
+        )}
+
+        <div className="mt-5 flex flex-col gap-2.5">
+          <button
+            type="button"
+            disabled={outboxExitModal.busy}
+            onClick={async () => {
+              const currentModal = outboxExitModal;
+              setOutboxExitModal((prev) =>
+                prev ? { ...prev, busy: true, errorMsg: null } : prev
+              );
+              try {
+                await flushOutboxNow().catch(() => undefined);
+                let remaining = await db.syncOutbox.count().catch(() => 0);
+                if (remaining > 0) {
+                  await uploadPendingRecordsOneByOne({
+                    repairLegacy: true,
+                    checkExistingOnServer: true,
+                  }).catch(() => undefined);
+                  remaining = await db.syncOutbox.count().catch(() => 0);
+                }
+                await reloadAllFromDexie(settings);
+                if (remaining === 0) {
+                  setOutboxExitModal(null);
+                  if (currentModal.mode === 'revoked') {
+                    await executeConfirmedAccessRevocationCleanup(
+                      currentModal.reason || 'No tienes acceso a esta granja.'
+                    );
+                  } else if (currentModal.mode === 'switch_account') {
+                    await performSwitchGoogleAccount();
+                  } else {
+                    await performSignOutGoogle();
+                  }
+                } else {
+                  setOutboxExitModal((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          busy: false,
+                          count: remaining,
+                          errorMsg: `Todavía quedan ${remaining} registros sin subir. Verifica tu internet o el acceso antes de cerrar.`,
+                        }
+                      : prev
+                  );
+                }
+              } catch (err) {
+                const remaining = await db.syncOutbox.count().catch(() => currentModal.count);
+                setOutboxExitModal((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        busy: false,
+                        count: remaining,
+                        errorMsg:
+                          err instanceof Error
+                            ? err.message
+                            : 'No se pudieron subir los registros pendientes.',
+                      }
+                    : prev
+                );
+              }
+            }}
+            className={`${FARM_UI.btnPrimary} w-full`}
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${outboxExitModal.busy ? 'animate-spin' : ''}`}
+              strokeWidth={2}
+            />
+            {outboxExitModal.busy ? 'Subiendo registros…' : 'Intentar subir ahora'}
+          </button>
+
+          <button
+            type="button"
+            disabled={outboxExitModal.busy}
+            onClick={async () => {
+              const currentModal = outboxExitModal;
+              setOutboxExitModal(null);
+              if (currentModal.mode === 'revoked') {
+                await executeConfirmedAccessRevocationCleanup(
+                  currentModal.reason || 'No tienes acceso a esta granja.'
+                );
+              } else if (currentModal.mode === 'switch_account') {
+                await performSwitchGoogleAccount({ wipeOutbox: true });
+              } else {
+                await performSignOutGoogle({ wipeOutbox: true });
+              }
+            }}
+            className={`${FARM_UI.btnSecondary} w-full border-[#B3261E]/40 text-[#B3261E] hover:bg-[#FDECEB] dark:border-[#F27C74]/40 dark:text-[#FFDAD6] dark:hover:bg-[#4A1D19]`}
+          >
+            <LogOut className="h-4 w-4" strokeWidth={2} />
+            Cerrar de todos modos
+          </button>
+
+          {outboxExitModal.mode !== 'revoked' && (
+            <button
+              type="button"
+              disabled={outboxExitModal.busy}
+              onClick={() => setOutboxExitModal(null)}
+              className={`${FARM_UI.btnSecondary} w-full text-sm`}
+            >
+              Cancelar y volver
+            </button>
+          )}
+        </div>
       </div>
     </div>
   ) : null;
@@ -3791,6 +4457,7 @@ function AppContent() {
             Usar otra cuenta de Google
           </button>
         </form>
+        {outboxExitModalNode}
       </div>
     );
   }
@@ -3860,6 +4527,7 @@ function AppContent() {
             </button>
           </div>
         </div>
+        {outboxExitModalNode}
       </div>
     );
   }
@@ -3915,7 +4583,7 @@ function AppContent() {
                       ? err.message
                       : 'No se pudo verificar tu acceso a la granja.'
                   );
-                  setAuthStatus(err instanceof ServerTimeoutError ? 'download_error' : 'no_access');
+                  setAuthStatus('download_error');
                 }
               }}
               className={`${FARM_UI.btnPrimary} w-full`}
@@ -3932,6 +4600,7 @@ function AppContent() {
             </button>
           </div>
         </div>
+        {outboxExitModalNode}
       </div>
     );
   }
@@ -3945,7 +4614,9 @@ function AppContent() {
             <CloudDownload className="h-8 w-8 animate-bounce" strokeWidth={2} />
           </div>
           <h1 className="mt-4 font-display text-xl font-extrabold text-[#2B1D10] dark:text-[#FFF8EC]">
-            Descargando datos de la granja…
+            {initialDownloadState.label.startsWith('Actualizando datos')
+              ? 'Actualizando datos de la granja…'
+              : 'Descargando datos de la granja…'}
           </h1>
           <p className="mt-2 text-sm font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
             {initialDownloadState.label}
@@ -3991,6 +4662,23 @@ function AppContent() {
               unsyncedCount={unsyncedCount}
               localLotesCount={lotes.length}
               compatWarning={compatWarning}
+              lastModifiers={lastModifiersSummary}
+              huevosPorPanal={huevosPorPanal}
+              onVerifyBodegaSaldo={() =>
+                verifyBodegaSaldoWithServer(settings.granjaId, {
+                  diasAlertaVejezHuevo: settings.diasAlertaVejezHuevo,
+                })
+              }
+              onDiagnosePendingUploads={() => diagnosePendingCloudUploads()}
+              onUploadPendingOneByOne={async (onProgress) => {
+                const res = await uploadPendingRecordsOneByOne({
+                  repairLegacy: true,
+                  checkExistingOnServer: true,
+                  onProgress,
+                });
+                await reloadAllFromDexie(settings);
+                return res;
+              }}
               onDownloadAllFromCloud={handleDownloadAllFromCloud}
               onClearLocalAndReload={handleClearLocalAndReload}
               onToast={(m) => showToast(m)}
@@ -4058,6 +4746,7 @@ function AppContent() {
             </button>
           </div>
         </div>
+        {outboxExitModalNode}
       </div>
     );
   }
@@ -4151,11 +4840,20 @@ function AppContent() {
           huevosPorPanal={huevosPorPanal}
           diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
           modoVista={settings.modoVistaBodega}
+          isBodegaSyncReady={isBodegaSyncReady}
           historialPorRegistro={historialPorRegistro}
           onChangeModoVista={(modo) => handleUpdateSettings({ modoVistaBodega: modo })}
-          onSaveAjuste={(ajuste) =>
-            putSyncRecord('ajustesBodega', ajuste, 'Ajuste de inventario en bodega guardado.')
-          }
+          onSaveAjuste={async (ajuste) => {
+            await runWithCloudConflictGuard({
+              tabla: 'ajustesBodega',
+              recordId: ajuste.id,
+              recordLabel: `Ajuste de bodega (${ajuste.calidad} · ${ajuste.fecha})`,
+              localRecord: ajuste as unknown as Record<string, unknown>,
+              baselineActualizadoEn: ajuste.actualizadoEn,
+              onCommit: () =>
+                putSyncRecord('ajustesBodega', ajuste, 'Ajuste de inventario en bodega guardado.'),
+            });
+          }}
           onDeleteAjuste={(id) =>
             softDeleteSyncRecord('ajustesBodega', id, 'Ajuste de bodega eliminado.')
           }
@@ -4196,13 +4894,25 @@ function AppContent() {
           huevosPorPanal={huevosPorPanal}
           diasAlertaVejezHuevo={settings.diasAlertaVejezHuevo}
           metodoProyeccionManana={settings.metodoProyeccionManana}
-          onSaveCierre={async (cierre) => {
-            await putSyncRecord(
-              'cierresDia',
-              cierre,
-              `Cierre del día ${cierre.fecha} confirmado.`
-            );
-            triggerEggDrop('¡Cierre del día confirmado!');
+          isOnline={isOnlineBrowser}
+          isStaleOnline={syncFreshness.isStaleOnline}
+          onSyncBeforeSave={handleSyncBeforeCierreSave}
+          onSaveCierre={async (cierre, baselineActualizadoEn) => {
+            return runWithCloudConflictGuard({
+              tabla: 'cierresDia',
+              recordId: cierre.id,
+              recordLabel: `Cierre del día (${cierre.fecha})`,
+              localRecord: cierre as unknown as Record<string, unknown>,
+              baselineActualizadoEn,
+              onCommit: async () => {
+                await putSyncRecord(
+                  'cierresDia',
+                  cierre,
+                  `Cierre del día ${cierre.fecha} confirmado.`
+                );
+                triggerEggDrop('¡Cierre del día confirmado!');
+              },
+            });
           }}
           onDeleteCierre={(cierreId) =>
             softDeleteSyncRecord('cierresDia', cierreId, 'Cierre del día eliminado.')
@@ -4254,13 +4964,21 @@ function AppContent() {
           registrosProduccion={registrosProduccion}
           registrosAlimentoDia={registrosAlimentoDia}
           historialPorRegistro={historialPorRegistro}
-          onSaveProducto={(prod) =>
-            putSyncRecord(
-              'productosConcentrado',
-              prod,
-              `Producto de concentrado "${prod.nombre}" guardado.`
-            )
-          }
+          onSaveProducto={async (prod) => {
+            await runWithCloudConflictGuard({
+              tabla: 'productosConcentrado',
+              recordId: prod.id,
+              recordLabel: `Concentrado ${prod.nombre}`,
+              localRecord: prod as unknown as Record<string, unknown>,
+              baselineActualizadoEn: prod.actualizadoEn,
+              onCommit: () =>
+                putSyncRecord(
+                  'productosConcentrado',
+                  prod,
+                  `Producto de concentrado "${prod.nombre}" guardado.`
+                ),
+            });
+          }}
           onDeleteMovimiento={(id) =>
             softDeleteSyncRecord(
               'movimientosConcentrado',
@@ -4300,6 +5018,23 @@ function AppContent() {
           unsyncedCount={unsyncedCount}
           localLotesCount={lotes.length}
           compatWarning={compatWarning}
+          lastModifiers={lastModifiersSummary}
+          huevosPorPanal={huevosPorPanal}
+          onVerifyBodegaSaldo={() =>
+            verifyBodegaSaldoWithServer(settings.granjaId, {
+              diasAlertaVejezHuevo: settings.diasAlertaVejezHuevo,
+            })
+          }
+          onDiagnosePendingUploads={() => diagnosePendingCloudUploads()}
+          onUploadPendingOneByOne={async (onProgress) => {
+            const res = await uploadPendingRecordsOneByOne({
+              repairLegacy: true,
+              checkExistingOnServer: true,
+              onProgress,
+            });
+            await reloadAllFromDexie(settings);
+            return res;
+          }}
           onDownloadAllFromCloud={handleDownloadAllFromCloud}
           onClearLocalAndReload={handleClearLocalAndReload}
           onToast={(msg) => showToast(msg)}
@@ -4315,12 +5050,6 @@ function AppContent() {
           activeUser={activeUser}
           unsyncedCount={unsyncedCount}
           conflictos={conflictos}
-          linkedDevices={linkedDevices}
-          onJoinFarmCode={handleJoinFarmCode}
-          onSyncExported={async (maxHlc) => {
-            await handleUpdateSettings({ lastExportedSyncHlc: maxHlc });
-            setUnsyncedCount(await countUnsyncedChanges({ ...settings, lastExportedSyncHlc: maxHlc }));
-          }}
           onDataChanged={async () => {
             await migrateRegistrosDiariosSeparados(settings, true);
             await reloadAllFromDexie(settings);
@@ -4676,6 +5405,7 @@ function AppContent() {
             if (isAdminRole(activeUser.rol)) setShowExcelModal(true);
           }}
           cloudHistoryLoaded={Boolean(settings.cloudHistoryLoaded)}
+          isBodegaSyncReady={isBodegaSyncReady}
           loadingFullHistory={loadingFullHistory}
           onLoadFullHistory={handleLoadFullHistory}
         />
@@ -4739,14 +5469,28 @@ function AppContent() {
             if (!silent) triggerEggDrop('¡Registro de aves actualizado!');
           }}
           onDeleteAvesDia={handleDeleteAvesDia}
-          onSaveClasificacion={async (rec, silent) => {
-            await putSyncRecord(
-              'clasificacionesHuevo',
-              rec,
-              silent ? undefined : 'Clasificación guardada.',
-              silent
-            );
-            if (!silent) triggerEggDrop('¡Bandejas clasificadas guardadas!');
+          onSaveClasificacion={async (rec, silent, baselineActualizadoEn) => {
+            const commitClasif = async () => {
+              await putSyncRecord(
+                'clasificacionesHuevo',
+                rec,
+                silent ? undefined : 'Clasificación guardada.',
+                silent
+              );
+              if (!silent) triggerEggDrop('¡Bandejas clasificadas guardadas!');
+            };
+            if (silent) {
+              await commitClasif();
+              return true;
+            }
+            return runWithCloudConflictGuard({
+              tabla: 'clasificacionesHuevo',
+              recordId: rec.id,
+              recordLabel: `Clasificación de huevo (${rec.fecha})`,
+              localRecord: rec as unknown as Record<string, unknown>,
+              baselineActualizadoEn,
+              onCommit: commitClasif,
+            });
           }}
           onOpenNuevaVenta={() => {
             if (isAdminRole(activeUser.rol)) setShowNuevaVenta(true);
@@ -4795,7 +5539,7 @@ function AppContent() {
             softDeleteSyncRecord('salidasHuevo', id, 'Salida de huevo eliminada.')
           }
           onOpenFactura={(ventaId) => {
-            if (isAdminRole(activeUser.rol)) setSelectedFacturaId(ventaId);
+            if (isAdminRole(activeUser.rol)) openFacturaModal(ventaId);
           }}
           onDeleteOtraSalida={(id) =>
             softDeleteSyncRecord('otrasSalidasHuevo', id, 'Salida de huevo eliminada.')
@@ -4913,7 +5657,7 @@ function AppContent() {
         }
         onSaveAbono={handleSaveAbono}
         onDeleteAbono={handleDeleteAbono}
-        onOpenFactura={(ventaId) => setSelectedFacturaId(ventaId)}
+        onOpenFactura={(ventaId) => openFacturaModal(ventaId)}
         onShareFacturaPng={openFacturaPng}
         onShareAbonoPng={openAbonoPng}
         onShareEstadoCuenta={openEstadoCuentaPng}
@@ -5209,7 +5953,7 @@ function AppContent() {
                           className={`${FARM_UI.btnSecondary} w-full text-sm`}
                         >
                           <Cloud className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
-                          Sincronización y copias
+                          Sincronización en la nube
                         </button>
                       </div>
                     </div>
@@ -5302,13 +6046,97 @@ function AppContent() {
           {compatWarning && (
             <div className="pt-3">{compatBannerNode}</div>
           )}
+
+          {appUpdateState.updateAvailable && (
+            <div
+              role="status"
+              className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-[16px] border border-[#0B5D73]/30 bg-[#E6F4F7] px-3.5 py-2.5 text-sm font-bold text-[#0B5D73] shadow-sm dark:border-[#66C7E0]/40 dark:bg-[#0D2E38] dark:text-[#A9E5F4]"
+            >
+              <div className="flex items-center gap-2">
+                <Download className="h-4 w-4 shrink-0" strokeWidth={2.2} />
+                <span>Hay una versión nueva</span>
+              </div>
+              <button
+                type="button"
+                disabled={appUpdateState.updating}
+                onClick={() => void applyAppUpdate(false)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[12px] bg-[#0B5D73] px-3.5 py-1.5 text-[13px] font-extrabold text-white transition-colors hover:bg-[#08495B] disabled:opacity-60 dark:bg-[#66C7E0] dark:text-[#08222A]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${appUpdateState.updating ? 'animate-spin' : ''}`} />
+                {appUpdateState.updating ? 'Actualizando…' : 'Actualizar ahora'}
+              </button>
+            </div>
+          )}
+
+          {backgroundFullSyncing && (
+            <div
+              role="status"
+              className="mt-2.5 flex items-center gap-2 rounded-[14px] border border-[#1F4A2A]/25 bg-[#EAF5EB] px-3.5 py-2 text-[13px] font-bold text-[#1F4A2A] dark:border-[#7CD481]/30 dark:bg-[#1B341E] dark:text-[#A8E6AC]"
+            >
+              <RefreshCw className="h-4 w-4 shrink-0 animate-spin" />
+              <span>Actualizando datos de la granja…</span>
+            </div>
+          )}
+
+          <div className="mt-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[12px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 shrink-0 opacity-80" strokeWidth={2} />
+                <span>{syncFreshness.labelText}</span>
+              </span>
+              {manualRefreshing && (
+                <span className="inline-flex items-center gap-1 text-[#0B5D73] dark:text-[#66C7E0]">
+                  <RefreshCw className="h-3 w-3 animate-spin" />
+                  Sincronizando…
+                </span>
+              )}
+            </div>
+            {syncFreshness.isStale && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-2.5 rounded-[16px] border border-[#F2A81D] bg-[#FFF4DB] px-3.5 py-2.5 text-sm font-bold text-[#6E4200] shadow-sm dark:border-[#D99B26] dark:bg-[#3A280A] dark:text-[#FFE099]"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertTriangle
+                    className="h-4 w-4 shrink-0 text-[#B87200] dark:text-[#FFD27D]"
+                    strokeWidth={2.2}
+                  />
+                  <span>Tus datos pueden estar desactualizados</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={manualRefreshing || !isOnlineBrowser}
+                  onClick={async () => {
+                    setManualRefreshing(true);
+                    try {
+                      await reconnectAndCatchUpFromCloud('manual', { force: true });
+                      showToast('Datos actualizados desde la nube.');
+                    } catch (err) {
+                      showToast(
+                        err instanceof Error
+                          ? err.message
+                          : 'No se pudo actualizar en este momento.'
+                      );
+                    } finally {
+                      setManualRefreshing(false);
+                    }
+                  }}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[12px] bg-[#F2A81D] px-3.5 py-1.5 text-[13px] font-extrabold text-[#2B1D10] hover:bg-[#DF9710] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${manualRefreshing ? 'animate-spin' : ''}`} />
+                  {manualRefreshing ? 'Actualizando…' : 'Actualizar'}
+                </button>
+              </div>
+            )}
+          </div>
+
           {!(activeTab === 'registrar' && activeLote && activeAnalytics) && (
-            <div className="space-y-3 pt-3">
+            <div className="space-y-3 pt-2.5">
               <OfflineStatusBanner />
               {activeTab !== 'mas' && renderScrollableLoteSelector()}
             </div>
           )}
-          <div className={activeTab === 'registrar' && activeLote && activeAnalytics ? '' : 'mt-3'}>
+          <div className={activeTab === 'registrar' && activeLote && activeAnalytics ? 'mt-2' : 'mt-3'}>
             <FirebaseErrorBoundary
               key={`${activeTab}-${subVistaMas}`}
               onGoHome={() => goToTab('inicio')}
@@ -5450,6 +6278,21 @@ function AppContent() {
         />
       )}
 
+      {isAdminRole(activeUser.rol) && (
+        <BackupRestoreModal
+          open={backupRestoreModal.open}
+          initialFile={backupRestoreModal.file}
+          farmId={settings.granjaId}
+          rol={activeUser.rol}
+          autor={`${activeUser.nombre} (${activeUser.rol})`}
+          settings={settings}
+          onClose={() => setBackupRestoreModal({ open: false, file: null })}
+          onCompleted={async () => {
+            await reloadAllFromDexie(settings);
+          }}
+        />
+      )}
+
       {isAdminRole(activeUser.rol) && showNuevaVenta && (
         <NuevaVentaModal
           open={showNuevaVenta}
@@ -5465,6 +6308,9 @@ function AppContent() {
           serieDispositivo={deviceSerieLetra}
           facturarSinInternet={Boolean(settings.facturarSinInternet)}
           editingVenta={editingVentaForPrecio}
+          isOnline={isOnlineBrowser}
+          isStaleOnline={syncFreshness.isStaleOnline}
+          onSyncBeforeSave={handleSyncBeforeEggInventorySave}
           onClose={() => {
             setShowNuevaVenta(false);
             setEditingVentaForPrecio(null);
@@ -5472,148 +6318,174 @@ function AppContent() {
           onSaveCliente={(cli) =>
             putSyncRecord('clientesHuevo', cli, `Cliente ${cli.nombre} guardado.`)
           }
-          onSaveVenta={async (venta, preciosNuevos = [], clienteActualizado = null) => {
+          onSaveVenta={async (
+            venta,
+            preciosNuevos = [],
+            clienteActualizado = null,
+            baselineActualizadoEn
+          ) => {
             const isEditingExisting = Boolean(
               editingVentaForPrecio && venta.id === editingVentaForPrecio.id
             );
-            let ventaConFolio: VentaHuevo = venta;
-            if (!isEditingExisting) {
-              const latestVentas = await db.ventasHuevo.toArray();
-              const freshNum = await assignFacturaNumberTransactional({
-                settings,
-                autor: `${activeUser.nombre} (${activeUser.rol})`,
-                deviceSerieLetra,
-                localVentas: latestVentas,
-              });
-              ventaConFolio = {
-                ...venta,
-                numeroFactura: freshNum.numeroFactura,
-                serieDispositivo: freshNum.serieDispositivo,
-                numeroPendiente: freshNum.numeroPendiente,
-              };
-            }
-            const prevVenta = (await db.ventasHuevo.get(ventaConFolio.id)) as
-              | (SyncMeta & Record<string, unknown>)
-              | undefined;
-            const stampedVenta = stampSyncMeta(ventaConFolio, prevVenta);
-            const extraOps: UndoExtraOp[] = [];
-            await db.ventasHuevo.put(stampedVenta);
-            void queueCloudSyncMutation(
-              'ventasHuevo',
-              stampedVenta.id,
-              settings.granjaId,
-              'upsert',
-              true
-            );
-            await recordHistorialCambio(
-              'ventasHuevo',
-              prevVenta && !prevVenta.eliminadoEn ? 'edito' : 'creo',
-              stampedVenta as unknown as Record<string, unknown>,
-              prevVenta ?? null
-            );
-            if (preciosNuevos.length > 0) {
-              const stampedPrecios: PrecioCalidadHuevo[] = [];
-              for (const p of preciosNuevos) {
-                const prevP = (await db.preciosCalidad.get(p.id)) as
-                  | (SyncMeta & Record<string, unknown>)
-                  | undefined;
-                const sp = stampSyncMeta(p, prevP);
-                stampedPrecios.push(sp);
-                extraOps.push({
-                  tabla: 'preciosCalidad',
-                  prevRecord: prevP ?? null,
-                  newRecordId: sp.id,
+
+            const commitVenta = async () => {
+              let ventaConFolio: VentaHuevo = venta;
+              if (!isEditingExisting) {
+                const latestVentas = await db.ventasHuevo.toArray();
+                const freshNum = await assignFacturaNumberTransactional({
+                  settings,
+                  autor: `${activeUser.nombre} (${activeUser.rol})`,
+                  deviceSerieLetra,
+                  localVentas: latestVentas,
                 });
-                void queueCloudSyncMutation('preciosCalidad', sp.id, settings.granjaId, 'upsert');
-                await recordHistorialCambio(
-                  'preciosCalidad',
-                  prevP && !prevP.eliminadoEn ? 'edito' : 'creo',
-                  sp as unknown as Record<string, unknown>,
-                  prevP ?? null
-                );
+                ventaConFolio = {
+                  ...venta,
+                  numeroFactura: freshNum.numeroFactura,
+                  serieDispositivo: freshNum.serieDispositivo,
+                  numeroPendiente: freshNum.numeroPendiente,
+                };
               }
-              await db.preciosCalidad.bulkPut(stampedPrecios);
-            }
-            if (clienteActualizado) {
-              const prevCli = (await db.clientesHuevo.get(clienteActualizado.id)) as
+              const prevVenta = (await db.ventasHuevo.get(ventaConFolio.id)) as
                 | (SyncMeta & Record<string, unknown>)
                 | undefined;
-              const stampedCli = stampSyncMeta(clienteActualizado, prevCli);
-              extraOps.push({
-                tabla: 'clientesHuevo',
-                prevRecord: prevCli ?? null,
-                newRecordId: stampedCli.id,
-              });
-              await db.clientesHuevo.put(stampedCli);
+              const stampedVenta = stampSyncMeta(ventaConFolio, prevVenta);
+              const extraOps: UndoExtraOp[] = [];
+              await db.ventasHuevo.put(stampedVenta);
               void queueCloudSyncMutation(
-                'clientesHuevo',
-                stampedCli.id,
+                'ventasHuevo',
+                stampedVenta.id,
                 settings.granjaId,
-                'upsert'
+                'upsert',
+                true
               );
               await recordHistorialCambio(
-                'clientesHuevo',
-                prevCli && !prevCli.eliminadoEn ? 'edito' : 'creo',
-                stampedCli as unknown as Record<string, unknown>,
-                prevCli ?? null
+                'ventasHuevo',
+                prevVenta && !prevVenta.eliminadoEn ? 'edito' : 'creo',
+                stampedVenta as unknown as Record<string, unknown>,
+                prevVenta ?? null
               );
-            }
-            setEditingVentaForPrecio(null);
-            await reloadAllFromDexie(settings);
-            let toastMessage = isEditingExisting
-              ? `Valores completados en despacho N° ${ventaConFolio.numeroFactura}.`
-              : ventaConFolio.numeroPendiente
-              ? `Despacho guardado (${ventaConFolio.numeroFactura}). Se numerará al reconectar.`
-              : `Venta N° ${ventaConFolio.numeroFactura} registrada.`;
-            if (preciosNuevos.length === 1) {
-              const p = preciosNuevos[0];
-              toastMessage = `${toastMessage} · Precio de ${getCalidadLabel(
-                p.calidad
-              )} actualizado a ${formatCOP(p.precioPorHuevoCOP)}`;
-            } else if (preciosNuevos.length > 1) {
-              toastMessage = `${toastMessage} · Precios actualizados.`;
-            }
-            showToast(toastMessage, {
-              tabla: 'ventasHuevo',
-              prevRecord: prevVenta ?? null,
-              newRecordId: ventaConFolio.id,
-              label: toastMessage,
-              extraOps,
-            });
-            triggerEggDrop(
-              ventaConFolio.valorPendiente
-                ? '¡Despacho de bodega registrado!'
-                : `¡Venta N° ${ventaConFolio.numeroFactura} registrada!`
-            );
-
-            if (
-              activeUser.rol === 'Administrador' &&
-              !ventaConFolio.valorPendiente &&
-              !ventaConFolio.numeroPendiente &&
-              !isPendienteNumero(ventaConFolio.numeroFactura)
-            ) {
-              const savedCalc = computeVentasEstado(
-                [ventaConFolio],
-                [],
-                todayISO(),
-                settings.diasAlertaCobro,
-                { includeAnuladas: true }
-              )[0];
-              if (savedCalc) {
-                const cliTel =
-                  clienteActualizado?.telefono ??
-                  clientesHuevo.find((c) => c.id === ventaConFolio.clienteId)?.telefono ??
-                  '';
-                const png = await buildVentaReceiptPng({
-                  ventaCalc: savedCalc,
-                  granjaNombre: settings.granjaNombre,
-                  facturacion: settings.facturacionConfig,
-                  clienteTelefono: cliTel,
-                  huevosPorPanal,
-                });
-                setActiveReceipt(png);
+              if (preciosNuevos.length > 0) {
+                const stampedPrecios: PrecioCalidadHuevo[] = [];
+                for (const p of preciosNuevos) {
+                  const prevP = (await db.preciosCalidad.get(p.id)) as
+                    | (SyncMeta & Record<string, unknown>)
+                    | undefined;
+                  const sp = stampSyncMeta(p, prevP);
+                  stampedPrecios.push(sp);
+                  extraOps.push({
+                    tabla: 'preciosCalidad',
+                    prevRecord: prevP ?? null,
+                    newRecordId: sp.id,
+                  });
+                  void queueCloudSyncMutation('preciosCalidad', sp.id, settings.granjaId, 'upsert');
+                  await recordHistorialCambio(
+                    'preciosCalidad',
+                    prevP && !prevP.eliminadoEn ? 'edito' : 'creo',
+                    sp as unknown as Record<string, unknown>,
+                    prevP ?? null
+                  );
+                }
+                await db.preciosCalidad.bulkPut(stampedPrecios);
               }
+              if (clienteActualizado) {
+                const prevCli = (await db.clientesHuevo.get(clienteActualizado.id)) as
+                  | (SyncMeta & Record<string, unknown>)
+                  | undefined;
+                const stampedCli = stampSyncMeta(clienteActualizado, prevCli);
+                extraOps.push({
+                  tabla: 'clientesHuevo',
+                  prevRecord: prevCli ?? null,
+                  newRecordId: stampedCli.id,
+                });
+                await db.clientesHuevo.put(stampedCli);
+                void queueCloudSyncMutation(
+                  'clientesHuevo',
+                  stampedCli.id,
+                  settings.granjaId,
+                  'upsert'
+                );
+                await recordHistorialCambio(
+                  'clientesHuevo',
+                  prevCli && !prevCli.eliminadoEn ? 'edito' : 'creo',
+                  stampedCli as unknown as Record<string, unknown>,
+                  prevCli ?? null
+                );
+              }
+              setEditingVentaForPrecio(null);
+              await reloadAllFromDexie(settings);
+              let toastMessage = isEditingExisting
+                ? `Valores completados en despacho N° ${ventaConFolio.numeroFactura}.`
+                : ventaConFolio.numeroPendiente
+                ? `Despacho guardado (${ventaConFolio.numeroFactura}). Se numerará al reconectar.`
+                : `Venta N° ${ventaConFolio.numeroFactura} registrada.`;
+              if (preciosNuevos.length === 1) {
+                const p = preciosNuevos[0];
+                toastMessage = `${toastMessage} · Precio de ${getCalidadLabel(
+                  p.calidad
+                )} actualizado a ${formatCOP(p.precioPorHuevoCOP)}`;
+              } else if (preciosNuevos.length > 1) {
+                toastMessage = `${toastMessage} · Precios actualizados.`;
+              }
+              showToast(toastMessage, {
+                tabla: 'ventasHuevo',
+                prevRecord: prevVenta ?? null,
+                newRecordId: ventaConFolio.id,
+                label: toastMessage,
+                extraOps,
+              });
+              triggerEggDrop(
+                ventaConFolio.valorPendiente
+                  ? '¡Despacho de bodega registrado!'
+                  : `¡Venta N° ${ventaConFolio.numeroFactura} registrada!`
+              );
+
+              if (
+                activeUser.rol === 'Administrador' &&
+                !ventaConFolio.valorPendiente &&
+                !ventaConFolio.numeroPendiente &&
+                !isPendienteNumero(ventaConFolio.numeroFactura)
+              ) {
+                const savedCalc = computeVentasEstado(
+                  [ventaConFolio],
+                  [],
+                  todayISO(),
+                  settings.diasAlertaCobro,
+                  { includeAnuladas: true }
+                )[0];
+                if (savedCalc) {
+                  const cliTel =
+                    clienteActualizado?.telefono ??
+                    clientesHuevo.find((c) => c.id === ventaConFolio.clienteId)?.telefono ??
+                    '';
+                  const png = await buildVentaReceiptPng({
+                    ventaCalc: savedCalc,
+                    granjaNombre: settings.granjaNombre,
+                    facturacion: settings.facturacionConfig,
+                    clienteTelefono: cliTel,
+                    huevosPorPanal,
+                  });
+                  setActiveReceipt(png);
+                }
+              }
+            };
+
+            if (isEditingExisting) {
+              return runWithCloudConflictGuard({
+                tabla: 'ventasHuevo',
+                recordId: venta.id,
+                recordLabel: `Venta ${venta.numeroFactura || venta.clienteNombre}`,
+                localRecord: venta as unknown as Record<string, unknown>,
+                baselineActualizadoEn: baselineActualizadoEn ?? editingVentaForPrecio?.actualizadoEn,
+                onCommit: commitVenta,
+                onAfterAdopt: () => {
+                  setShowNuevaVenta(false);
+                  setEditingVentaForPrecio(null);
+                },
+              });
             }
+
+            await commitVenta();
+            return true;
           }}
         />
       )}
@@ -5627,9 +6499,21 @@ function AppContent() {
           activeUser={activeUser}
           saldoPorCalidad={bodegaEstado.saldoActualPorCalidad}
           huevosPorPanal={huevosPorPanal}
+          isOnline={isOnlineBrowser}
+          isStaleOnline={syncFreshness.isStaleOnline}
+          onSyncBeforeSave={handleSyncBeforeEggInventorySave}
           onClose={() => setShowOtraSalida(false)}
           onSaveOtraSalida={(rec) =>
-            putSyncRecord('otrasSalidasHuevo', rec, 'Salida de bodega registrada.')
+            runWithCloudConflictGuard({
+              tabla: 'otrasSalidasHuevo',
+              recordId: rec.id,
+              recordLabel: `Salida de bodega (${rec.fecha})`,
+              localRecord: rec as unknown as Record<string, unknown>,
+              baselineActualizadoEn: rec.actualizadoEn,
+              onCommit: () =>
+                putSyncRecord('otrasSalidasHuevo', rec, 'Salida de bodega registrada.'),
+              onAfterAdopt: () => setShowOtraSalida(false),
+            })
           }
         />
       )}
@@ -5650,14 +6534,18 @@ function AppContent() {
           registrosAlimentoDia={registrosAlimentoDia}
           lotes={lotes}
           onClose={() => setConcentradoModal(null)}
-          onSaveProducto={(prod) =>
-            putSyncRecord(
-              'productosConcentrado',
-              prod,
-              `Producto "${prod.nombre}" guardado.`
-            )
-          }
-          onSaveMovimiento={async (mov) => {
+          onSaveProducto={async (prod) => {
+            await runWithCloudConflictGuard({
+              tabla: 'productosConcentrado',
+              recordId: prod.id,
+              recordLabel: `Concentrado ${prod.nombre}`,
+              localRecord: prod as unknown as Record<string, unknown>,
+              baselineActualizadoEn: prod.actualizadoEn,
+              onCommit: () =>
+                putSyncRecord('productosConcentrado', prod, `Producto "${prod.nombre}" guardado.`),
+            });
+          }}
+          onSaveMovimiento={async (mov, baselineActualizadoEn) => {
             const label =
               mov.tipo === 'entrada'
                 ? mov.precioPendiente
@@ -5666,7 +6554,16 @@ function AppContent() {
                 : mov.tipo === 'otra_salida'
                 ? 'Salida de concentrado registrada.'
                 : 'Ajuste físico de concentrado guardado.';
-            await putSyncRecord('movimientosConcentrado', mov, label);
+            return runWithCloudConflictGuard({
+              tabla: 'movimientosConcentrado',
+              recordId: mov.id,
+              recordLabel: `Movimiento de concentrado (${mov.fecha})`,
+              localRecord: mov as unknown as Record<string, unknown>,
+              baselineActualizadoEn:
+                baselineActualizadoEn ?? concentradoModal.editingMov?.actualizadoEn,
+              onCommit: () => putSyncRecord('movimientosConcentrado', mov, label),
+              onAfterAdopt: () => setConcentradoModal(null),
+            });
           }}
         />
       )}
@@ -5794,7 +6691,7 @@ function AppContent() {
           huevosPorPanal={huevosPorPanal}
           nextReciboPreview={nextReciboPreview.numeroRecibo}
           historialPorRegistro={historialPorRegistro}
-          onClose={() => setSelectedFacturaId(null)}
+          onClose={() => openFacturaModal(null)}
           onSaveAbono={handleSaveAbono}
           onDeleteAbono={handleDeleteAbono}
           onShareFacturaPng={openFacturaPng}
@@ -5815,10 +6712,144 @@ function AppContent() {
           }}
           onViewFactura={(ventaId) => {
             setActiveReceipt(null);
-            setSelectedFacturaId(ventaId);
+            openFacturaModal(ventaId);
           }}
         />
       )}
+
+      {pendingConflict && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cloud-conflict-title"
+        >
+          <div className="w-full max-w-lg rounded-[20px] border border-[#E8D9B8] bg-[#FFFFFF] p-5 shadow-2xl dark:border-[#4A3625] dark:bg-[#261B12] sm:p-6">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FFF1D6] text-[#8A5300] dark:bg-[#3D290D] dark:text-[#FFD27D]">
+                <AlertTriangle className="h-6 w-6" strokeWidth={2} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2
+                  id="cloud-conflict-title"
+                  className="font-display text-lg font-extrabold leading-snug text-[#2B1D10] dark:text-[#FFF8EC]"
+                >
+                  Otra persona modificó este registro. Revisa antes de guardar
+                </h2>
+                <p className="mt-1 text-[13px] font-medium text-[#5E4630] dark:text-[#DFCEB4]">
+                  {pendingConflict.recordLabel} · Última edición de{' '}
+                  <strong className="text-[#2B1D10] dark:text-[#FFF8EC]">
+                    {pendingConflict.remoteAutor}
+                  </strong>{' '}
+                  ({pendingConflict.remoteUpdatedAtLabel}).
+                </p>
+              </div>
+            </div>
+
+            {pendingConflict.showDiff && (
+              <div className="mt-4 max-h-60 overflow-y-auto rounded-[14px] border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
+                <table className="w-full text-left text-[13px]">
+                  <thead>
+                    <tr className="border-b border-[#E8D9B8] text-[12px] font-extrabold text-[#5E4630] dark:border-[#4A3625] dark:text-[#DFCEB4]">
+                      <th className="px-3 py-2">Campo</th>
+                      <th className="px-3 py-2">Tu cambio</th>
+                      <th className="px-3 py-2">En la nube</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pendingConflict.changeLines.map((line) => (
+                      <tr
+                        key={line.campo}
+                        className="border-b border-[#E8D9B8]/60 last:border-b-0 dark:border-[#4A3625]/60"
+                      >
+                        <td className="px-3 py-2 font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
+                          {line.campo}
+                        </td>
+                        <td className="px-3 py-2 text-[#8A5300] dark:text-[#FFD27D]">
+                          {line.tuCambio}
+                        </td>
+                        <td className="px-3 py-2 font-bold text-[#1F4A2A] dark:text-[#7CD481]">
+                          {line.enLaNube}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+              <button
+                type="button"
+                disabled={pendingConflict.resolving}
+                onClick={() =>
+                  setPendingConflict((prev) =>
+                    prev ? { ...prev, showDiff: !prev.showDiff } : prev
+                  )
+                }
+                className={`${FARM_UI.btnSecondary} flex-1 text-sm`}
+              >
+                <Eye className="h-4 w-4" strokeWidth={2} />
+                {pendingConflict.showDiff ? 'Ocultar cambios' : 'Ver cambios'}
+              </button>
+
+              <button
+                type="button"
+                disabled={pendingConflict.resolving}
+                onClick={async () => {
+                  const current = pendingConflict;
+                  setPendingConflict((prev) => (prev ? { ...prev, resolving: true } : prev));
+                  try {
+                    await current.onForceSave();
+                    setPendingConflict(null);
+                  } catch (err) {
+                    setPendingConflict((prev) => (prev ? { ...prev, resolving: false } : prev));
+                    showToast(
+                      err instanceof Error ? err.message : 'No se pudo guardar el registro.'
+                    );
+                  }
+                }}
+                className={`${FARM_UI.btnPrimary} flex-1 text-sm`}
+              >
+                {pendingConflict.resolving ? 'Guardando…' : 'Guardar de todos modos'}
+              </button>
+            </div>
+
+            <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                disabled={pendingConflict.resolving}
+                onClick={async () => {
+                  const current = pendingConflict;
+                  setPendingConflict((prev) => (prev ? { ...prev, resolving: true } : prev));
+                  try {
+                    await adoptCloudRecordLocally(current.tabla, current.remoteDoc);
+                    await reloadAllFromDexie(settings);
+                    current.onAfterAdopt?.();
+                    setPendingConflict(null);
+                    showToast('Se actualizó con la versión más reciente de la nube.');
+                  } catch {
+                    setPendingConflict(null);
+                  }
+                }}
+                className={`${FARM_UI.btnSecondary} flex-1 text-sm`}
+              >
+                <CloudDownload className="h-4 w-4 text-[#1F4A2A] dark:text-[#7CD481]" />
+                Usar versión de la nube
+              </button>
+              <button
+                type="button"
+                disabled={pendingConflict.resolving}
+                onClick={() => setPendingConflict(null)}
+                className={`${FARM_UI.btnSecondary} text-sm`}
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {outboxExitModalNode}
     </div>
   );
 }

@@ -39,7 +39,10 @@ interface ConcentradoMovModalProps {
   registrosProduccion: RegistroDiarioProduccion[];
   registrosAlimentoDia?: RegistroAlimentoDia[];
   lotes: Lote[];
-  onSaveMovimiento: (mov: MovimientoConcentrado) => Promise<void>;
+  onSaveMovimiento: (
+    mov: MovimientoConcentrado,
+    baselineActualizadoEn?: string | null
+  ) => Promise<boolean | void>;
   onSaveProducto: (prod: ProductoConcentrado) => Promise<void>;
   onClose: () => void;
 }
@@ -98,6 +101,9 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
   const [notas, setNotas] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editingBaselineHlc, setEditingBaselineHlc] = useState<string | null>(
+    editingMovimiento?.actualizadoEn ?? null
+  );
 
   // Creación rápida de producto si no hay o usuario desea añadir uno nuevo al momento
   const [showNewProd, setShowNewProd] = useState(false);
@@ -125,6 +131,7 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
     if (!open) return;
     setErrorMsg(null);
     setShowNewProd(isAdmin && activeProducts.length === 0);
+    setEditingBaselineHlc(editingMovimiento?.actualizadoEn ?? null);
 
     if (editingMovimiento) {
       setFecha(editingMovimiento.fecha);
@@ -224,19 +231,24 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
       }
       setBusy(true);
       try {
-        await onSaveMovimiento({
-          ...editingMovimiento,
-          actualizadoEn: nextHlc(dispositivoId),
-          autor,
-          proveedor: proveedor.trim() || editingMovimiento.proveedor,
-          numeroFactura: numeroFactura.trim(),
-          precioPorBultoCOP: Math.round(precioNum),
-          totalCOP: Math.round(editingMovimiento.cantidadBultos * precioNum),
-          precioPendiente: false,
-          formaPago,
-          notas: notas.trim(),
-        });
-        onClose();
+        const res = await onSaveMovimiento(
+          {
+            ...editingMovimiento,
+            actualizadoEn: nextHlc(dispositivoId),
+            autor,
+            proveedor: proveedor.trim() || editingMovimiento.proveedor,
+            numeroFactura: numeroFactura.trim(),
+            precioPorBultoCOP: Math.round(precioNum),
+            totalCOP: Math.round(editingMovimiento.cantidadBultos * precioNum),
+            precioPendiente: false,
+            formaPago,
+            notas: notas.trim(),
+          },
+          editingBaselineHlc
+        );
+        if (res !== false) {
+          onClose();
+        }
       } finally {
         setBusy(false);
       }
@@ -318,30 +330,35 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
 
       setBusy(true);
       try {
-        await onSaveMovimiento({
-          id: editingMovimiento?.id ?? crypto.randomUUID(),
-          granjaId,
-          dispositivoId,
-          creadoEn: editingMovimiento?.creadoEn ?? nowISO,
-          actualizadoEn: nextHlc(dispositivoId),
-          eliminadoEn: null,
-          autor,
-          fecha,
-          productoId: selectedProd.id,
-          tipo: 'otra_salida',
-          cantidadBultos: bultosNum,
-          cantidadKg: kgNum,
-          proveedor: '',
-          numeroFactura: numeroFactura.trim(),
-          precioPorBultoCOP: 0,
-          totalCOP: 0,
-          precioPendiente: false,
-          formaPago,
-          motivo: motivoSalida,
-          valorVentaCOP: motivoSalida === 'venta_bultos' ? Math.round(Number(valorVentaStr || 0)) : 0,
-          notas: notas.trim(),
-        });
-        onClose();
+        const res = await onSaveMovimiento(
+          {
+            id: editingMovimiento?.id ?? crypto.randomUUID(),
+            granjaId,
+            dispositivoId,
+            creadoEn: editingMovimiento?.creadoEn ?? nowISO,
+            actualizadoEn: nextHlc(dispositivoId),
+            eliminadoEn: null,
+            autor,
+            fecha,
+            productoId: selectedProd.id,
+            tipo: 'otra_salida',
+            cantidadBultos: bultosNum,
+            cantidadKg: kgNum,
+            proveedor: '',
+            numeroFactura: numeroFactura.trim(),
+            precioPorBultoCOP: 0,
+            totalCOP: 0,
+            precioPendiente: false,
+            formaPago,
+            motivo: motivoSalida,
+            valorVentaCOP: motivoSalida === 'venta_bultos' ? Math.round(Number(valorVentaStr || 0)) : 0,
+            notas: notas.trim(),
+          },
+          editingMovimiento ? editingBaselineHlc : null
+        );
+        if (res !== false) {
+          onClose();
+        }
       } finally {
         setBusy(false);
       }
@@ -355,28 +372,33 @@ export const ConcentradoMovModal: React.FC<ConcentradoMovModalProps> = ({
 
     setBusy(true);
     try {
-      await onSaveMovimiento({
-        id: editingMovimiento?.id ?? crypto.randomUUID(),
-        granjaId,
-        dispositivoId,
-        creadoEn: editingMovimiento?.creadoEn ?? nowISO,
-        actualizadoEn: nextHlc(dispositivoId),
-        eliminadoEn: null,
-        autor,
-        fecha,
-        productoId: selectedProd.id,
-        tipo: 'entrada',
-        cantidadBultos: bultosNum,
-        cantidadKg: kgNum,
-        proveedor: proveedor.trim() || selectedProd.marca,
-        numeroFactura: numeroFactura.trim(),
-        precioPorBultoCOP: finalPrecio,
-        totalCOP: finalTotal,
-        precioPendiente: sinPrecio,
-        formaPago,
-        notas: notas.trim(),
-      });
-      onClose();
+      const res = await onSaveMovimiento(
+        {
+          id: editingMovimiento?.id ?? crypto.randomUUID(),
+          granjaId,
+          dispositivoId,
+          creadoEn: editingMovimiento?.creadoEn ?? nowISO,
+          actualizadoEn: nextHlc(dispositivoId),
+          eliminadoEn: null,
+          autor,
+          fecha,
+          productoId: selectedProd.id,
+          tipo: 'entrada',
+          cantidadBultos: bultosNum,
+          cantidadKg: kgNum,
+          proveedor: proveedor.trim() || selectedProd.marca,
+          numeroFactura: numeroFactura.trim(),
+          precioPorBultoCOP: finalPrecio,
+          totalCOP: finalTotal,
+          precioPendiente: sinPrecio,
+          formaPago,
+          notas: notas.trim(),
+        },
+        editingMovimiento ? editingBaselineHlc : null
+      );
+      if (res !== false) {
+        onClose();
+      }
     } finally {
       setBusy(false);
     }

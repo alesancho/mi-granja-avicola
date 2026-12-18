@@ -79,7 +79,13 @@ interface CierreDiaViewProps {
   huevosPorPanal: number;
   diasAlertaVejezHuevo: number;
   metodoProyeccionManana: MetodoProyeccionManana;
-  onSaveCierre: (cierre: CierreDiaBodega) => Promise<void>;
+  isOnline?: boolean;
+  isStaleOnline?: boolean;
+  onSyncBeforeSave?: () => Promise<boolean>;
+  onSaveCierre: (
+    cierre: CierreDiaBodega,
+    baselineActualizadoEn?: string | null
+  ) => Promise<boolean | void>;
   onDeleteCierre?: (cierreId: string) => Promise<void>;
   onOpenUserSwitch?: () => void;
   onGoToRegister: () => void;
@@ -110,6 +116,9 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
   huevosPorPanal,
   diasAlertaVejezHuevo,
   metodoProyeccionManana,
+  isOnline = true,
+  isStaleOnline = false,
+  onSyncBeforeSave,
   onSaveCierre,
   onDeleteCierre,
   onGoToRegister,
@@ -121,6 +130,8 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
   const [confirmDeleteCierre, setConfirmDeleteCierre] = useState(false);
   const [notas, setNotas] = useState('');
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [syncingBeforeSave, setSyncingBeforeSave] = useState(false);
+  const [preSaveSyncNotice, setPreSaveSyncNotice] = useState<string | null>(null);
 
   const bodega = useMemo(
     () =>
@@ -224,6 +235,22 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
   const whatsAppHref = `https://wa.me/?text=${encodeURIComponent(whatsAppText)}`;
 
   const handleConfirmarCierre = async (targetFecha: string) => {
+    setPreSaveSyncNotice(null);
+    if (isOnline && isStaleOnline && onSyncBeforeSave) {
+      setSyncingBeforeSave(true);
+      try {
+        const changed = await onSyncBeforeSave();
+        if (changed) {
+          setPreSaveSyncNotice(
+            'Se descargaron datos nuevos de la nube. Revisa los totales actualizados y vuelve a confirmar.'
+          );
+          return;
+        }
+      } finally {
+        setSyncingBeforeSave(false);
+      }
+    }
+
     const targetBodegaDia =
       bodega.dias.find((d) => d.fecha === targetFecha) ??
       computeBodegaEstado(
@@ -297,7 +324,7 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
       porCobrarCOP: porCobrarTarget,
       notas: targetFecha === fecha ? notas.trim() || existing?.notas || '' : existing?.notas || 'Cierre confirmado',
     };
-    await onSaveCierre(record);
+    await onSaveCierre(record, existing?.actualizadoEn ?? null);
   };
 
   const handleCopyText = async () => {
@@ -340,6 +367,26 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
           body="Revisa todo lo que entró de los lotes, lo que salió en ventas y lo que queda en bodega para mañana. Si un día no hubo ventas, igual puedes confirmarlo para dejar el saldo listo para el día siguiente."
         />
       </div>
+
+      {!isOnline && (
+        <div className={`${FARM_UI.alertWarning} flex items-start gap-2 p-3 text-sm font-bold`}>
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+          <span>Estás sin conexión; el inventario puede no estar al día</span>
+        </div>
+      )}
+
+      {syncingBeforeSave && (
+        <div className="rounded-[14px] border border-[#0B5D73]/40 bg-[#E6F4F7] p-3 text-sm font-bold text-[#0B5D73] dark:border-[#66C7E0]/40 dark:bg-[#0D323C] dark:text-[#A5E3F2]">
+          Actualizando… un momento
+        </div>
+      )}
+
+      {preSaveSyncNotice && (
+        <div className={`${FARM_UI.alertWarning} flex items-start gap-2 p-3 text-sm font-bold`}>
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+          <span>{preSaveSyncNotice}</span>
+        </div>
+      )}
 
       {/* Selector de fecha */}
       <div className={`${FARM_UI.card} flex flex-wrap items-center justify-between gap-3 p-3.5`}>
@@ -622,11 +669,14 @@ export const CierreDiaView: React.FC<CierreDiaViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
+              disabled={syncingBeforeSave}
               onClick={() => handleConfirmarCierre(fecha)}
               className={`${FARM_UI.btnPrimary} min-h-[50px] px-6`}
             >
               <CalendarCheck className="h-5 w-5" strokeWidth={2} />
-              {cierreEstado.cierreGuardado?.confirmado
+              {syncingBeforeSave
+                ? 'Actualizando… un momento'
+                : cierreEstado.cierreGuardado?.confirmado
                 ? 'Actualizar cierre confirmado'
                 : 'Confirmar cierre del día'}
             </button>

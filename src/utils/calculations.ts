@@ -5775,8 +5775,6 @@ export function validateFarmMemberChange(params: {
   currentUserEmail?: string | null;
 }): { ok: boolean; error?: string } {
   const cleanTarget = params.targetEmail.trim().toLowerCase();
-  const cleanSelf = (params.currentUserEmail ?? '').trim().toLowerCase();
-  const isSelf = Boolean(cleanSelf) && cleanTarget === cleanSelf;
 
   const activeMembers = params.members.filter((m) => !m.eliminadoEn);
   const target = activeMembers.find((m) => m.email.trim().toLowerCase() === cleanTarget);
@@ -5791,23 +5789,9 @@ export function validateFarmMemberChange(params: {
         m.rol === 'Administrador'
     );
     if (otherActiveAdmins.length === 0) {
-      if (isSelf && params.nextRol !== 'Administrador') {
-        return {
-          ok: false,
-          error:
-            'No puedes quitarte el rol de Administrador porque eres el único administrador activo de la granja.',
-        };
-      }
-      if (isSelf && !params.nextActivo) {
-        return {
-          ok: false,
-          error:
-            'No puedes desactivar tu propia cuenta porque eres el único administrador activo de la granja.',
-        };
-      }
       return {
         ok: false,
-        error: 'Debe quedar al menos un Administrador activo en la granja.',
+        error: 'La granja debe tener al menos un administrador.',
       };
     }
   }

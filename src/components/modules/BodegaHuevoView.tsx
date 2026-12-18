@@ -11,6 +11,7 @@ import {
   ClipboardCheck,
   Egg,
   Plus,
+  RefreshCw,
   Trash2,
 } from 'lucide-react';
 import { FARM_UI } from '../../theme/farmTheme';
@@ -29,6 +30,7 @@ import {
   UserProfile,
   VentaHuevo,
 } from '../../types/farm';
+import { computePhysicalCountDifferences } from '../../utils/bodegaVerification';
 import {
   CALIDADES_VENTA_HUEVO,
   computeBodegaEstado,
@@ -63,6 +65,7 @@ interface BodegaHuevoViewProps {
   huevosPorPanal: number;
   diasAlertaVejezHuevo: number;
   modoVista: ModoVistaBodega;
+  isBodegaSyncReady?: boolean;
   historialPorRegistro?: Record<string, HistorialCambio[]>;
   onChangeModoVista: (modo: ModoVistaBodega) => void;
   onSaveAjuste: (ajuste: AjusteBodegaHuevo) => Promise<void>;
@@ -94,6 +97,7 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
   huevosPorPanal,
   diasAlertaVejezHuevo,
   modoVista,
+  isBodegaSyncReady = true,
   historialPorRegistro,
   onChangeModoVista,
   onSaveAjuste,
@@ -108,14 +112,16 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
   const [expandedCalidad, setExpandedCalidad] = useState<TipoSalidaHuevo | null>(null);
   const [showSoloConMovimiento, setShowSoloConMovimiento] = useState(true);
 
-  // Ajuste de inventario físico (solo Admin)
+  // Ajuste de bodega por conteo físico (solo Admin)
   const [showAjusteForm, setShowAjusteForm] = useState(false);
-  const [ajusteCalidad, setAjusteCalidad] = useState<TipoSalidaHuevo>('AA');
-  const [ajustePanales, setAjustePanales] = useState('0');
-  const [ajusteSueltos, setAjusteSueltos] = useState('0');
+  const [showAllCalidadesAjuste, setShowAllCalidadesAjuste] = useState(false);
+  const [conteoInputs, setConteoInputs] = useState<
+    Partial<Record<TipoSalidaHuevo, { panales: string; sueltos: string }>>
+  >({});
   const [ajusteMotivo, setAjusteMotivo] = useState<AjusteBodegaMotivo>('error_conteo');
   const [ajusteNotas, setAjusteNotas] = useState('');
   const [ajusteError, setAjusteError] = useState<string | null>(null);
+  const [savingAjuste, setSavingAjuste] = useState(false);
   const [deleteAjusteId, setDeleteAjusteId] = useState<string | null>(null);
 
   const bodega = useMemo(
@@ -160,62 +166,115 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
     );
   }, [dia.porCalidad, showSoloConMovimiento]);
 
-  const saldoSistemaSeleccionado = useMemo(
-    () =>
-      bodega.saldoActualPorCalidad.find((s) => s.calidad === ajusteCalidad)?.saldo ?? 0,
-    [bodega.saldoActualPorCalidad, ajusteCalidad]
-  );
+  const systemSaldoMap = useMemo(() => {
+    const m = new Map<TipoSalidaHuevo, number>();
+    for (const s of bodega.saldoActualPorCalidad) {
+      m.set(s.calidad, s.saldo);
+    }
+    return m;
+  }, [bodega.saldoActualPorCalidad]);
 
-  const conteoFisicoTotal =
-    Math.max(0, Math.round(Number(ajustePanales) || 0)) * huevosPorPanal +
-    Math.max(0, Math.round(Number(ajusteSueltos) || 0));
-  const diferenciaAjuste = conteoFisicoTotal - saldoSistemaSeleccionado;
+  const calidadesParaConteo = useMemo(() => {
+    if (showAllCalidadesAjuste) return CALIDADES_VENTA_HUEVO;
+    const activeKeys = new Set<TipoSalidaHuevo>();
+    for (const r of dia.porCalidad) {
+      if (
+        r.saldoInicial !== 0 ||
+        r.entraHoy !== 0 ||
+        r.vendidoHoy !== 0 ||
+        r.otrasSalidasHoy !== 0 ||
+        r.ajustesHoy !== 0 ||
+        r.saldoFinal !== 0
+      ) {
+        activeKeys.add(r.calidad);
+      }
+    }
+    for (const s of bodega.saldoActualPorCalidad) {
+      if (s.saldo !== 0) activeKeys.add(s.calidad);
+    }
+    if (activeKeys.size === 0) {
+      for (const k of ['AAAA', 'AAA', 'AA', 'A', 'B', 'C', 'Congolo'] as TipoSalidaHuevo[]) {
+        activeKeys.add(k);
+      }
+    }
+    return CALIDADES_VENTA_HUEVO.filter((c) => activeKeys.has(c.key));
+  }, [bodega.saldoActualPorCalidad, dia.porCalidad, showAllCalidadesAjuste]);
 
-  const openAjusteForCalidad = (cal: TipoSalidaHuevo) => {
-    const actual = bodega.saldoActualPorCalidad.find((s) => s.calidad === cal)?.saldo ?? 0;
-    const pos = Math.max(0, Math.round(actual));
-    const p = Math.floor(pos / huevosPorPanal);
-    const s = pos % huevosPorPanal;
-    setAjusteCalidad(cal);
-    setAjustePanales(String(p));
-    setAjusteSueltos(String(s));
+  const openConteoFisicoForm = () => {
+    const initial: Partial<Record<TipoSalidaHuevo, { panales: string; sueltos: string }>> = {};
+    for (const c of CALIDADES_VENTA_HUEVO) {
+      const actual = systemSaldoMap.get(c.key) ?? 0;
+      const pos = Math.max(0, Math.round(actual));
+      initial[c.key] = {
+        panales: String(Math.floor(pos / huevosPorPanal)),
+        sueltos: String(pos % huevosPorPanal),
+      };
+    }
+    setConteoInputs(initial);
     setAjusteMotivo('error_conteo');
     setAjusteNotas('');
     setAjusteError(null);
+    setShowAllCalidadesAjuste(false);
     setShowAjusteForm(true);
   };
 
+  const pendingConteoDiffs = useMemo(() => {
+    const entries = calidadesParaConteo.map((c) => {
+      const val = conteoInputs[c.key];
+      const saldoSistemaHuevos = systemSaldoMap.get(c.key) ?? 0;
+      const pos = Math.max(0, Math.round(saldoSistemaHuevos));
+      return {
+        calidad: c.key,
+        panales: val ? Number(val.panales) : Math.floor(pos / huevosPorPanal),
+        sueltos: val ? Number(val.sueltos) : pos % huevosPorPanal,
+        saldoSistemaHuevos,
+      };
+    });
+    return computePhysicalCountDifferences(entries, huevosPorPanal);
+  }, [calidadesParaConteo, conteoInputs, huevosPorPanal, systemSaldoMap]);
+
   const handleGuardarAjuste = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingAjuste) return;
     setAjusteError(null);
     if (fecha > hoy) {
       setAjusteError('No puedes registrar un ajuste en una fecha futura.');
       return;
     }
-    if (diferenciaAjuste === 0) {
-      setAjusteError('El conteo físico es igual al saldo del sistema; no hay diferencia que ajustar.');
+    if (pendingConteoDiffs.length === 0) {
+      setAjusteError(
+        'El conteo físico coincide con el saldo del sistema en todas las calidades; no hay diferencias que ajustar.'
+      );
       return;
     }
 
-    const nuevo: AjusteBodegaHuevo = {
-      id: generateUUID(),
-      granjaId,
-      dispositivoId,
-      creadoEn: new Date().toISOString(),
-      actualizadoEn: nextHlc(dispositivoId),
-      eliminadoEn: null,
-      autor: `${activeUser.nombre} (${activeUser.rol})`,
-      fecha,
-      calidad: ajusteCalidad,
-      saldoSistemaHuevos: saldoSistemaSeleccionado,
-      conteoFisicoHuevos: conteoFisicoTotal,
-      diferenciaHuevos: diferenciaAjuste,
-      motivo: ajusteMotivo,
-      notas: ajusteNotas.trim(),
-    };
-    await onSaveAjuste(nuevo);
-    setShowAjusteForm(false);
-    setAjusteNotas('');
+    setSavingAjuste(true);
+    try {
+      const nowIso = new Date().toISOString();
+      for (const diff of pendingConteoDiffs) {
+        const nuevo: AjusteBodegaHuevo = {
+          id: generateUUID(),
+          granjaId,
+          dispositivoId,
+          creadoEn: nowIso,
+          actualizadoEn: nextHlc(dispositivoId),
+          eliminadoEn: null,
+          autor: `${activeUser.nombre} (${activeUser.rol})`,
+          fecha,
+          calidad: diff.calidad,
+          saldoSistemaHuevos: diff.saldoSistemaHuevos,
+          conteoFisicoHuevos: diff.conteoFisicoHuevos,
+          diferenciaHuevos: diff.diferenciaHuevos,
+          motivo: ajusteMotivo,
+          notas: ajusteNotas.trim() || 'Ajuste de bodega por conteo físico',
+        };
+        await onSaveAjuste(nuevo);
+      }
+      setShowAjusteForm(false);
+      setAjusteNotas('');
+    } finally {
+      setSavingAjuste(false);
+    }
   };
 
   const ajustesActivos = useMemo(
@@ -315,20 +374,32 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
         </div>
       </div>
 
-      {/* Alertas: Saldos negativos o huevos envejecidos */}
-      {bodega.calidadesNegativas.length > 0 && (
-        <div className={`${FARM_UI.alertDanger} border-2 p-4 text-[13px]`}>
-          <p className="flex items-center gap-2 font-extrabold">
-            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
-            Calidades con saldo negativo en bodega
-          </p>
-          <p className="mt-1">
-            {bodega.calidadesNegativas
-              .map((c) => `${c.label}: ${fmt(c.saldo)}`)
-              .join(' · ')}{' '}
-            — Verifica si falta clasificar huevos o realiza un ajuste por conteo físico.
-          </p>
+      {/* Alertas: Espera de descarga completa o saldos negativos */}
+      {!isBodegaSyncReady ? (
+        <div className={`${FARM_UI.alertWarning} flex items-center gap-2.5 p-4 text-[13px]`}>
+          <RefreshCw className="h-4 w-4 shrink-0 animate-spin" strokeWidth={2} />
+          <div>
+            <p className="font-extrabold">Actualizando datos…</p>
+            <p className="mt-0.5">
+              Esperando completar la descarga completa desde el servidor antes de validar saldos.
+            </p>
+          </div>
         </div>
+      ) : (
+        bodega.calidadesNegativas.length > 0 && (
+          <div className={`${FARM_UI.alertDanger} border-2 p-4 text-[13px]`}>
+            <p className="flex items-center gap-2 font-extrabold">
+              <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} />
+              Calidades con saldo negativo en bodega
+            </p>
+            <p className="mt-1">
+              {bodega.calidadesNegativas
+                .map((c) => `${c.label}: ${fmt(c.saldo)}`)
+                .join(' · ')}{' '}
+              — Verifica si falta clasificar huevos o realiza un ajuste por conteo físico.
+            </p>
+          </div>
+        )
       )}
 
       {bodega.huevosEnvejecidos.length > 0 && (
@@ -423,13 +494,13 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (!showAjusteForm) openAjusteForCalidad(ajusteCalidad);
+                if (!showAjusteForm) openConteoFisicoForm();
                 else setShowAjusteForm(false);
               }}
               className={FARM_UI.btnSecondary}
             >
               <ClipboardCheck className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
-              Ajuste de inventario
+              Ajuste de bodega por conteo físico
             </button>
           )}
         </div>
@@ -445,18 +516,25 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
         </label>
       </div>
 
-      {/* Formulario Ajuste de Inventario Físico (Admin) */}
+      {/* Formulario Ajuste de Bodega por Conteo Físico (Admin) */}
       {isAdmin && showAjusteForm && (
         <form onSubmit={handleGuardarAjuste} className={`${FARM_UI.card} border-2 border-[#1F4A2A] p-4 sm:p-5`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className={`text-base ${FARM_UI.headingText}`}>
-                Ajuste por conteo físico ({formatDateCO(fecha)})
+                Ajuste de bodega por conteo físico ({formatDateCO(fecha)})
               </h2>
               <p className={FARM_UI.helperText}>
-                Cuenta los panales y huevos sueltos en bodega; la app ajusta la diferencia sin borrar ventas.
+                Cuenta cuántos panales y huevos sueltos hay realmente por calidad. Se crea un ajuste auditado en el historial sin borrar ni cambiar registros anteriores.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowAllCalidadesAjuste((v) => !v)}
+              className={`${FARM_UI.btnSecondary} !min-h-[40px] px-3 text-xs`}
+            >
+              {showAllCalidadesAjuste ? 'Solo calidades activas' : 'Mostrar todas las calidades'}
+            </button>
           </div>
 
           {ajusteError && (
@@ -465,55 +543,93 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
             </div>
           )}
 
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
-                Calidad
-              </label>
-              <select
-                value={ajusteCalidad}
-                onChange={(e) => openAjusteForCalidad(e.target.value as TipoSalidaHuevo)}
-                className={`${FARM_UI.input} mt-1`}
-              >
-                {CALIDADES_VENTA_HUEVO.map((c) => {
-                  const s = bodega.saldoActualPorCalidad.find((x) => x.calidad === c.key)?.saldo ?? 0;
-                  return (
-                    <option key={c.key} value={c.key}>
-                      {c.label} (Sistema: {formatInteger(s)} huevos)
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
+          <div className="mt-4 divide-y divide-[#E8D9B8] rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:divide-[#4A3625] dark:border-[#4A3625] dark:bg-[#1A120B]">
+            {calidadesParaConteo.map((c) => {
+              const sistema = systemSaldoMap.get(c.key) ?? 0;
+              const pos = Math.max(0, Math.round(sistema));
+              const input = conteoInputs[c.key] ?? {
+                panales: String(Math.floor(pos / huevosPorPanal)),
+                sueltos: String(pos % huevosPorPanal),
+              };
+              const fisicoHuevos =
+                Math.max(0, Math.round(Number(input.panales) || 0)) * huevosPorPanal +
+                Math.max(0, Math.round(Number(input.sueltos) || 0));
+              const diff = fisicoHuevos - sistema;
 
-            <div>
-              <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
-                Panales físicos ({huevosPorPanal} huevos)
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={ajustePanales}
-                onChange={(e) => setAjustePanales(e.target.value)}
-                className={`${FARM_UI.input} mt-1 font-bold tabular-nums`}
-              />
-            </div>
+              return (
+                <div
+                  key={c.key}
+                  className="grid grid-cols-1 items-center gap-3 px-3.5 py-3 sm:grid-cols-12"
+                >
+                  <div className="sm:col-span-4">
+                    <p className="font-bold text-[#2B1D10] dark:text-[#FFF8EC]">{c.label}</p>
+                    <p className="text-xs text-[#5E4630] tabular-nums dark:text-[#DFCEB4]">
+                      Sistema: <strong>{fmt(sistema)}</strong>
+                    </p>
+                  </div>
 
-            <div>
-              <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
-                Huevos sueltos físicos
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={ajusteSueltos}
-                onChange={(e) => setAjusteSueltos(e.target.value)}
-                className={`${FARM_UI.input} mt-1 font-bold tabular-nums`}
-              />
-            </div>
+                  <div className="grid grid-cols-2 gap-2 sm:col-span-5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
+                        Panales ({huevosPorPanal})
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={input.panales}
+                        onChange={(e) =>
+                          setConteoInputs((prev) => ({
+                            ...prev,
+                            [c.key]: { ...input, panales: e.target.value },
+                          }))
+                        }
+                        className={`${FARM_UI.input} mt-0.5 !min-h-[42px] px-2.5 text-sm font-bold tabular-nums`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
+                        Huevos sueltos
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={input.sueltos}
+                        onChange={(e) =>
+                          setConteoInputs((prev) => ({
+                            ...prev,
+                            [c.key]: { ...input, sueltos: e.target.value },
+                          }))
+                        }
+                        className={`${FARM_UI.input} mt-0.5 !min-h-[42px] px-2.5 text-sm font-bold tabular-nums`}
+                      />
+                    </div>
+                  </div>
 
+                  <div className="sm:col-span-3 sm:text-right">
+                    <span className="block text-[11px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
+                      Diferencia
+                    </span>
+                    <span
+                      className={`text-sm font-extrabold tabular-nums ${
+                        diff < 0
+                          ? 'text-[#B3261E] dark:text-[#F27C74]'
+                          : diff > 0
+                          ? 'text-[#2E7D32] dark:text-[#7CD481]'
+                          : 'text-[#5E4630] dark:text-[#DFCEB4]'
+                      }`}
+                    >
+                      {diff > 0 ? '+' : ''}
+                      {diff === 0 ? 'Sin cambio' : fmt(diff)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
                 Motivo del ajuste
@@ -530,9 +646,7 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
                 ))}
               </select>
             </div>
-          </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-[13px] font-bold text-[#5E4630] dark:text-[#DFCEB4]">
                 Observación (opcional)
@@ -541,49 +655,32 @@ export const BodegaHuevoView: React.FC<BodegaHuevoViewProps> = ({
                 type="text"
                 value={ajusteNotas}
                 onChange={(e) => setAjusteNotas(e.target.value)}
-                placeholder="Ej. Conteo físico de inventario semanal"
+                placeholder="Ej. Conteo físico de bodega"
                 className={`${FARM_UI.input} mt-1`}
               />
             </div>
-            <div className={`${FARM_UI.cardSoft} flex flex-col justify-center px-4 py-2.5 text-[13px]`}>
-              <div className="flex justify-between">
-                <span>Saldo en sistema:</span>
-                <strong className="tabular-nums">{fmt(saldoSistemaSeleccionado)}</strong>
-              </div>
-              <div className="mt-1 flex justify-between">
-                <span>Conteo físico:</span>
-                <strong className="tabular-nums">{fmt(conteoFisicoTotal)}</strong>
-              </div>
-              <div className="mt-1 flex justify-between border-t border-[#E8D9B8] pt-1 dark:border-[#4A3625]">
-                <span>Diferencia a registrar:</span>
-                <strong
-                  className={`tabular-nums ${
-                    diferenciaAjuste < 0
-                      ? 'text-[#B3261E] dark:text-[#F27C74]'
-                      : diferenciaAjuste > 0
-                      ? 'text-[#2E7D32] dark:text-[#7CD481]'
-                      : ''
-                  }`}
-                >
-                  {diferenciaAjuste > 0 ? '+' : ''}
-                  {fmt(diferenciaAjuste)}
-                </strong>
-              </div>
-            </div>
           </div>
 
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowAjusteForm(false)}
-              className={FARM_UI.btnSecondary}
-            >
-              Cancelar
-            </button>
-            <button type="submit" className={FARM_UI.btnPrimary}>
-              <Plus className="h-4 w-4" strokeWidth={2} />
-              Guardar ajuste
-            </button>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <span className={`text-xs font-bold ${FARM_UI.helperText}`}>
+              {pendingConteoDiffs.length === 0
+                ? 'Ninguna calidad tiene diferencia todavía.'
+                : `${pendingConteoDiffs.length} calidad(es) se ajustarán en el historial.`}
+            </span>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingAjuste}
+                onClick={() => setShowAjusteForm(false)}
+                className={FARM_UI.btnSecondary}
+              >
+                Cancelar
+              </button>
+              <button type="submit" disabled={savingAjuste} className={FARM_UI.btnPrimary}>
+                <Plus className="h-4 w-4" strokeWidth={2} />
+                {savingAjuste ? 'Guardando…' : 'Guardar ajuste auditado'}
+              </button>
+            </div>
           </div>
         </form>
       )}

@@ -169,12 +169,19 @@ interface RegisterTodayViewProps {
   onDeleteRecogida: (id: string) => Promise<void>;
   onConfirmarPorVerificar: (loteId: string, fecha: string, nota: string) => Promise<void>;
   onCerrarRecogidasDia: (loteId: string, fecha: string) => Promise<void>;
-  onSaveAlimentoDia: (rec: RegistroAlimentoDia) => Promise<void>;
+  onSaveAlimentoDia: (
+    rec: RegistroAlimentoDia,
+    baselineActualizadoEn?: string | null
+  ) => Promise<boolean | void>;
   onDeleteAlimentoDia?: (id: string) => Promise<void>;
   onSaveLevante: (rec: RegistroDiarioLevante, silent?: boolean) => Promise<void>;
   onSaveProduccion: (rec: RegistroDiarioProduccion, silent?: boolean) => Promise<void>;
   onDeleteAvesDia?: (tipo: 'levante' | 'produccion', id: string) => Promise<void>;
-  onSaveClasificacion: (rec: ClasificacionHuevoDiaria, silent?: boolean) => Promise<void>;
+  onSaveClasificacion: (
+    rec: ClasificacionHuevoDiaria,
+    silent?: boolean,
+    baselineActualizadoEn?: string | null
+  ) => Promise<boolean | void>;
   onOpenNuevaVenta: () => void;
   onOpenOtraSalida: () => void;
   onDeleteOtraSalida?: (id: string) => Promise<void>;
@@ -332,6 +339,17 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   const [avesError, setAvesError] = useState<string | null>(null);
   const [savingAves, setSavingAves] = useState(false);
   const [avesSavedAt, setAvesSavedAt] = useState<string | null>(null);
+
+  const clasifBaselineRef = useRef<{ key: string; hlc: string | null; dirty: boolean }>({
+    key: '',
+    hlc: null,
+    dirty: false,
+  });
+  const alimBaselineRef = useRef<{ key: string; hlc: string | null; dirty: boolean }>({
+    key: '',
+    hlc: null,
+    dirty: false,
+  });
 
   useEffect(() => {
     if (!alimSavedAt) return;
@@ -494,6 +512,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     setAvesSavedAt(null);
     setClasifSavedAt(null);
 
+    const dayKey = `${lote.id}_${fecha}`;
     const existingProd = allProduccionRaw.find(
       (p) => !p.eliminadoEn && p.loteId === lote.id && p.fecha === fecha
     );
@@ -504,23 +523,35 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
       (c) => !c.eliminadoEn && c.loteId === lote.id && c.fecha === fecha
     );
 
-    // Alimento y agua
-    if (existingAlimentoDia) {
-      setAlimProdId(existingAlimentoDia.productoConcentradoId || defaultProdForDay?.id || '');
-      setAlimModo(existingAlimentoDia.consumoModo);
-      setAlimCantidad(
-        existingAlimentoDia.consumoCantidad > 0 ? String(existingAlimentoDia.consumoCantidad) : ''
-      );
-      setAlimAgua(
-        existingAlimentoDia.litrosAgua > 0 ? String(existingAlimentoDia.litrosAgua) : ''
-      );
-      setAlimObs(existingAlimentoDia.observaciones || '');
-    } else {
-      setAlimProdId(defaultProdForDay?.id || activeConcentradoProducts[0]?.id || '');
-      setAlimModo(lote.presentacionAlimento === 'kilos' ? 'kg' : 'bultos');
-      setAlimCantidad('');
-      setAlimAgua('');
-      setAlimObs('');
+    if (alimBaselineRef.current.key !== dayKey) {
+      alimBaselineRef.current = {
+        key: dayKey,
+        hlc: existingAlimentoDia?.actualizadoEn ?? null,
+        dirty: false,
+      };
+    } else if (!alimBaselineRef.current.dirty) {
+      alimBaselineRef.current.hlc = existingAlimentoDia?.actualizadoEn ?? null;
+    }
+
+    // Alimento y agua (no pisar si el usuario ya está editando en pantalla)
+    if (!alimBaselineRef.current.dirty) {
+      if (existingAlimentoDia) {
+        setAlimProdId(existingAlimentoDia.productoConcentradoId || defaultProdForDay?.id || '');
+        setAlimModo(existingAlimentoDia.consumoModo);
+        setAlimCantidad(
+          existingAlimentoDia.consumoCantidad > 0 ? String(existingAlimentoDia.consumoCantidad) : ''
+        );
+        setAlimAgua(
+          existingAlimentoDia.litrosAgua > 0 ? String(existingAlimentoDia.litrosAgua) : ''
+        );
+        setAlimObs(existingAlimentoDia.observaciones || '');
+      } else {
+        setAlimProdId(defaultProdForDay?.id || activeConcentradoProducts[0]?.id || '');
+        setAlimModo(lote.presentacionAlimento === 'kilos' ? 'kg' : 'bultos');
+        setAlimCantidad('');
+        setAlimAgua('');
+        setAlimObs('');
+      }
     }
 
     // Aves
@@ -548,10 +579,22 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
     );
     setAvesObs(avesSrc ? avesSrc.observaciones : '');
 
-    // Clasificación adicional (separada en panales de 30 y sueltos)
-    setClasifDraft(
-      clasificacionRecordToPanalesSueltosDraft(existingClas, HUEVOS_POR_PANAL_RECOGIDA)
-    );
+    if (clasifBaselineRef.current.key !== dayKey) {
+      clasifBaselineRef.current = {
+        key: dayKey,
+        hlc: existingClas?.actualizadoEn ?? null,
+        dirty: false,
+      };
+    } else if (!clasifBaselineRef.current.dirty) {
+      clasifBaselineRef.current.hlc = existingClas?.actualizadoEn ?? null;
+    }
+
+    // Clasificación adicional (no pisar si el usuario ya está editando en pantalla)
+    if (!clasifBaselineRef.current.dirty) {
+      setClasifDraft(
+        clasificacionRecordToPanalesSueltosDraft(existingClas, HUEVOS_POR_PANAL_RECOGIDA)
+      );
+    }
   }, [
     lote.id,
     lote.presentacionAlimento,
@@ -681,6 +724,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   );
 
   const handleClasifPanalesChange = (key: keyof EggWeightConfig, raw: string) => {
+    clasifBaselineRef.current.dirty = true;
     setClasifSavedAt(null);
     if (raw === '') {
       setClasifDraft((prev) => ({
@@ -698,6 +742,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
   };
 
   const handleClasifSueltosChange = (key: keyof EggWeightConfig, raw: string) => {
+    clasifBaselineRef.current.dirty = true;
     setClasifSavedAt(null);
     if (raw === '') {
       setClasifDraft((prev) => ({
@@ -1042,8 +1087,12 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
         roto: clasifDraftEggCounts.roto,
         observaciones: '',
       };
-      await onSaveClasificacion(clasRec, false);
-      setClasifSavedAt(currentHHMM());
+      const saved = await onSaveClasificacion(clasRec, false, clasifBaselineRef.current.hlc);
+      if (saved !== false) {
+        clasifBaselineRef.current.dirty = false;
+        clasifBaselineRef.current.hlc = clasRec.actualizadoEn;
+        setClasifSavedAt(currentHHMM());
+      }
     } finally {
       setSavingClasif(false);
     }
@@ -1128,8 +1177,12 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
         observaciones: alimObs.trim(),
       };
 
-      await onSaveAlimentoDia(rec);
-      setAlimSavedAt(currentHHMM());
+      const saved = await onSaveAlimentoDia(rec, alimBaselineRef.current.hlc);
+      if (saved !== false) {
+        alimBaselineRef.current.dirty = false;
+        alimBaselineRef.current.hlc = rec.actualizadoEn;
+        setAlimSavedAt(currentHHMM());
+      }
     } finally {
       setSavingAlim(false);
     }
@@ -2237,7 +2290,10 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                   type="button"
                   role="radio"
                   aria-checked={alimModo === 'bultos'}
-                  onClick={() => setAlimModo('bultos')}
+                  onClick={() => {
+                    alimBaselineRef.current.dirty = true;
+                    setAlimModo('bultos');
+                  }}
                   className={`min-h-[48px] rounded-[12px] text-[15px] font-bold transition-colors ${
                     alimModo === 'bultos'
                       ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
@@ -2250,7 +2306,10 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                   type="button"
                   role="radio"
                   aria-checked={alimModo === 'kg'}
-                  onClick={() => setAlimModo('kg')}
+                  onClick={() => {
+                    alimBaselineRef.current.dirty = true;
+                    setAlimModo('kg');
+                  }}
                   className={`min-h-[48px] rounded-[12px] text-[15px] font-bold transition-colors ${
                     alimModo === 'kg'
                       ? 'bg-[#1F4A2A] text-white dark:bg-[#2B6A3B]'
@@ -2318,6 +2377,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
               label={`Consumo (${alimModo === 'bultos' ? 'bultos' : 'kilos'})`}
               value={alimCantidad}
               onChange={(v) => {
+                alimBaselineRef.current.dirty = true;
                 setAlimCantidad(v);
                 setAlimError(null);
                 setBlockedConcentradoProdId(null);
@@ -2344,6 +2404,7 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
               label="Agua bebida (litros)"
               value={alimAgua}
               onChange={(v) => {
+                alimBaselineRef.current.dirty = true;
                 setAlimAgua(v);
                 setAlimError(null);
               }}
@@ -2364,7 +2425,10 @@ export const RegisterTodayView: React.FC<RegisterTodayViewProps> = ({
                 id="alim-obs"
                 type="text"
                 value={alimObs}
-                onChange={(e) => setAlimObs(e.target.value)}
+                onChange={(e) => {
+                  alimBaselineRef.current.dirty = true;
+                  setAlimObs(e.target.value);
+                }}
                 placeholder="Ej. Cambio de bache o revisión de bebederos"
                 className={`${FARM_UI.input} mt-1.5`}
               />

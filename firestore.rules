@@ -81,7 +81,9 @@ service cloud.firestore {
       && (!('editadoEn' in data) || isNullableStr(data.editadoEn, 64))
       && data.autorUid == request.auth.uid
       && data.serverUpdatedAt == request.time
-      && (!('esEjemplo' in data) || data.esEjemplo is bool);
+      && (!('esEjemplo' in data) || data.esEjemplo is bool)
+      && (!('migrado' in data) || data.migrado is bool)
+      && (!('migradoEn' in data) || isNullableStr(data.migradoEn, 64));
     }
 
     function isImmutableOnUpdate() {
@@ -125,7 +127,8 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'nombre', 'ownerUid', 'ownerEmail', 'creadoEn', 'actualizadoEn', 'serverUpdatedAt'])
         && data.keys().hasOnly([
           'id', 'nombre', 'ownerUid', 'ownerEmail', 'creadoEn', 'actualizadoEn', 'serverUpdatedAt',
-          'cleanupVersion', 'lastCleanupAt', 'lastCleanupScope', 'lastCleanupBy'
+          'cleanupVersion', 'lastCleanupAt', 'lastCleanupScope', 'lastCleanupBy',
+          'primaryAdminEmail', 'activeAdminCount'
         ])
         && data.id == farmId
         && isNonEmptyStr(data.nombre, 120)
@@ -137,7 +140,9 @@ service cloud.firestore {
         && (!('cleanupVersion' in data) || (data.cleanupVersion is number && data.cleanupVersion >= 1))
         && (!('lastCleanupAt' in data) || isNullableStr(data.lastCleanupAt, 64))
         && (!('lastCleanupScope' in data) || isNullableStr(data.lastCleanupScope, 64))
-        && (!('lastCleanupBy' in data) || isNullableStr(data.lastCleanupBy, 120));
+        && (!('lastCleanupBy' in data) || isNullableStr(data.lastCleanupBy, 120))
+        && (!('primaryAdminEmail' in data) || isValidEmailId(data.primaryAdminEmail))
+        && (!('activeAdminCount' in data) || (data.activeAdminCount is number && data.activeAdminCount >= 1 && data.activeAdminCount <= 500));
     }
 
     function isValidMember(data, farmId, memberId) {
@@ -182,7 +187,7 @@ service cloud.firestore {
           'granjaNombre', 'diasAlertaCobro', 'horaRecordatorioCierre',
           'diasAlertaVejezHuevo', 'metodoProyeccionManana', 'modoVistaBodega',
           'inventarioConfig', 'alertasConfig', 'facturacionConfig', 'facturarSinInternet',
-          'migradoConcentradoV1', 'migradoRecogidasAlimentoV1'
+          'migradoConcentradoV1', 'migradoRecogidasAlimentoV1', 'migrado', 'migradoEn'
         ])
         && isNonEmptyStr(data.granjaNombre, 120)
         && data.diasAlertaCobro is number && data.diasAlertaCobro >= 1 && data.diasAlertaCobro <= 365
@@ -212,7 +217,8 @@ service cloud.firestore {
           'pollitasRecibidas', 'avesEncasetadasManual', 'directorProduccion',
           'granjaLevante', 'granjaProduccion', 'localizacion', 'altitud', 'numeroGalpon',
           'tipoAlojamiento', 'programaLuz', 'equipoComederosBebederos', 'marcaAlimento',
-          'presentacionAlimento', 'semanaTrasladoProduccion', 'servicioTecnico', 'pesosHuevoConfig'
+          'presentacionAlimento', 'semanaTrasladoProduccion', 'servicioTecnico', 'pesosHuevoConfig',
+          'migrado', 'migradoEn'
         ])
         && isStr(data.razonSocial, 120)
         && isNonEmptyStr(data.lineaGenetica, 60)
@@ -231,7 +237,7 @@ service cloud.firestore {
           'autor', 'autorUid', 'serverUpdatedAt', 'esEjemplo', 'creadoPor', 'editadoPor', 'editadoEn',
           'loteId', 'fecha', 'hora', 'cantidad', 'clasificacion', 'esMigrada',
           'porVerificar', 'supera100Individual', 'verificadoConfirmado', 'verificadoNota',
-          'verificadoPor', 'verificadoEn', 'observaciones'
+          'verificadoPor', 'verificadoEn', 'observaciones', 'migrado', 'migradoEn'
         ])
         && isValidId(data.loteId)
         && isDateStr(data.fecha)
@@ -252,7 +258,7 @@ service cloud.firestore {
           'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
           'autor', 'autorUid', 'serverUpdatedAt', 'esEjemplo', 'creadoPor', 'editadoPor', 'editadoEn',
           'loteId', 'fecha', 'hora', 'etapa', 'productoConcentradoId',
-          'consumoModo', 'consumoCantidad', 'litrosAgua', 'observaciones'
+          'consumoModo', 'consumoCantidad', 'litrosAgua', 'observaciones', 'migrado', 'migradoEn'
         ])
         && isValidId(data.loteId)
         && isDateStr(data.fecha)
@@ -277,7 +283,7 @@ service cloud.firestore {
           'pesoPromedioG', 'uniformidadPct', 'observaciones',
           'diaVida', 'fechaEjecutada', 'descripcion', 'via', 'dosisPedir',
           'proveedorEjecutante', 'identificacionProducto', 'jornales',
-          'categoria', 'tipoMovimiento', 'cantidad', 'numeroDocumento'
+          'categoria', 'tipoMovimiento', 'cantidad', 'numeroDocumento', 'migrado', 'migradoEn'
         ])
         && data.tipoRegistro in ['levante', 'produccion', 'manejo', 'movimiento_inventario']
         && isValidId(data.loteId)
@@ -298,7 +304,8 @@ service cloud.firestore {
           'calidad', 'cantidad', 'unidad', 'cantidadHuevos', 'motivo',
           'conteoFisicoHuevos', 'saldoSistemaHuevos', 'diferenciaHuevos',
           'fechaPedido', 'fechaEntrega', 'clienteId', 'clienteNombre',
-          'items', 'totalHuevos', 'estado', 'tipo', 'numeroDocumento', 'destinoCliente'
+          'items', 'totalHuevos', 'estado', 'tipo', 'numeroDocumento', 'destinoCliente',
+          'migrado', 'migradoEn'
         ])
         && data.tipoMovimiento in ['clasificacion', 'otra_salida', 'ajuste', 'pedido', 'legacy_salida']
         && (!('fecha' in data) || isDateStr(data.fecha))
@@ -315,7 +322,7 @@ service cloud.firestore {
           'tipoRegistro', 'nombre', 'fase', 'marca', 'kgPorBulto', 'stockMinimoBultos', 'activo',
           'fecha', 'productoId', 'tipo', 'cantidadBultos', 'cantidadKg',
           'proveedor', 'numeroFactura', 'precioPendiente', 'motivo',
-          'conteoFisicoBultos', 'conteoFisicoKg', 'notas', 'origenLegacyKey'
+          'conteoFisicoBultos', 'conteoFisicoKg', 'notas', 'origenLegacyKey', 'migrado', 'migradoEn'
         ])
         && data.tipoRegistro in ['producto', 'movimiento']
         && (!('fecha' in data) || isDateStr(data.fecha))
@@ -332,7 +339,7 @@ service cloud.firestore {
           'saldoInicialHuevos', 'entraHoyHuevos', 'vendidoHoyHuevos',
           'otrasSalidasHoyHuevos', 'ajustesHoyHuevos', 'saldoFinalHuevos',
           'saldoFinalPorCalidad', 'saldoConcentradoPorProducto', 'notas',
-          'loteId', 'cerrado', 'cerradoHora', 'cerradoPor', 'cerradoEn'
+          'loteId', 'cerrado', 'cerradoHora', 'cerradoPor', 'cerradoEn', 'migrado', 'migradoEn'
         ])
         && data.tipoCierre in ['bodega', 'recogida_lote']
         && isDateStr(data.fecha);
@@ -350,7 +357,8 @@ service cloud.firestore {
           'loteId', 'fecha', 'horaCreacion', 'clienteId', 'clienteNombre',
           'numeroFactura', 'serieDispositivo', 'numeroPendiente', 'items', 'totalHuevos',
           'estado', 'valorPendiente', 'motivoAnulacion', 'anuladaEn', 'anuladaPor',
-          'reabiertaEn', 'reabiertaPor', 'motivoReapertura', 'notas', 'asignacionesLote'
+          'reabiertaEn', 'reabiertaPor', 'motivoReapertura', 'notas', 'asignacionesLote',
+          'migrado', 'migradoEn'
         ])
         && isDateStr(data.fecha)
         && isNonEmptyStr(data.clienteId, 100)
@@ -372,7 +380,8 @@ service cloud.firestore {
           'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
           'autor', 'autorUid', 'serverUpdatedAt', 'esEjemplo', 'creadoPor', 'editadoPor', 'editadoEn',
           'itemsPrecios', 'subtotalVentaCOP', 'descuentoCOP', 'totalCobrarCOP',
-          'formaPago', 'valorPagadoInicialCOP', 'fechaLimitePago', 'fechaCancelacion', 'estado'
+          'formaPago', 'valorPagadoInicialCOP', 'fechaLimitePago', 'fechaCancelacion', 'estado',
+          'migrado', 'migradoEn'
         ])
         && data.itemsPrecios is list && data.itemsPrecios.size() <= 30
         && data.subtotalVentaCOP is number && data.subtotalVentaCOP >= 0
@@ -391,7 +400,7 @@ service cloud.firestore {
           'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
           'autor', 'autorUid', 'serverUpdatedAt', 'esEjemplo', 'creadoPor', 'editadoPor', 'editadoEn',
           'ventaId', 'clienteId', 'loteId', 'numeroRecibo', 'serieDispositivo',
-          'numeroPendiente', 'fecha', 'montoCOP', 'formaPago', 'notas'
+          'numeroPendiente', 'fecha', 'montoCOP', 'formaPago', 'notas', 'migrado', 'migradoEn'
         ])
         && isValidId(data.ventaId)
         && isNonEmptyStr(data.clienteId, 100)
@@ -411,7 +420,7 @@ service cloud.firestore {
           'precioAnteriorPorHuevoCOP', 'fechaVigencia', 'origen', 'notas',
           'clienteId', 'preciosEspeciales',
           'valorResidualPct', 'semanasAmortizacion', 'precioBandejaCostosCOP',
-          'precioKgAlimentoDefectoCOP', 'metodoCosteoHuevo'
+          'precioKgAlimentoDefectoCOP', 'metodoCosteoHuevo', 'migrado', 'migradoEn'
         ])
         && data.tipoPrecio in ['general', 'cliente_especial', 'parametros_costos'];
     }
@@ -436,7 +445,8 @@ service cloud.firestore {
           'preciosPorTipo', 'cantidadesOverride', 'avesDescarteCantidad', 'avesDescartePrecioUnit',
           'movimientoId', 'precioPorBultoCOP', 'totalCOP', 'valorVentaCOP',
           'valorPorBulto', 'descartePrecioPromedio', 'costoLote', 'valorVentaSacosCOP',
-          'vendidoCOP', 'ingresadoCOP', 'porCobrarCOP', 'categoriasGastoConfig', 'sugerenciasGastoOtro'
+          'vendidoCOP', 'ingresadoCOP', 'porCobrarCOP', 'categoriasGastoConfig', 'sugerenciasGastoOtro',
+          'migrado', 'migradoEn'
         ])
         && data.tipoGastoDoc in [
           'general', 'recurrente', 'costo_levante', 'costo_produccion',
@@ -450,7 +460,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
           'autor', 'autorUid', 'serverUpdatedAt', 'esEjemplo', 'creadoPor', 'editadoPor', 'editadoEn',
-          'nombre', 'telefono', 'notas'
+          'nombre', 'telefono', 'notas', 'migrado', 'migradoEn'
         ])
         && isNonEmptyStr(data.nombre, 120)
         && isStr(data.telefono, 40)
@@ -467,7 +477,8 @@ service cloud.firestore {
           'autor', 'autorUid', 'serverUpdatedAt', 'esEjemplo', 'creadoPor', 'editadoPor', 'editadoEn',
           'loteId', 'fecha', 'tipo', 'nivel', 'valorActual', 'valorBase10d', 'valorEsperado',
           'valorGuia', 'caidaPuntos', 'desviacionPct', 'diasBaseUsados', 'checklist', 'estado',
-          'accionTomada', 'accionFecha', 'accionResponsable', 'seguimientoResultado', 'seguimientoDetalle'
+          'accionTomada', 'accionFecha', 'accionResponsable', 'seguimientoResultado', 'seguimientoDetalle',
+          'migrado', 'migradoEn'
         ])
         && isValidId(data.loteId)
         && isDateStr(data.fecha)
@@ -485,7 +496,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
           'autor', 'autorUid', 'serverUpdatedAt', 'creadoPor', 'editadoPor', 'editadoEn',
-          'siguienteNumero'
+          'siguienteNumero', 'migrado', 'migradoEn'
         ])
         && data.siguienteNumero is number
         && data.siguienteNumero >= 1
@@ -502,7 +513,8 @@ service cloud.firestore {
           'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
           'autor', 'autorUid', 'serverUpdatedAt', 'esEjemplo', 'creadoPor', 'editadoPor', 'editadoEn',
           'loteId', 'etapa', 'semana', 'huevosTotales', 'consumoKg', 'mortalidad', 'seleccion',
-          'avesFinalSemana', 'pesoPromedioG', 'pctPosturaPromedio', 'diasRegistrados', 'fechaInicio', 'fechaFin'
+          'avesFinalSemana', 'pesoPromedioG', 'pctPosturaPromedio', 'diasRegistrados', 'fechaInicio', 'fechaFin',
+          'migrado', 'migradoEn'
         ])
         && isValidId(data.loteId)
         && data.etapa in ['levante', 'produccion']
@@ -543,7 +555,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'granjaId', 'dispositivoId', 'creadoEn', 'actualizadoEn', 'eliminadoEn',
           'autor', 'autorUid', 'serverUpdatedAt', 'creadoPor', 'editadoPor', 'editadoEn',
-          'lineaGenetica', 'levante', 'produccion'
+          'lineaGenetica', 'levante', 'produccion', 'migrado', 'migradoEn'
         ])
         && isNonEmptyStr(data.lineaGenetica, 80)
         && data.levante is list && data.levante.size() <= 40
@@ -564,7 +576,7 @@ service cloud.firestore {
           'fecha', 'hora', 'fechaHoraISO', 'autorNombre', 'autorRol',
           'accion', 'tipoDato', 'registroTabla', 'registroId',
           'loteId', 'loteNombre', 'resumenCorto', 'detalleCompleto',
-          'valorAnterior', 'valorNuevo', 'contieneDinero'
+          'valorAnterior', 'valorNuevo', 'contieneDinero', 'migrado', 'migradoEn'
         ])
         && isDateStr(data.fecha)
         && isNonEmptyStr(data.hora, 10)
@@ -653,6 +665,30 @@ service cloud.firestore {
           && incoming().granjaId == existing().granjaId
           && incoming().email == existing().email
           && incoming().creadoEn == existing().creadoEn
+          && (
+            !(
+              existing().rol == 'Administrador'
+              && existing().activo == true
+              && (!('eliminadoEn' in existing()) || existing().eliminadoEn == null)
+              && (
+                incoming().rol != 'Administrador'
+                || incoming().activo != true
+                || incoming().eliminadoEn != null
+              )
+            )
+            || (
+              isFarmAdmin(farmId)
+              && 'primaryAdminEmail' in getAfter(/databases/$(database)/documents/farms/$(farmId)).data
+              && getAfter(/databases/$(database)/documents/farms/$(farmId)).data.primaryAdminEmail != memberId
+              && existsAfter(memberPath(farmId, getAfter(/databases/$(database)/documents/farms/$(farmId)).data.primaryAdminEmail))
+              && getAfter(memberPath(farmId, getAfter(/databases/$(database)/documents/farms/$(farmId)).data.primaryAdminEmail)).data.rol == 'Administrador'
+              && getAfter(memberPath(farmId, getAfter(/databases/$(database)/documents/farms/$(farmId)).data.primaryAdminEmail)).data.activo == true
+              && (
+                !('eliminadoEn' in getAfter(memberPath(farmId, getAfter(/databases/$(database)/documents/farms/$(farmId)).data.primaryAdminEmail)).data)
+                || getAfter(memberPath(farmId, getAfter(/databases/$(database)/documents/farms/$(farmId)).data.primaryAdminEmail)).data.eliminadoEn == null
+              )
+            )
+          )
           && (
             isFarmAdmin(farmId)
             || (

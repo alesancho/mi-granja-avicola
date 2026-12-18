@@ -283,8 +283,8 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
     },
     {
       id: 'sincronizar',
-      title: 'Sincronización en la nube y copias',
-      subtitle: 'Nube en tiempo real (Firebase) y respaldo .granja',
+      title: 'Sincronización en la nube',
+      subtitle: 'Nube en tiempo real (Firebase) y conflictos',
       icon: <RefreshCw className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />,
       badge: unsyncedCount > 0 ? `${unsyncedCount} por enviar` : undefined,
       badgeTone: 'green',
@@ -435,7 +435,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
       <div className="flex items-center gap-2">
         <ShieldCheck className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
         <h2 className={`text-base ${FARM_UI.headingText}`}>
-          Respaldo e instalación en teléfono
+          {isAdmin ? 'Respaldo e instalación en teléfono' : 'Instalación en teléfono y ayuda'}
         </h2>
       </div>
 
@@ -446,31 +446,42 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             {persisted === true ? 'Activo' : persisted === false ? 'Estándar del navegador' : 'Local'}
           </strong>
         </p>
-        <p>
-          Último respaldo descargado:{' '}
-          <strong className="text-[#2B1D10] dark:text-[#FFF8EC]">
-            {settings.ultimoRespaldoAt
-              ? formatDateTimeCO(settings.ultimoRespaldoAt)
-              : 'Nunca'}
-          </strong>
-        </p>
-        {backupDue && (
-          <p className={`${FARM_UI.alertWarning} px-3.5 py-2 text-[13px] font-bold`}>
-            Recordatorio semanal: descarga una copia {isAdmin ? 'JSON o Excel' : 'JSON'} para cuidar tu historial.
+        {isAdmin ? (
+          <>
+            <p>
+              Último respaldo descargado:{' '}
+              <strong className="text-[#2B1D10] dark:text-[#FFF8EC]">
+                {settings.ultimoRespaldoAt
+                  ? formatDateTimeCO(settings.ultimoRespaldoAt)
+                  : 'Nunca'}
+              </strong>
+            </p>
+            {backupDue && (
+              <p className={`${FARM_UI.alertWarning} px-3.5 py-2 text-[13px] font-bold`}>
+                Hace 7 días que no descargas un respaldo.
+              </p>
+            )}
+            <p className={`${FARM_UI.alertWarning} px-3.5 py-2 text-[13px] font-bold`}>
+              Este archivo contiene dinero, guárdalo en un lugar privado.
+            </p>
+          </>
+        ) : (
+          <p className={`text-[13px] ${FARM_UI.mutedText}`}>
+            Solo el Administrador puede descargar respaldos o archivos con información de dinero.
           </p>
         )}
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-2.5">
-        <button
-          type="button"
-          onClick={onExportBackup}
-          className={FARM_UI.btnPrimary}
-        >
-          <Download className="h-4 w-4" strokeWidth={2} />
-          Guardar copia JSON
-        </button>
-        {isAdmin && (
+      {isAdmin && (
+        <div className="mt-4 flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={onExportBackup}
+            className={FARM_UI.btnPrimary}
+          >
+            <Download className="h-4 w-4" strokeWidth={2} />
+            Guardar copia JSON
+          </button>
           <button
             type="button"
             onClick={onOpenExcelModal}
@@ -479,8 +490,6 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             <FileSpreadsheet className="h-4 w-4" strokeWidth={2} />
             Descargar Excel (.xlsx)
           </button>
-        )}
-        {isAdmin && (
           <label className={`cursor-pointer ${FARM_UI.btnSecondary}`}>
             <Upload className="h-4 w-4" strokeWidth={2} />
             Restaurar JSON
@@ -495,8 +504,22 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
               }}
             />
           </label>
-        )}
-      </div>
+          <label className={`cursor-pointer ${FARM_UI.btnSecondary}`}>
+            <FileSpreadsheet className="h-4 w-4" strokeWidth={2} />
+            Restaurar desde Excel
+            <input
+              type="file"
+              accept=".xlsx,.xls"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onImportBackup(f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </div>
+      )}
 
       <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#E8D9B8] pt-4 dark:border-[#4A3625]">
         <PWAInstallButton />
@@ -539,7 +562,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
             className={`${FARM_UI.btnSecondary} w-full sm:w-auto`}
           >
             <RefreshCw className="h-4 w-4" strokeWidth={2} />
-            Sincronización y copias
+            Sincronización en la nube
           </button>
         </div>
       </div>
@@ -691,7 +714,7 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
                           </p>
                           {selfCannotRemoveAdmin && (
                             <p className="mt-1 text-[13px] font-semibold text-[#5E4630] dark:text-[#DFCEB4]">
-                              Único administrador activo (agrega otro Admin antes de cambiar tu rol).
+                              La granja debe tener al menos un administrador.
                             </p>
                           )}
                         </div>
@@ -2114,14 +2137,22 @@ export const MoreHubView: React.FC<MoreHubViewProps> = ({
         >
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#E8D9B8] bg-[#FFFDF7] dark:border-[#4A3625] dark:bg-[#1A120B]">
-              <Download className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+              {isAdmin ? (
+                <Download className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+              ) : (
+                <HelpCircle className="h-5 w-5 text-[#1F4A2A] dark:text-[#7CD481]" strokeWidth={2} />
+              )}
             </div>
             <div className="min-w-0">
               <p className="font-display text-base font-bold text-[#2B1D10] dark:text-[#FFF8EC]">
-                Respaldo
+                {isAdmin ? 'Respaldo' : 'Instalar app y tutorial'}
               </p>
               <p className={`truncate text-[13px] ${FARM_UI.mutedText}`}>
-                {backupDue ? 'Recomendado guardar copia JSON' : 'Copia JSON e instalación'}
+                {isAdmin
+                  ? backupDue
+                    ? 'Hace 7 días que no descargas un respaldo'
+                    : 'Copia JSON e instalación'
+                  : 'Acceso directo y guía rápida'}
               </p>
             </div>
           </div>

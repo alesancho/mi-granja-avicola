@@ -147,6 +147,10 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
           )}
         </div>
 
+        <div className={`${FARM_UI.alertWarning} mt-4 px-3.5 py-2.5 text-[13px] font-bold`}>
+          Este archivo contiene dinero, guárdalo en un lugar privado.
+        </div>
+
         {msg && (
           <div className={`${FARM_UI.alertSuccess} mt-4 px-3.5 py-2.5 text-[13px] font-semibold`}>
             {msg}

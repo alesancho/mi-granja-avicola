@@ -49,13 +49,17 @@ interface NuevaVentaModalProps {
   serieDispositivo?: string;
   facturarSinInternet?: boolean;
   editingVenta?: VentaHuevo | null;
+  isOnline?: boolean;
+  isStaleOnline?: boolean;
+  onSyncBeforeSave?: () => Promise<SaldoHuevoCalidad[] | null>;
   onClose: () => void;
   onSaveCliente: (cli: ClienteHuevo) => Promise<void>;
   onSaveVenta: (
     venta: VentaHuevo,
     preciosNuevos?: PrecioCalidadHuevo[],
-    clienteActualizado?: ClienteHuevo | null
-  ) => Promise<void>;
+    clienteActualizado?: ClienteHuevo | null,
+    baselineActualizadoEn?: string | null
+  ) => Promise<boolean | void>;
 }
 
 interface DraftRow {
@@ -85,6 +89,9 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   serieDispositivo = '',
   facturarSinInternet = false,
   editingVenta = null,
+  isOnline = true,
+  isStaleOnline = false,
+  onSyncBeforeSave,
   onClose,
   onSaveCliente,
   onSaveVenta,
@@ -204,11 +211,17 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
   const [confirmStockOverride, setConfirmStockOverride] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [syncingBeforeSave, setSyncingBeforeSave] = useState(false);
+  const [editingBaselineHlc, setEditingBaselineHlc] = useState<string | null>(
+    editingVenta?.actualizadoEn ?? null
+  );
 
   useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
     setConfirmStockOverride(false);
+    setSyncingBeforeSave(false);
+    setEditingBaselineHlc(editingVenta?.actualizadoEn ?? null);
     if (editingVenta) {
       const cli = activeClientes.find((c) => c.id === editingVenta.clienteId) ?? null;
       setFecha(editingVenta.fecha);
@@ -448,20 +461,55 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
       return;
     }
 
-    if (exceededQualities.length > 0) {
-      const detalleStock = exceededQualities
+    let effectiveSaldoMap = saldoMap;
+    if (isOnline && isStaleOnline && onSyncBeforeSave) {
+      setSyncingBeforeSave(true);
+      setSaving(true);
+      try {
+        const freshSaldoList = await onSyncBeforeSave();
+        if (freshSaldoList) {
+          const nextMap = new Map<TipoSalidaHuevo, number>();
+          for (const s of freshSaldoList) nextMap.set(s.calidad, s.saldo);
+          effectiveSaldoMap = nextMap;
+        }
+      } finally {
+        setSyncingBeforeSave(false);
+      }
+    }
+
+    const effectiveExceeded = computedItems
+      .map((it) => {
+        const prevEditedQty = isEditingValor
+          ? editingVenta?.items
+              .filter((oldIt) => oldIt.calidad === it.calidad)
+              .reduce((acc, oldIt) => acc + oldIt.cantidadHuevos, 0) ?? 0
+          : 0;
+        const saldoDisp = (effectiveSaldoMap.get(it.calidad) ?? 0) + prevEditedQty;
+        return {
+          calidad: it.calidad,
+          label: getCalidadLabel(it.calidad),
+          solicitado: it.cantidadHuevos,
+          disponible: saldoDisp,
+        };
+      })
+      .filter((x) => x.solicitado > x.disponible);
+
+    if (effectiveExceeded.length > 0) {
+      const detalleStock = effectiveExceeded
         .map(
           (x) =>
             `${x.label}: pides ${formatPanalesYHuevos(x.solicitado, huevosPorPanal)}, en bodega hay ${formatPanalesYHuevos(x.disponible, huevosPorPanal)}`
         )
         .join(' · ');
       if (!isAdmin) {
+        setSaving(false);
         setErrorMsg(
           `Saldo insuficiente en bodega (${detalleStock}). Pide al Administrador que autorice esta venta.`
         );
         return;
       }
       if (!confirmStockOverride) {
+        setSaving(false);
         setErrorMsg(
           `Saldo insuficiente en bodega (${detalleStock}). Marca la confirmación de Administrador abajo para continuar.`
         );
@@ -574,8 +622,15 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
         }
       }
 
-      await onSaveVenta(venta, preciosNuevos, clienteActualizado);
-      onClose();
+      const saved = await onSaveVenta(
+        venta,
+        preciosNuevos,
+        clienteActualizado,
+        isEditingValor ? editingBaselineHlc : null
+      );
+      if (saved !== false) {
+        onClose();
+      }
     } finally {
       setSaving(false);
     }
@@ -621,6 +676,19 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
 
         {/* Contenido con scroll */}
         <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+          {!isOnline && (
+            <div className={`${FARM_UI.alertWarning} flex items-start gap-2 p-3 text-sm font-bold`}>
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+              <span>Estás sin conexión; el inventario puede no estar al día</span>
+            </div>
+          )}
+
+          {syncingBeforeSave && (
+            <div className="rounded-[14px] border border-[#0B5D73]/40 bg-[#E6F4F7] p-3 text-sm font-bold text-[#0B5D73] dark:border-[#66C7E0]/40 dark:bg-[#0D323C] dark:text-[#A5E3F2]">
+              Actualizando… un momento
+            </div>
+          )}
+
           {errorMsg && (
             <div className={`${FARM_UI.alertDanger} flex items-start gap-2 p-3 text-sm font-semibold`}>
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
@@ -1167,7 +1235,15 @@ export const NuevaVentaModal: React.FC<NuevaVentaModalProps> = ({
             className={FARM_UI.btnPrimary}
           >
             <CheckCircle2 className="h-5 w-5" strokeWidth={2} />
-            {saving ? 'Guardando...' : isEditingValor ? 'Guardar valores' : isAdmin ? 'Guardar venta' : 'Guardar despacho'}
+            {syncingBeforeSave
+              ? 'Actualizando… un momento'
+              : saving
+              ? 'Guardando...'
+              : isEditingValor
+              ? 'Guardar valores'
+              : isAdmin
+              ? 'Guardar venta'
+              : 'Guardar despacho'}
           </button>
         </div>
       </form>

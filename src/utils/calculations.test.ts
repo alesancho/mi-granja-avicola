@@ -3092,7 +3092,7 @@ describe('Utilidades de sincronización en la nube (Firebase Spark)', () => {
       currentUserEmail: 'admin1@gmail.com',
     });
     expect(selfDemote.ok).toBe(false);
-    expect(selfDemote.error).toContain('único administrador activo');
+    expect(selfDemote.error).toBe('La granja debe tener al menos un administrador.');
 
     const selfDeactivate = validateFarmMemberChange({
       members: [admin1, operario1],
@@ -3102,6 +3102,7 @@ describe('Utilidades de sincronización en la nube (Firebase Spark)', () => {
       currentUserEmail: 'admin1@gmail.com',
     });
     expect(selfDeactivate.ok).toBe(false);
+    expect(selfDeactivate.error).toBe('La granja debe tener al menos un administrador.');
 
     // Si existe otro administrador activo, sí permite cambiar el rol o desactivar
     const admin2Activo: FarmMember = { ...admin2Inactivo, activo: true };

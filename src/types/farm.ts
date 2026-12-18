@@ -36,6 +36,8 @@ export interface SyncMeta {
   editadoPor?: string | null; // Nombre de quien realizó la última edición
   editadoEn?: string | null; // Marca ISO de la última edición
   esEjemplo?: boolean; // Marcador para datos de demostración
+  migrado?: boolean; // Marcador para registros antiguos saneados al subir a la nube
+  migradoEn?: string | null; // Fecha ISO de migración/saneamiento
 }
 
 export type RolUsuario = 'Administrador' | 'Operario';

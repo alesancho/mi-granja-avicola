@@ -27,7 +27,9 @@
         "cleanupVersion": { "type": "number" },
         "lastCleanupAt": { "type": "string", "maxLength": 64 },
         "lastCleanupScope": { "type": "string", "maxLength": 64 },
-        "lastCleanupBy": { "type": "string", "maxLength": 120 }
+        "lastCleanupBy": { "type": "string", "maxLength": 120 },
+        "primaryAdminEmail": { "type": "string", "maxLength": 160 },
+        "activeAdminCount": { "type": "number" }
       },
       "required": ["id", "nombre", "ownerUid", "ownerEmail", "creadoEn", "actualizadoEn"]
     },
@@ -135,11 +137,13 @@
       "description": "Clasificaciones, otras salidas, ajustes de bodega y pedidos (sin valores monetarios).",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 120 },
+        "id": { "type": "string", "maxLength": 140 },
         "granjaId": { "type": "string", "maxLength": 64 },
         "tipoMovimiento": { "type": "string", "enum": ["clasificacion", "otra_salida", "ajuste", "pedido", "legacy_salida"] },
         "fecha": { "type": "string", "maxLength": 20 },
-        "autorUid": { "type": "string", "maxLength": 128 }
+        "autorUid": { "type": "string", "maxLength": 128 },
+        "migrado": { "type": "boolean" },
+        "migradoEn": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "granjaId", "tipoMovimiento", "creadoEn", "actualizadoEn", "autor", "autorUid"]
     },
